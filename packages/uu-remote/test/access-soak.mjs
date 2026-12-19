@@ -28,7 +28,7 @@ const service = {
 };
 const start = Date.now();
 const until = start + duration;
-const stats = { rounds: 0, requests: 0, revocations: 0, restarts: 0, expired: 0, maxMs: 0 };
+const stats = { rounds: 0, requests: 0, revocations: 0, restarts: 0, recoveredResets: 0, expired: 0, maxMs: 0 };
 let gateway,
   origin,
   port = 0,
@@ -87,10 +87,37 @@ async function poll(headers, status = 200) {
   stats.requests++;
   stats.maxMs = Math.max(stats.maxMs, Date.now() - t);
 }
+// Node fetch may reuse a keep-alive socket that was just closed. Retry only
+// the read immediately after the deliberate disconnect. Every HTTP status
+// and all regular requests must still succeed on their first attempt.
+async function reconnect(read) {
+  try {
+    return await read();
+  } catch (error) {
+    if (!['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes(error.cause?.code)) throw error;
+    stats.recoveredResets++;
+    await delay(250);
+    return read();
+  }
+}
+async function restart() {
+  await gateway.close();
+  await boot();
+  await reconnect(() => poll(clients[0], 403));
+  clients = await Promise.all(clients.map((c) => reconnect(() => page(c.cookie))));
+  await Promise.all(clients.map((c) => poll(c)));
+  stats.restarts++;
+}
 try {
   await boot();
   await key.update('fixture-key');
   for (let i = 0; i < 4; i++) clients.push(await pair(i));
+  if (process.argv.includes('--rapid')) {
+    for (let i = 0; i < 10; i++) {
+      await Promise.all(clients.map((c) => poll(c)));
+      await restart();
+    }
+  }
   let pending = gateway.devices.start(origin);
   let nextFlush = Date.now() + 60000;
   while (Date.now() < until) {
@@ -111,11 +138,7 @@ try {
       clients.push(await pair(stats.revocations + 3));
       assert.equal(gateway.devices.list().length, 4);
       if (stats.expired % 2 === 0) {
-        await gateway.close();
-        await boot();
-        await poll(clients[0], 403);
-        clients = await Promise.all(clients.map((c) => page(c.cookie)));
-        stats.restarts++;
+        await restart();
       }
       pending = gateway.devices.start(origin);
     }

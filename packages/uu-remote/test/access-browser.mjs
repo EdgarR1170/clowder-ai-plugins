@@ -148,6 +148,17 @@ try {
   await click('pair');
   const code = await desktop.locator('.ca-pair code').innerText();
   await shot(desktop, 'pair-desktop');
+  let dashboardAttempts = 0;
+  const sendIds = [];
+  await phone.route('**/remote/api/rpc', async (route) => {
+    const { op, payload } = route.request().postDataJSON();
+    if (op === 'dashboard' && ++dashboardAttempts === 1) return route.abort('connectionreset');
+    if (op === 'send') {
+      sendIds.push(payload.clientId);
+      if (sendIds.length === 1) return route.abort('connectionreset');
+    }
+    return route.continue();
+  });
   await phone.goto(origin);
   await phone.waitForURL('**/pair');
   await phone.fill('#code', 'AAAAAAAA' === code ? 'BBBBBBBB' : 'AAAAAAAA');
@@ -167,7 +178,15 @@ try {
   await phone.fill('#top-composer-input', '测试输入');
   assert.equal(await phone.getByText('⌨️ Win键盘').count(), 0);
   await phone.locator('.top-sheet button.primary').click();
+  await phone.getByText(/发送结果未确认/).waitFor();
+  assert.equal(sendIds.length, 1);
+  assert.equal(await phone.locator('#top-composer-input').inputValue(), '测试输入');
+  await phone.locator('.top-sheet button.primary').click();
   await desktop.locator('[data-do=revoke-0]').waitFor();
+  await phone.locator('.top-sheet').waitFor({ state: 'hidden' });
+  assert.equal(sendIds.length, 2);
+  assert.equal(sendIds[0], sendIds[1]);
+  assert.ok(dashboardAttempts >= 2);
   assert.ok(calls.some((c) => c.op === 'send' && c.payload.content === '测试输入'));
   await desktop.getByText('测试手机', { exact: true }).waitFor();
   await phone.locator('.composer-trigger').click();

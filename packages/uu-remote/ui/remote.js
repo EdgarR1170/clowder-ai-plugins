@@ -62,15 +62,26 @@
       return body.result;
     }
 
-    const response = await fetch('/remote/api/rpc', {
-      ...(paired && typeof AbortSignal.timeout === 'function' ? { signal: AbortSignal.timeout(30000) } : {}),
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-uu-remote-csrf': csrfToken,
-      },
-      body: JSON.stringify({ op, payload }),
-    });
+    const request = () =>
+      fetch('/remote/api/rpc', {
+        ...(paired && typeof AbortSignal.timeout === 'function' ? { signal: AbortSignal.timeout(30000) } : {}),
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-uu-remote-csrf': csrfToken,
+        },
+        body: JSON.stringify({ op, payload }),
+      });
+    let response;
+    try {
+      response = await request();
+    } catch (error) {
+      // On resume a pooled connection can be stale. Retry one read, never a mutation.
+      if (!paired || op !== 'dashboard' || error.name !== 'TypeError' || !navigator.onLine) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (leaving || document.hidden) throw error;
+      response = await request();
+    }
     if (paired && response.status === 401) {
       leaveWorkspace();
       throw new Error('请重新配对');
@@ -80,6 +91,9 @@
       // A plugin restart rotates CSRF. Reload an idle page, never replay writes.
       location.reload();
       throw new Error('正在恢复连接');
+    }
+    if (paired && response.ok && (body.ok !== true || !Object.hasOwn(body, 'result'))) {
+      throw new Error('未收到有效回执，请先刷新检查结果');
     }
     if (!response.ok || body.error) {
       throw new Error(body.error || `请求失败 (${response.status})`);
@@ -371,6 +385,25 @@
     btn.addEventListener('pointercancel', cancelHold);
     btn.addEventListener('pointerleave', cancelHold);
     return btn;
+  }
+
+  // A dropped reply must not turn a manual retry into a second message.
+  // Keep the id only in memory and only for this thread, text and unconfirmed attempt.
+  let pendingSend;
+  async function sendDraft(content) {
+    const threadId = state.selectedThreadId;
+    if (!threadId) throw new Error('请先选择对话');
+    if (!paired || pendingSend?.threadId !== threadId || pendingSend.content !== content) {
+      pendingSend = { threadId, content, clientId: uuid() };
+    }
+    try {
+      await rpc('send', pendingSend);
+      pendingSend = undefined;
+    } catch (error) {
+      if (paired && (error.name === 'TypeError' || error.name === 'TimeoutError'))
+        throw new Error('发送结果未确认，请先查看会话。再次发送相同内容会复用本次请求编号。');
+      throw error;
+    }
   }
 
   async function runMutation(work, successText) {
@@ -786,12 +819,8 @@
               onClick: () =>
                 runMutation(async () => {
                   const text = state.quickPhrase;
+                  await sendDraft(text);
                   state.sheet = null;
-                  await rpc('send', {
-                    threadId: state.selectedThreadId,
-                    content: text,
-                    clientId: uuid(),
-                  });
                 }, '快捷指令已发出'),
             }),
           ]),
@@ -865,11 +894,7 @@
             runMutation(async () => {
               const content = state.draft.trim();
               if (!content) throw new Error('请输入要发送的指令');
-              await rpc('send', {
-                threadId: state.selectedThreadId,
-                content,
-                clientId: uuid(),
-              });
+              await sendDraft(content);
               state.draft = '';
               state.sheet = null;
               if (!paired && state.rot === 'off' && window.innerHeight > window.innerWidth * 1.2) {
