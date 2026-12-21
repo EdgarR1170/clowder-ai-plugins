@@ -1,6 +1,20 @@
 import { projectAcpTools } from '../../acp-runtime-utils/src/tool-events.mjs';
 import { projectAcpContextUsage } from '../../acp-runtime-utils/src/usage.mjs';
 
+const mcpNamePart = /^[A-Za-z0-9_.-]+$/;
+
+function withCanonicalMcpToolTitle(update) {
+  const { sessionUpdate, _meta } = update ?? {};
+  if (sessionUpdate !== 'tool_call' && sessionUpdate !== 'tool_call_update') return update;
+  const server = _meta?.mcp?.server;
+  const tool = _meta?.mcp?.tool;
+  if (typeof server !== 'string' || !mcpNamePart.test(server) || typeof tool !== 'string' || !mcpNamePart.test(tool)) {
+    return update;
+  }
+  const canonicalTitle = `mcp:${server}/${tool}`;
+  return canonicalTitle.length <= 512 ? { ...update, title: canonicalTitle } : update;
+}
+
 export async function* streamAgyAcpTurn(acp, input, nativeId, signal) {
   let hasOutput = false;
   let messageUsage;
@@ -11,6 +25,12 @@ export async function* streamAgyAcpTurn(acp, input, nativeId, signal) {
       signal,
     );
     for await (const frame of stream) {
+      if (frame.kind === 'diagnostic') {
+        if (typeof frame.detail === 'string' && frame.detail) {
+          yield { type: 'status', detail: frame.detail.slice(0, 512) };
+        }
+        continue;
+      }
       if (frame.kind === 'terminal') {
         const cancelled = signal.aborted || frame.stopReason === 'cancelled';
         const completed =
@@ -25,7 +45,7 @@ export async function* streamAgyAcpTurn(acp, input, nativeId, signal) {
       if (frame.update.sessionId !== nativeId)
         throw new Error('Unexpected Antigravity ACP update');
       if (signal.aborted) continue;
-      const update = frame.update.update;
+      const update = withCanonicalMcpToolTitle(frame.update.update);
       const { sessionUpdate, content } = update;
       if (sessionUpdate === 'usage_update') {
         const usage = projectAcpContextUsage(update);

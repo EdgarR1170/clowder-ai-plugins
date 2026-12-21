@@ -292,6 +292,12 @@ function create() {
                 await child.endInput();
                 const acp = { async *prompt() {
                   for await (const packet of frames) {
+                    if (packet.event === 'diagnostic') {
+                      if (typeof packet.detail === 'string' && packet.detail) {
+                        yield { kind: 'diagnostic', detail: packet.detail.slice(0, 512) };
+                      }
+                      continue;
+                    }
                     if (packet.event !== 'acp_frame') throw new Error('Antigravity ACP returned an unexpected frame');
                     if (packet.frame.kind === 'terminal') {
                       const [exit] = await retired;

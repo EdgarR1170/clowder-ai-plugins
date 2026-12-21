@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { formatAgyMcpServerAlias } from './native-mcp-alias.mjs';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -120,12 +121,7 @@ function writeMcpConfiguration(runHome, mcpConfiguration) {
   const servers = new Map();
   for (const [name, entry] of Object.entries(mcpConfiguration?.mcpServers ?? {})) {
     const managed = pluginNames.has(name);
-    let alias = name;
-    if (managed) {
-      const contribution = name.split('__').at(-1).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 4) || 'plug';
-      const digest = createHash('sha256').update(name).digest('base64url').slice(0, 10);
-      alias = `p_${contribution}_${digest}`;
-    }
+    let alias = managed ? formatAgyMcpServerAlias(name) : name;
     // The managed alias wins even when the workspace entry comes first.
     if (!managed && servers.has(alias)) continue;
     if (entry.type === 'http' && typeof entry.url === 'string') {

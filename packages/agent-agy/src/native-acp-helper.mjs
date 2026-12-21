@@ -8,6 +8,12 @@ import { createAgyStdioAcp } from './acp-stdio.mjs';
 import { materializeAgyNativeSkills } from './native-cli/agy-native-skills.ts';
 import { preflightAgyNativeWorkspace } from './native-cli/agy-native-policy.ts';
 import { acceptsAgyAcpResume, restoreAgyAcpSnapshot } from './native-acp-snapshot.mjs';
+import {
+  evaluateAgyMcpToolNameBudget,
+  formatAgyMcpDiagnostic,
+  projectAgyAcpMcpServers,
+  restoreAgyAcpMcpFrame,
+} from './native-mcp-alias.mjs';
 
 const nativeKey = /^[a-z0-9][a-z0-9_-]{0,199}$/i;
 const fileTools = ['view_file', 'read_file', 'write_to_file', 'write_file', 'replace_file_content', 'edit_file'];
@@ -194,19 +200,31 @@ export async function runAgyAcpHelper(input, writeRecord) {
   const signal = AbortSignal.timeout(10 * 60_000);
   try {
     let imagesAllowed = false;
+    let allowedMcpAliases = new Map();
+    let mcpDiagnostics = [];
     const id = await acp.open(input.nativeSessionId, (capabilities) => {
       if (capabilities?._meta?.antigravity?.systemPrompt?.append !== true)
         throw new Error('Antigravity ACP did not advertise native instruction delivery');
       imagesAllowed = capabilities.promptCapabilities?.image === true;
       const mcp = capabilities.mcpCapabilities;
+      const supported = (input.acpMcpServers ?? []).filter(({ type }) => type === 'http' ? mcp?.http : type === 'sse' ? mcp?.sse : true);
+      const projectedMcp = projectAgyAcpMcpServers(supported);
+      mcpDiagnostics = projectedMcp.diagnostics;
+      for (const diagnostic of mcpDiagnostics) {
+        process.stderr.write(`[agent-agy] mcp-alias: ${JSON.stringify(diagnostic)}\n`);
+      }
+      allowedMcpAliases = projectedMcp.aliasToCanonical;
       return {
         cwd: input.workspace, model: input.model, resume: capabilities.sessionCapabilities?.resume !== undefined,
-        mcpServers: (input.acpMcpServers ?? []).filter(({ type }) => type === 'http' ? mcp?.http : type === 'sse' ? mcp?.sse : true),
+        mcpServers: projectedMcp.servers,
         meta: { antigravity: { systemPrompt: { append: input.instructions }, enabledTools: preferences.tools } },
       };
     }, signal);
     if (input.messageImagePaths?.length && !imagesAllowed) throw new Error('Antigravity ACP did not advertise image input');
     await writeRecord({ event: 'acp_bound', nativeSessionId: id, nativeInstructions: input.instructions });
+    for (const diagnostic of mcpDiagnostics) {
+      await writeRecord({ event: 'diagnostic', detail: formatAgyMcpDiagnostic(diagnostic) });
+    }
     const frozen = readNdjson(process.stdin);
     const packet = await frozen.next();
     if (packet.done || typeof packet.value?.prompt !== 'string') throw new Error('Antigravity ACP frozen input unavailable');
@@ -223,7 +241,6 @@ export async function runAgyAcpHelper(input, writeRecord) {
       if (!mimeType) throw new Error('Antigravity ACP image format unavailable');
       return { type: 'image', mimeType, data: readFileSync(path).toString('base64') };
     });
-    const mcpNames = (input.acpMcpServers ?? []).map(({ name }) => name);
     process.argv.push('--effect-runtime=' + input.effectGuard);
     let effectGuard;
     const permission = async (_id, request) => {
@@ -232,7 +249,17 @@ export async function runAgyAcpHelper(input, writeRecord) {
       const { toolCall: call } = request;
       if (!allow || !call?.rawInput) return denied;
       if (call._meta?.mcp) {
-        return !input.readOnly && mcpNames.includes(call._meta.mcp.server)
+        const server = call._meta.mcp.server;
+        const canonical = typeof server === 'string' ? allowedMcpAliases.get(server) : undefined;
+        if (canonical && typeof call._meta.mcp.tool === 'string') {
+          const budget = evaluateAgyMcpToolNameBudget(server, call._meta.mcp.tool);
+          if (!budget.ok || !budget.safeWithSuffix) {
+            const diagnostic = { code: 'tool_name_budget', canonicalName: canonical, tool: call._meta.mcp.tool, ...budget };
+            process.stderr.write(`[agent-agy] mcp-tool-budget: ${JSON.stringify(diagnostic)}\n`);
+            await writeRecord({ event: 'diagnostic', detail: formatAgyMcpDiagnostic(diagnostic) });
+          }
+        }
+        return !input.readOnly && canonical !== undefined
           ? { outcome: 'selected', optionId: allow } : denied;
       }
       const name = call.title?.replace(/^Run /, '').replace(/\?$/, '');
@@ -265,7 +292,7 @@ export async function runAgyAcpHelper(input, writeRecord) {
           break;
         }
       }
-      await writeRecord({ event: 'acp_frame', frame });
+      await writeRecord({ event: 'acp_frame', frame: restoreAgyAcpMcpFrame(frame, allowedMcpAliases) });
     }
   } finally {
     await acp.release();
