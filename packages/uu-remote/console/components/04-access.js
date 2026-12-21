@@ -28,7 +28,7 @@
     const dialog = (active = document.createElement('dialog'));
     dialog.className = 'cc-access';
     dialog.setAttribute('aria-labelledby', 'cc-access-title');
-    dialog.innerHTML = `<header><button type="button" data-do="back" aria-label="返回接入方式" hidden>← 返回</button><div><small>Clowder · 远程接入</small><h2 id="cc-access-title">带猫出门</h2></div>${button('close', '关闭')}</header>
+    dialog.innerHTML = `<header><button type="button" data-do="back" aria-label="返回接入方式" hidden>返回</button><div><small>Clowder · 远程接入</small><h2 id="cc-access-title">带猫出门</h2></div>${button('close', '关闭')}</header>
       <div class="ca-body"><section aria-live="polite">正在检查接入状态…</section></div>
       <footer><span role="status"></span>${button('refresh', '刷新')}</footer>`;
     document.body.append(dialog);

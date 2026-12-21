@@ -136,6 +136,7 @@ try {
   await desktop.locator('[data-do=lan]').waitFor();
   await shot(desktop, 'chooser');
   await click('named');
+  assert.equal(await desktop.locator('[data-do=back]').innerText(), '返回');
   await desktop.getByText(/cloudflared tunnel login/).waitFor();
   await click('back');
   await click('server');
@@ -234,6 +235,7 @@ try {
   await click('uu');
   await desktop.locator('.uu-setup-overlay').waitFor();
   assert.equal(await desktop.evaluate(() => window.__CLOWDER_UU_SETUP__.getState().step), 1);
+  assert.equal(await desktop.getByRole('button', { name: '返回接入方式' }).innerText(), '返回');
   await desktop.getByRole('button', { name: '返回接入方式' }).click();
   await click('wechat');
   await desktop.locator('.uu-setup-overlay').waitFor();

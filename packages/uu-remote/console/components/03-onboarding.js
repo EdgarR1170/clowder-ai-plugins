@@ -426,7 +426,7 @@
     return (
       '<div class="uu-setup-head">' +
       (typeof window.__CLOWDER_ACCESS__ === 'function'
-        ? '<button type="button" class="uu-setup-back" data-uu-setup-action="access-back" aria-label="返回接入方式">← 返回</button>'
+        ? '<button type="button" class="uu-setup-back" data-uu-setup-action="access-back" aria-label="返回接入方式">返回</button>'
         : '') +
       '<p class="uu-setup-eyebrow">🐾 带猫出门</p>' +
       '<h2 class="uu-setup-title" id="uu-setup-title">三步，把猫猫装进口袋</h2>' +
