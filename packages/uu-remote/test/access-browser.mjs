@@ -137,14 +137,21 @@ try {
   await shot(desktop, 'chooser');
   await click('named');
   await desktop.getByText(/cloudflared tunnel login/).waitFor();
+  await click('back');
   await click('server');
   await desktop.locator('[data-field=command]').waitFor();
   await desktop.setViewportSize({ width: 360, height: 760 });
   await desktop.emulateMedia({ colorScheme: 'dark' });
   await shot(desktop, 'server');
   assert.equal(await desktop.locator('.ca-body').evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+  await click('back');
+  await click('lan');
+  await click('back');
   await click('lan');
   await click('start');
+  await click('back');
+  assert.equal(gateway.origin(), origin);
+  await click('lan');
   await click('pair');
   const code = await desktop.locator('.ca-pair code').innerText();
   await shot(desktop, 'pair-desktop');
@@ -227,11 +234,13 @@ try {
   await click('uu');
   await desktop.locator('.uu-setup-overlay').waitFor();
   assert.equal(await desktop.evaluate(() => window.__CLOWDER_UU_SETUP__.getState().step), 1);
-  await desktop.evaluate(() => window.__CLOWDER_UU_SETUP__.close());
-  await desktop.locator('[data-entry]').click();
+  await desktop.getByRole('button', { name: '返回接入方式' }).click();
   await click('wechat');
   await desktop.locator('.uu-setup-overlay').waitFor();
   assert.equal(await desktop.evaluate(() => window.__CLOWDER_UU_SETUP__.getState().step), 3);
+  await desktop.getByRole('button', { name: '返回接入方式' }).click();
+  await desktop.getByText('选择接入方式', { exact: true }).waitFor();
+  assert.equal(await desktop.locator('[data-do=back]').isVisible(), false);
   // Exercise the two HTTPS installation paths without contacting a provider.
   for (const [platform, locale] of [
     ['iPhone', 'zh-CN'],

@@ -425,6 +425,9 @@
     }).join('');
     return (
       '<div class="uu-setup-head">' +
+      (typeof window.__CLOWDER_ACCESS__ === 'function'
+        ? '<button type="button" class="uu-setup-back" data-uu-setup-action="access-back" aria-label="返回接入方式">← 返回</button>'
+        : '') +
       '<p class="uu-setup-eyebrow">🐾 带猫出门</p>' +
       '<h2 class="uu-setup-title" id="uu-setup-title">三步，把猫猫装进口袋</h2>' +
       '<p class="uu-setup-subtitle">用手机远程操作电脑，也可以用微信接收提醒。</p>' +
@@ -2450,6 +2453,11 @@
   }
 
   async function handleAction(action, element) {
+    if (action === 'access-back') {
+      closeWizard();
+      openAccess(true);
+      return;
+    }
     if (action === 'close') {
       closeWizard();
       return;
@@ -2703,11 +2711,11 @@
     }
   }
 
-  function openAccess() {
+  function openAccess(chooser = false) {
     state.autoDone = true;
     if (state.open) return;
     if (typeof window.__CLOWDER_ACCESS__ === 'function') {
-      window.__CLOWDER_ACCESS__(pluginRpc, step => void openWizard({manual:true,step}));
+      window.__CLOWDER_ACCESS__(pluginRpc, (step) => void openWizard({ manual: true, step }), chooser);
     } else {
       void openWizard({manual:true});
     }

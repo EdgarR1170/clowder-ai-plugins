@@ -1053,3 +1053,17 @@ html[data-uu-mobile="1"] .uu-setup-qr {
     opacity: 0.7;
   }
 }
+
+.uu-setup-head .uu-setup-back {
+  background: var(--uu-bg-raised);
+  border: 1px solid var(--uu-line);
+  border-radius: 10px;
+  color: var(--uu-accent-fg);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  min-height: 38px;
+  padding: 6px 12px;
+  margin: 0 12px 8px 0;
+}
+.uu-setup-back:hover { background: var(--uu-accent-soft); }

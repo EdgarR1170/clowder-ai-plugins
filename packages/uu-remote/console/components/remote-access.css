@@ -225,3 +225,10 @@ dialog.cc-access[open] {
     color-scheme: dark;
   }
 }
+
+.cc-access header > div { flex: 1; min-width: 0; }
+.cc-access header button[hidden] { display: none; }
+@media (max-width: 400px) {
+  .cc-access header small { display: none; }
+  .cc-access header h2 { font-size: 18px; }
+}

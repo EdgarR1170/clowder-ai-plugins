@@ -23,16 +23,17 @@
   const field = (id, label, placeholder = '', type = 'text', value = '') =>
     `<label>${label}<input data-field="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" maxlength="512"></label>`;
   let active;
-  window.__CLOWDER_ACCESS__ = function openAccess(rpc, wizard) {
+  window.__CLOWDER_ACCESS__ = function openAccess(rpc, wizard, chooser = false) {
     if (active?.open) return;
     const dialog = (active = document.createElement('dialog'));
     dialog.className = 'cc-access';
     dialog.setAttribute('aria-labelledby', 'cc-access-title');
-    dialog.innerHTML = `<header><div><small>Clowder · 远程接入</small><h2 id="cc-access-title">带猫出门</h2></div>${button('close', '关闭')}</header>
+    dialog.innerHTML = `<header><button type="button" data-do="back" aria-label="返回接入方式" hidden>← 返回</button><div><small>Clowder · 远程接入</small><h2 id="cc-access-title">带猫出门</h2></div>${button('close', '关闭')}</header>
       <div class="ca-body"><section aria-live="polite">正在检查接入状态…</section></div>
       <footer><span role="status"></span>${button('refresh', '刷新')}</footer>`;
     document.body.append(dialog);
     dialog.showModal();
+    const back = dialog.querySelector('[data-do=back]');
     const body = dialog.querySelector('.ca-body');
     const note = dialog.querySelector('[role=status]');
     const value = (id) => dialog.querySelector('[data-field="' + id + '"]')?.value.trim() || '';
@@ -41,7 +42,7 @@
       pairing,
       cloud,
       lan = [],
-      view,
+      view = chooser ? null : undefined,
       working = false,
       timer,
       lastServer;
@@ -125,10 +126,19 @@
     }
     function draw() {
       if (!dialog.open) return;
+      back.hidden = !view;
+      dialog.querySelector('h2').textContent = titles[view] || '带猫出门';
+      const current = state.active
+        ? '<p>' +
+          esc(titles[state.channel.kind]) +
+          ' 正在运行。切换浏览器通道前请先停止接入。 ' +
+          button('stop', '停止接入', 'danger') +
+          '</p>'
+        : '';
       const error = state.error || state.deploying?.error;
       body.innerHTML = `${error ? `<p class="ca-warn">${esc(error)}</p>` : ''}
         ${!state.active && state.restoreEnabled ? button('stop', '关闭自动恢复', 'danger') : ''}
-        ${state.active ? running() : choices() + (view ? '<div class="ca-box">' + setup() + '</div>' : '')}
+        ${!view ? choices() + current : state.active ? running() : '<div class="ca-box">' + setup() + '</div>'}
         <div class="ca-row"><div><strong>微信提醒</strong><small>审批、提问与任务完成</small></div>${button('wechat', '设置提醒')}</div>
         <details ${state.devices.length ? 'open' : ''}><summary>已配对设备 · ${state.devices.length}</summary>
         ${state.devices.map((d, i) => `<div class="ca-row"><div><strong>${esc(d.name)}</strong><small>${esc(d.origin)} · ${esc(new Date(d.lastSeenAt).toLocaleString())}</small></div>${button('revoke-' + i, '撤销', 'danger')}</div>`).join('') || '<p>开启浏览器接入后，在这里管理手机授权。</p>'}</details>
@@ -215,6 +225,17 @@
         return;
       }
       if (working) return;
+      if (action === 'back') {
+        const previous = view;
+        cancelPair();
+        view = null;
+        draw();
+        body.scrollTop = 0;
+        body.querySelector('[data-do="' + previous + '"]')?.focus({ preventScroll: true });
+        note.textContent = state.active ? '当前接入仍在运行' : '请选择接入方式';
+        schedule();
+        return;
+      }
       if (action === 'copy') {
         const url = pairing?.url || state.origin;
         try {
@@ -239,10 +260,16 @@
         let message = '';
         if (['lan', 'named', 'server', 'refresh'].includes(action)) {
           state = await api('status');
-          if (action !== 'refresh') view = action;
-          else if (!view && !state.active)
-            view =
-              state.login === 'waiting' ? 'named' : state.deploying || state.server ? 'server' : state.channel?.kind;
+          if (action !== 'refresh') {
+            if (state.active && state.channel.kind !== action) {
+              note.textContent = '请先停止当前浏览器通道，再切换接入方式';
+              return;
+            }
+            view = action;
+          } else if (view === undefined) {
+            view = state.active ? state.channel.kind : null;
+          }
+          if (state.active && view) view = state.channel.kind;
           if (!state.active && view === 'lan') lan = await api('lan');
           if (!state.active && view === 'named') cloud = await api('cloud').catch(() => ({ status: 'unavailable' }));
           if (pairing && state.pending !== pairing.id) pairing = null;
@@ -310,6 +337,7 @@
           message = action === 'attach' ? '已保存，请开启 SSH 转发' : action === 'deploy' ? '正在部署' : '已更新';
         }
         draw();
+        if (['lan', 'server', 'named', 'stop'].includes(action)) body.scrollTop = 0;
         note.textContent = message || (state.active ? '接入已启动' : '浏览器接入未开启');
       } catch (e) {
         note.textContent = e.message || '操作失败，请重试';
