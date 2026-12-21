@@ -1,4 +1,6 @@
 dialog.cc-access {
+  box-sizing: border-box;
+  max-width: none;
   --ca-ink: #332c27;
   --ca-sub: #71645c;
   --ca-line: #e6dcd3;
@@ -232,3 +234,29 @@ dialog.cc-access[open] {
   .cc-access header small { display: none; }
   .cc-access header h2 { font-size: 18px; }
 }
+
+.cc-access .ca-uu-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.cc-access .ca-uu-form textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  background: var(--ca-paper);
+  border: 1px solid var(--ca-line);
+  border-radius: 11px;
+  margin-top: 6px;
+  padding: 9px 12px;
+}
+.cc-access .ca-uu-form small { margin-top: 4px; }
+.cc-access .ca-uu-form input[type=checkbox] { width: auto; margin: 0 8px 0 0; }
+.cc-access .ca-uu-form [hidden] { display: none; }
+.cc-access .ca-uu-form summary span { color: var(--ca-sub); }

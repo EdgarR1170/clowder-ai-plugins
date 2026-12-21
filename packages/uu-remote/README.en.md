@@ -19,13 +19,13 @@ The gateway defaults to port 48126 and stores settings and credential digests in
 
 ## NetEase UU setup
 
-The `带猫出门` (“Take the cat out”) guide in the sidebar walks through three steps:
+Open **带猫出门 → 网易 UU** in the sidebar to edit settings. Select **连接向导** for first-time setup:
 
 1. **PC**: detect UU Remote for Windows, launch it when installed, or open the official download page when missing.
 2. **Phone**: scan the Android or iPhone QR code, log in with the same account, and connect to this PC; the guide detects the UU session automatically.
 3. **WeChat reminders**: connect **WeChat Personal Connector** from the guide (the button opens the connector's detail page directly; returning auto-checks install/enable state without losing progress). One WeChat account is enough: after QR confirmation, open the new bot chat that appears in WeChat (usually `微信ClawBot`) and send the one-time pairing code from that private chat. The guide offers a copy button for the full `绑定 123456` command, shows remaining time and remaining attempts after a wrong code, then shows the recipient and a test message with a short verification code. Automatic reminders start only after you confirm receipt. From then on, only that tested private chat is used; a changed login or missing recipient pauses reminders instead of choosing another chat.
 
-Phone streaming and WeChat reminders work independently: step 2 can be skipped, and reminders do not require a connected phone session. The guide opens once when notifications are not configured yet. After closing it, the `带猫出门` sidebar entry reopens it at any time. Selecting 微信个人连接器 in 手机通知通道 while reminders are not yet configured also opens the WeChat reminder step automatically. Existing notification configurations are left untouched, and skipping notifications does not affect the portrait workspace.
+Phone streaming and WeChat reminders work independently: step 2 can be skipped, and reminders do not require a connected phone session. The guide opens once when notifications are not configured yet. After closing it, the `带猫出门` sidebar entry reopens it at any time. Select 微信个人连接器 under 手机通知 and click 设置微信提醒 to confirm the recipient. Existing notification configurations are left untouched, and skipping notifications does not affect the portrait workspace.
 
 ## Capabilities
 

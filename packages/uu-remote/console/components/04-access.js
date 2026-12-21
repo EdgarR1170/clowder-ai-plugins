@@ -23,7 +23,7 @@
   const field = (id, label, placeholder = '', type = 'text', value = '') =>
     `<label>${label}<input data-field="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" maxlength="512"></label>`;
   let active;
-  window.__CLOWDER_ACCESS__ = function openAccess(rpc, wizard, chooser = false) {
+  window.__CLOWDER_ACCESS__ = function openAccess(rpc, wizard, chooser = false, config, uu = false) {
     if (active?.open) return;
     const dialog = (active = document.createElement('dialog'));
     dialog.className = 'cc-access';
@@ -56,6 +56,21 @@
       dialog.remove();
       if (active === dialog) active = null;
     });
+    if (uu) {
+      back.hidden = false;
+      dialog.querySelector('h2').textContent = titles.uu;
+      window.__CLOWDER_UU_SETTINGS__({
+        dialog,
+        body,
+        note,
+        config,
+        rpc,
+        wizard,
+        button,
+        back: () => openAccess(rpc, wizard, true, config),
+      });
+      return;
+    }
     function choices() {
       return `<h3>选择接入方式</h3><div class="ca-grid">${Object.keys(titles)
         .map(
@@ -122,7 +137,7 @@
           <p>${esc(pairing.url)} · 请仅配对自己的设备，配对后可读写会话、停止任务和审批。</p>`
             : ''
         }</div>
-          <p>切换浏览器通道前请停止当前接入。${button('uu', '打开 UU 竖屏向导')}</p>`;
+          <p>切换浏览器通道前请停止当前接入。${button('uu', '打开网易 UU')}</p>`;
     }
     function draw() {
       if (!dialog.open) return;
@@ -248,7 +263,8 @@
       }
       if (action === 'uu' || action === 'wechat') {
         dialog.close();
-        wizard(action === 'uu' ? 1 : 3);
+        if (action === 'uu') openAccess(rpc, wizard, true, config, true);
+        else wizard(3);
         return;
       }
       working = true;

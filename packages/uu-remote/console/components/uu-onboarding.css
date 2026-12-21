@@ -7,7 +7,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 20px 13px;
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--uu-scrim);
@@ -28,7 +28,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(780px, 100%);
+  width: min(570px, calc(100vw - 26px));
   max-height: calc(var(--uu-vh, 100vh) - 40px);
   overflow: hidden;
   background: var(--uu-bg-raised);
@@ -744,9 +744,6 @@ html[data-uu-mobile="1"] .uu-setup-qr {
 }
 
 /* Third step: one decision at a time, WeChat without internal identifiers. */
-.uu-setup-card--wechat {
-  width: min(580px, 100%);
-}
 
 .uu-setup-wechat {
   display: flex;

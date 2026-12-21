@@ -1,4 +1,5 @@
 // Optional Chromium smoke. Requires Playwright and its Chromium browser. No LAN or provider access.
+import { parse } from 'yaml';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -80,6 +81,17 @@ try {
     remaining: gateway.devices.remaining(),
     port: 48126,
   });
+  const configFields = parse(read('plugin.yaml')).configuration.map((f) => ({
+    ...f,
+    currentValue: f.default === undefined ? null : String(f.default),
+  }));
+  assert.ok(configFields.every((f) => f.hidden === true));
+  let lifecycleRevision = 5;
+  const saved = [];
+  const setting = (key) => configFields.find((f) => f.key === key);
+  setting('pushChannel').currentValue = 'ntfy';
+  setting('pushTarget').currentValue = 'test-channel';
+  setting('pushSecret').currentValue = '*****';
   await desktop.route('**/*', async (route) => {
     const req = route.request();
     if (req.isNavigationRequest())
@@ -87,7 +99,16 @@ try {
         contentType: 'text/html',
         body: '<!DOCTYPE html><button data-entry="plugin:official.uu-remote/uu-remote-guide">带猫出门</button>',
       });
-    if (req.method() === 'GET') return route.fulfill({ json: { csrfToken: 'test', plugin: {} } });
+    if (req.method() === 'GET')
+      return route.fulfill({ json: { csrfToken: 'test', plugin: { configFields, lifecycleRevision } } });
+    if (req.url().endsWith('/contributions/configuration')) {
+      const { expectedRevision, updates } = req.postDataJSON();
+      if (expectedRevision !== lifecycleRevision) return route.fulfill({ status: 409, json: { error: 'Conflict' } });
+      saved.push(updates);
+      for (const { key, value } of updates) setting(key).currentValue = key === 'pushSecret' && value ? '*****' : value;
+      lifecycleRevision++;
+      return route.fulfill({ json: { ok: true } });
+    }
     const { op, payload } = req.postDataJSON();
     let result;
     switch (op) {
@@ -129,14 +150,14 @@ try {
   await desktop.goto('https://clowder.invalid/');
   for (const f of ['uu-remote.css', 'uu-onboarding.css', 'remote-access.css'])
     await desktop.addStyleTag({ content: read('console/components/' + f) });
-  for (const f of ['03-onboarding.js', '04-access.js'])
+  for (const f of ['03-onboarding.js', '04-access.js', '05-uu-settings.js'])
     await desktop.addScriptTag({ content: read('console/components/' + f) });
   await desktop.locator('[data-entry]').click();
   const click = (id) => desktop.locator('[data-do="' + id + '"]').click();
   await desktop.locator('[data-do=lan]').waitFor();
-  const checkToolbar = async (selector) => {
+  const checkToolbar = async (selector, name = '返回接入方式') => {
     const row = desktop.locator(selector);
-    const back = row.getByRole('button', { name: '返回接入方式' });
+    const back = row.getByRole('button', { name });
     const close = row.getByRole('button', { name: '关闭', exact: true });
     assert.equal(await back.innerText(), '返回');
     assert.equal(await close.innerText(), '关闭');
@@ -245,12 +266,63 @@ try {
   assert.equal(gateway.devices.list().length, 0);
   await click('stop');
   await desktop.emulateMedia({ reducedMotion: 'reduce' });
+  const width = async (selector = '.cc-access') => (await desktop.locator(selector).boundingBox()).width;
+  const narrow = await width();
+  const input = (key) => desktop.locator('[name="' + key + '"]');
   await click('uu');
+  await input('autoRotateMode').waitFor();
+  await checkToolbar('.cc-access header');
+  assert.equal(await width(), narrow);
+  await shot(desktop, 'uu-settings');
+  await desktop.setViewportSize({ width: 900, height: 840 });
+  assert.equal(await width(), 570);
+  await shot(desktop, 'uu-wide');
+  await input('holdToApproveMs').fill('3001');
+  await click('save');
+  await desktop.getByText(/请输入 0 到 3000/).waitFor();
+  assert.equal(saved.length, 0);
+  await input('holdToApproveMs').fill('750');
+  await input('autoRotateMode').selectOption('off');
+  await click('save');
+  await desktop.getByText('设置已保存').waitFor();
+  assert.deepEqual(saved[0], [
+    { key: 'autoRotateMode', value: 'off' },
+    { key: 'holdToApproveMs', value: '750' },
+  ]);
+  await desktop.locator('summary').filter({ hasText: '手机通知' }).click();
+  assert.equal(await input('pushSecret').inputValue(), '');
+  await input('pushTarget').fill('new-channel');
+  await click('save');
+  await desktop.getByText(/目标已更改/).waitFor();
+  await input('clearSecret').check();
+  await click('save');
+  await desktop.getByText('设置已保存').waitFor();
+  assert.deepEqual(saved[1], [
+    { key: 'pushTarget', value: 'new-channel' },
+    { key: 'pushSecret', value: null },
+  ]);
+  await input('quickPhrases').fill('测试');
+  lifecycleRevision++;
+  await click('save');
+  await desktop.getByText(/配置已在其他地方更改/).waitFor();
+  assert.equal(saved.length, 2);
+  await click('retry');
+  await desktop.locator('[data-do=save]:enabled').waitFor();
+  await click('back');
+  await click('uu');
+  await input('autoRotateMode').waitFor();
+  assert.equal(await input('autoRotateMode').inputValue(), 'off');
+  await click('guide');
   await desktop.locator('.uu-setup-overlay').waitFor();
   assert.equal(await desktop.evaluate(() => window.__CLOWDER_UU_SETUP__.getState().step), 1);
-  await checkToolbar('.uu-setup-toolbar');
+  assert.equal(await width('.uu-setup-card'), 570);
+  await desktop.setViewportSize({ width: 360, height: 760 });
+  assert.equal(await width('.uu-setup-card'), narrow);
+  await checkToolbar('.uu-setup-toolbar', '返回网易 UU 设置');
   await shot(desktop, 'uu-toolbar');
-  await desktop.getByRole('button', { name: '返回接入方式' }).click();
+  await desktop.getByRole('button', { name: '返回网易 UU 设置' }).click();
+  await input('autoRotateMode').waitFor();
+  await click('back');
   await click('wechat');
   await desktop.locator('.uu-setup-overlay').waitFor();
   assert.equal(await desktop.evaluate(() => window.__CLOWDER_UU_SETUP__.getState().step), 3);

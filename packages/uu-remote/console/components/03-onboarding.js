@@ -295,7 +295,7 @@
     if (secretHint && secretHint.length >= 8) message = message.split(secretHint).join('***');
     const status = error && Number.isInteger(error.status) ? error.status : 0;
     if (status === 401 || status === 403) {
-      return '当前 Clowder 会话没有权限完成这个操作，请刷新页面后重试，或在插件设置里手动配置。';
+      return '当前 Clowder 会话没有权限完成这个操作，请刷新页面后重试，或联系管理员。';
     }
     if (/Failed to fetch|NetworkError|fetch failed|Load failed/i.test(message)) {
       return '无法连接本机 Clowder，请刷新页面后重试。';
@@ -428,7 +428,7 @@
       '<div class="uu-setup-toolbar">' +
       '<p class="uu-setup-eyebrow">🐾 带猫出门</p>' +
       (typeof window.__CLOWDER_ACCESS__ === 'function'
-        ? '<button type="button" class="uu-setup-back" data-uu-setup-action="access-back" aria-label="返回接入方式">返回</button>'
+        ? '<button type="button" class="uu-setup-back" data-uu-setup-action="access-back" aria-label="' + (state.fromSettings ? '返回网易 UU 设置' : '返回接入方式') + '">返回</button>'
         : '') +
       '<button type="button" class="uu-setup-close" data-uu-setup-action="close">关闭</button>' +
       '</div>' +
@@ -1694,6 +1694,7 @@
     if (state.open) return;
     const opts = options || {};
     state.open = true;
+    state.fromSettings = !!opts.fromSettings;
     state.session += 1;
     const session = state.session;
     state.step = opts.step >= 1 && opts.step <= 3 ? Number(opts.step) : 0;
@@ -2456,8 +2457,9 @@
 
   async function handleAction(action, element) {
     if (action === 'access-back') {
+      const settings = state.fromSettings;
       closeWizard();
-      openAccess(true);
+      openAccess(true, settings);
       return;
     }
     if (action === 'close') {
@@ -2713,11 +2715,16 @@
     }
   }
 
-  function openAccess(chooser = false) {
+  function openAccess(chooser = false, settings = false) {
     state.autoDone = true;
     if (state.open) return;
     if (typeof window.__CLOWDER_ACCESS__ === 'function') {
-      window.__CLOWDER_ACCESS__(pluginRpc, (step) => void openWizard({ manual: true, step }), chooser);
+      window.__CLOWDER_ACCESS__(pluginRpc, (step, fromSettings) => void openWizard({ manual: true, step, fromSettings }), chooser, {
+        read: async () => (await requestHost(PLUGIN_PATH)).plugin,
+        write: (expectedRevision, updates) => requestHost(PLUGIN_PATH + '/contributions/configuration', {
+          method: 'POST', body: { expectedRevision, updates },
+        }),
+      }, settings);
     } else {
       void openWizard({manual:true});
     }

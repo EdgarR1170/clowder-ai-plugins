@@ -298,6 +298,7 @@ test('the onboarding guide declares its rail entry and assets', () => {
   assert.ok(pdl.inserts.some((insert: { id: string }) => insert.id === 'uu-remote'));
 
   const manifest = parse(readFileSync(new URL('../plugin.yaml', import.meta.url), 'utf8'));
+  assert.ok(manifest.configuration.every((field: { hidden?: boolean }) => field.hidden === true), 'UU settings live in the access dialog');
   const pushOptions = manifest.configuration
     .find((field: { key: string }) => field.key === 'pushChannel')
     .options.map((option: { value: string }) => option.value);
