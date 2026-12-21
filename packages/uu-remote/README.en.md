@@ -2,30 +2,30 @@
 
 [Chinese](README.md)
 
-Open **带猫出门** in the lower left. The first three options open a mobile browser workspace for chats, questions, approvals and stopping tasks. Choose NetEase UU to control the desktop.
+Open **Remote Access** (the mobile-access sidebar entry; see the [Chinese guide](README.md) for localized labels) in the lower left. The first three options open a mobile browser workspace for chats, questions, approvals and stopping tasks. Choose NetEase UU to control the desktop.
 
 * **LAN** selects one private IPv4 interface. HTTP sends credentials and chats in cleartext. Use a trusted private network only. Stop before changing networks. Never forward the LAN port to the internet.
 * **Cloudflare** requires cloudflared on PATH. Use the Cloudflare login button to authorize a zone in the browser, or run `cloudflared tunnel login` locally and refresh. Reuse a locally authorized tunnel or confirm creation of a new subdomain and DNS record.
 * **HTTPS server** uses SSH with an already verified host key and noninteractive authentication. Enter `ssh my-server` or `ssh -p 2222 user@example.com`. Forward the original Host header to a server loopback port from your existing proxy, then save and start SSH forwarding. On a blank Linux machine you can explicitly authorize Caddy installation with admin privileges, ports 80/443 and an sslip.io certificate.
-* **UU** uses the native portrait desktop without the browser gateway. Open **连接向导** to connect your devices. Use **测试连接** to check the local service and detect a UU session.
+* **UU** uses the native portrait desktop without the browser gateway. Open **Setup Guide** to connect your devices. Use **Test Connection** to check the local service and detect a UU session.
 
 ## Pair a mobile browser
 
-Start a channel, select **配对设备** and scan the address. For HTTPS you can add the page to the Home Screen before entering the code. The QR contains only a URL. Enter the eight-character single-use code within five minutes and the optional passphrase. Five mistakes, cancellation or switching origins invalidates the code. Return to the root address after pairing.
+Start a channel, select **Pair Device** and scan the address. For HTTPS you can add the page to the Home Screen before entering the code. The QR contains only a URL. Enter the eight-character single-use code within five minutes and the optional passphrase. Five mistakes, cancellation or switching origins invalidates the code. Return to the root address after pairing.
 
-Only pair your own devices. They can read chats, send messages, answer questions, approve requests and stop tasks. Channel, desktop and WeChat management remain local. Devices are origin-bound and expire after 90 inactive days. Revoke individual devices from the computer or tap 解除配对 on the phone. Changing the passphrase affects new pairings only.
+Only pair your own devices. They can read chats, send messages, answer questions, approve requests and stop tasks. Channel, desktop and WeChat management remain local. Devices are origin-bound and expire after 90 inactive days. Revoke individual devices from the computer or tap **Unpair** on the phone. Changing the passphrase affects new pairings only.
 
 The gateway defaults to port 48126 and stores settings and credential digests in the plugin data directory under `remote-access/`. Disabling the plugin disconnects clients. Re-enabling attempts to restore a previously active channel. Stop access explicitly to prevent restoration. Stopping preserves DNS, server resources and device records. Keep the core and local inspection ports private.
 
 ## NetEase UU setup
 
-Open **带猫出门 → 网易 UU** in the sidebar to edit settings. Select **连接向导** for first-time setup:
+Open **Remote Access → NetEase UU** in the sidebar to edit settings. Select **Setup Guide** for first-time setup:
 
 1. **PC**: detect UU Remote for Windows, launch it when installed, or open the official download page when missing.
 2. **Phone**: scan the Android or iPhone QR code, log in with the same account, and connect to this PC; the guide detects the UU session automatically.
-3. **WeChat reminders**: connect **WeChat Personal Connector** from the guide (the button opens the connector's detail page directly; returning auto-checks install/enable state without losing progress). One WeChat account is enough: after QR confirmation, open the new bot chat that appears in WeChat (usually `微信ClawBot`) and send the one-time pairing code from that private chat. The guide offers a copy button for the full `绑定 123456` command, shows remaining time and remaining attempts after a wrong code, then shows the recipient and a test message with a short verification code. Automatic reminders start only after you confirm receipt. From then on, only that tested private chat is used; a changed login or missing recipient pauses reminders instead of choosing another chat.
+3. **WeChat reminders**: connect **WeChat Personal Connector** from the guide (the button opens the connector's detail page directly; returning auto-checks install/enable state without losing progress). One WeChat account is enough: after QR confirmation, open the new bot chat that appears in WeChat (usually the `ClawBot` chat) and send the one-time pairing code from that private chat. The guide offers a copy button for the full localized pairing command (see the [Chinese guide](README.md) for the exact prefix followed by `123456`), shows remaining time and remaining attempts after a wrong code, then shows the recipient and a test message with a short verification code. Automatic reminders start only after you confirm receipt. From then on, only that tested private chat is used; a changed login or missing recipient pauses reminders instead of choosing another chat.
 
-Phone streaming and WeChat reminders work independently: step 2 can be skipped, and reminders do not require a connected phone session. The guide opens once when notifications are not configured yet. After closing it, the `带猫出门` sidebar entry reopens it at any time. Select 微信个人连接器 under 手机通知 and click 设置微信提醒 to confirm the recipient. Existing notification configurations are left untouched, and skipping notifications does not affect the portrait workspace.
+Phone streaming and WeChat reminders work independently: step 2 can be skipped, and reminders do not require a connected phone session. The guide opens once when notifications are not configured yet. After closing it, the **Remote Access** sidebar entry reopens it at any time. Select **WeChat Personal Connector** under **Mobile Notifications** and click **Set Up WeChat Reminders** to confirm the recipient. Existing notification configurations are left untouched, and skipping notifications does not affect the portrait workspace.
 
 ## UU desktop controls
 
@@ -53,8 +53,8 @@ Phone streaming and WeChat reminders work independently: step 2 can be skipped, 
 
 ## UU phone setup
 
-1. Install and enable **带猫出门 · 远程接入** in Clowder AI settings → Plugins.
-2. Use `带猫出门` in the sidebar to finish the PC client, phone QR connection, and WeChat notification setup.
+1. Install and enable **Remote Access** (`official.uu-remote`) in Clowder AI settings → Plugins.
+2. Use the **Remote Access** entry in the sidebar to finish the PC client, phone QR connection, and WeChat notification setup.
 3. Connect NetEase UU Remote on your phone and tap **Rotate Screen**.
 4. The desktop rotates automatically; use **Rotate UU** in the sidebar to switch manually.
 5. Enable **Touch Mode** in UU Remote and **Privacy Screen** when away from your desk.
@@ -85,7 +85,7 @@ Phone streaming and WeChat reminders work independently: step 2 can be skipped, 
 
 ## 0.1.30
 
-- Switched the recommended WeChat path to **WeChat Personal Connector**: UU authors a `UU 远程提醒` plugin message into the connector's bound Clowder thread, and the connector relays it to WeChat without ServerChan or its daily 5-message limit.
+- Switched the recommended WeChat path to **WeChat Personal Connector**: UU authors a remote-reminder plugin message into the connector's bound Clowder thread, and the connector relays it to WeChat without ServerChan or its daily 5-message limit.
 - Reworked the setup guide's third step to detect the connector and its `WeChat …` notification thread, send a test reminder, and enable notifications after confirmation.
 - Added the `wechat-personal` channel and optional `wechatThread` setting. Legacy channels remain compatible; ServerChan is no longer recommended by the guide.
 
@@ -93,7 +93,7 @@ Phone streaming and WeChat reminders work independently: step 2 can be skipped, 
 
 ## 0.1.29 (historical)
 
-- Added the `带猫出门` first-run guide for UU client detection, phone QR onboarding, connection detection, and ServerChan Turbo WeChat binding.
+- Added the **Remote Access** first-run guide for UU client detection, phone QR onboarding, connection detection, and ServerChan Turbo WeChat binding.
 - Added the `serverchan` channel for WeChat notifications without installing ntfy; the free ServerChan Turbo tier allows 5 messages per day.
 - Existing notification configurations and channels are preserved.
 
