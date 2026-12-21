@@ -127,22 +127,34 @@ try {
     await route.fulfill({ json: { ok: true, result: result ?? status() } });
   });
   await desktop.goto('https://clowder.invalid/');
-  for (const f of ['uu-onboarding.css', 'remote-access.css'])
+  for (const f of ['uu-remote.css', 'uu-onboarding.css', 'remote-access.css'])
     await desktop.addStyleTag({ content: read('console/components/' + f) });
   for (const f of ['03-onboarding.js', '04-access.js'])
     await desktop.addScriptTag({ content: read('console/components/' + f) });
   await desktop.locator('[data-entry]').click();
   const click = (id) => desktop.locator('[data-do="' + id + '"]').click();
   await desktop.locator('[data-do=lan]').waitFor();
+  const checkToolbar = async (selector) => {
+    const row = desktop.locator(selector);
+    const back = row.getByRole('button', { name: '返回接入方式' });
+    const close = row.getByRole('button', { name: '关闭', exact: true });
+    assert.equal(await back.innerText(), '返回');
+    assert.equal(await close.innerText(), '关闭');
+    const [a, b, r] = await Promise.all([back, close, row].map((el) => el.boundingBox()));
+    const gap = b.x - a.x - a.width;
+    assert.ok(gap >= 0 && gap <= 12 && Math.abs(a.y - b.y) < 1);
+    assert.ok(Math.abs(a.height - b.height) < 1 && Math.abs(r.x + r.width - b.x - b.width) <= 22);
+  };
   await shot(desktop, 'chooser');
   await click('named');
-  assert.equal(await desktop.locator('[data-do=back]').innerText(), '返回');
+  await checkToolbar('.cc-access header');
   await desktop.getByText(/cloudflared tunnel login/).waitFor();
   await click('back');
   await click('server');
   await desktop.locator('[data-field=command]').waitFor();
   await desktop.setViewportSize({ width: 360, height: 760 });
   await desktop.emulateMedia({ colorScheme: 'dark' });
+  await checkToolbar('.cc-access header');
   await shot(desktop, 'server');
   assert.equal(await desktop.locator('.ca-body').evaluate((el) => el.scrollWidth <= el.clientWidth), true);
   await click('back');
@@ -232,10 +244,12 @@ try {
   await phone.waitForURL('**/pair');
   assert.equal(gateway.devices.list().length, 0);
   await click('stop');
+  await desktop.emulateMedia({ reducedMotion: 'reduce' });
   await click('uu');
   await desktop.locator('.uu-setup-overlay').waitFor();
   assert.equal(await desktop.evaluate(() => window.__CLOWDER_UU_SETUP__.getState().step), 1);
-  assert.equal(await desktop.getByRole('button', { name: '返回接入方式' }).innerText(), '返回');
+  await checkToolbar('.uu-setup-toolbar');
+  await shot(desktop, 'uu-toolbar');
   await desktop.getByRole('button', { name: '返回接入方式' }).click();
   await click('wechat');
   await desktop.locator('.uu-setup-overlay').waitFor();

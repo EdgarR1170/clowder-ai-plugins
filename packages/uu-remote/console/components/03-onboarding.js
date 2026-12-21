@@ -425,13 +425,15 @@
     }).join('');
     return (
       '<div class="uu-setup-head">' +
+      '<div class="uu-setup-toolbar">' +
+      '<p class="uu-setup-eyebrow">🐾 带猫出门</p>' +
       (typeof window.__CLOWDER_ACCESS__ === 'function'
         ? '<button type="button" class="uu-setup-back" data-uu-setup-action="access-back" aria-label="返回接入方式">返回</button>'
         : '') +
-      '<p class="uu-setup-eyebrow">🐾 带猫出门</p>' +
+      '<button type="button" class="uu-setup-close" data-uu-setup-action="close">关闭</button>' +
+      '</div>' +
       '<h2 class="uu-setup-title" id="uu-setup-title">三步，把猫猫装进口袋</h2>' +
       '<p class="uu-setup-subtitle">用手机远程操作电脑，也可以用微信接收提醒。</p>' +
-      '<button type="button" class="uu-setup-close" data-uu-setup-action="close" aria-label="稍后设置">×</button>' +
       '<ol class="uu-setup-steps" role="tablist" aria-label="设置步骤">' +
       tabs +
       '</ol></div>'

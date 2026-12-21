@@ -57,11 +57,18 @@
   border-bottom: 1px solid var(--uu-line);
 }
 
+.uu-setup-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
 .uu-setup-eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 0 0 7px;
+  margin: 0 auto 0 0;
   color: var(--uu-accent-fg);
   font-size: 12px;
   font-weight: 700;
@@ -70,7 +77,6 @@
 
 .uu-setup-title {
   margin: 0;
-  padding-right: 38px;
   color: var(--uu-fg);
   font-size: 22px;
   font-weight: 700;
@@ -86,32 +92,22 @@
   line-height: 1.6;
 }
 
-.uu-setup-close {
-  position: absolute;
-  top: 18px;
-  right: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
+.uu-setup-toolbar button {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 9px 12px;
   border: 1px solid var(--uu-line);
-  border-radius: 50%;
-  background: var(--uu-bg-chip);
-  color: var(--uu-fg-muted);
-  font-family: inherit;
-  font-size: 18px;
-  line-height: 1;
+  border-radius: 11px;
+  background: var(--uu-bg-raised);
+  color: var(--uu-fg);
+  font: 550 14px/1.5 system-ui, sans-serif;
   cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
 }
 
-.uu-setup-close:hover {
-  background: var(--uu-bg-chip-hover);
-  color: var(--uu-fg);
+.uu-setup-toolbar button:hover {
+  background: var(--uu-accent-soft);
+  border-color: var(--uu-accent-fg);
+  color: var(--uu-accent-fg);
 }
 
 .uu-setup-steps {
@@ -705,13 +701,7 @@ html[data-uu-mobile="1"] .uu-setup-head {
   padding: 16px 16px 12px;
 }
 
-html[data-uu-mobile="1"] .uu-setup-close {
-  top: 10px;
-  right: 10px;
-}
-
 html[data-uu-mobile="1"] .uu-setup-title {
-  padding-right: 30px;
   font-size: 18px;
 }
 
@@ -1043,8 +1033,7 @@ html[data-uu-mobile="1"] .uu-setup-qr {
   }
 
   .uu-setup-btn,
-  .uu-setup-step,
-  .uu-setup-close {
+  .uu-setup-step {
     transition: none;
   }
 
@@ -1053,17 +1042,3 @@ html[data-uu-mobile="1"] .uu-setup-qr {
     opacity: 0.7;
   }
 }
-
-.uu-setup-head .uu-setup-back {
-  background: var(--uu-bg-raised);
-  border: 1px solid var(--uu-line);
-  border-radius: 10px;
-  color: var(--uu-accent-fg);
-  cursor: pointer;
-  font: inherit;
-  font-weight: 600;
-  min-height: 38px;
-  padding: 6px 12px;
-  margin: 0 12px 8px 0;
-}
-.uu-setup-back:hover { background: var(--uu-accent-soft); }
