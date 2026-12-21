@@ -924,6 +924,17 @@
       "condition": "Before activation, verify Host PR #2347 CI and exact SRI alignment, then complete isolated Windows upgrade, saved-session recovery, disable and uninstall acceptance for this exact archive."
     },
     {
+      "pluginId": "official.agent-agy",
+      "version": "0.2.0-alpha.22",
+      "integrity": "sha512-WBoqiyEnEf+d8UrqXWg+oB1GdHsMVIMjb3GrsfWKQGq4rtno84b3gcSmxjpDCpIQpoPk/Uki65BV/hK1m6/nqQ==",
+      "disposition": "defer",
+      "owner": "agy-helium-high",
+      "reviewBy": "2026-12-28T08:00:00Z",
+      "sourceRef": "https://github.com/zts212653/clowder-ai/issues/2436",
+      "reason": "Hold the AGY ACP long MCP server name aliasing fix until paired publication and real OAuth end-to-end tool-call acceptance complete.",
+      "condition": "Verify the exact published archive, paired Host acceptance of canonical mcp:<server>/<tool> events and real OAuth tool-call turns, then update bundled package in clowder-ai before activation."
+    },
+    {
       "pluginId": "official.agent-claude-code",
       "version": "0.2.0-alpha.13",
       "integrity": "sha512-deQ6i53CeWqeGbk95Y1kw82Z2uGEqbePzuga7hVU6zhEXyvaZPp2EDefOzPHuNw7sNSqVSvPcxeF7Ab/XXydpA==",
