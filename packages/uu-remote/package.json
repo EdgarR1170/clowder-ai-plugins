@@ -1,6 +1,6 @@
 {
   "name": "@clowder-ai/uu-remote",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "type": "module",
   "description": "Clowder mobile access via LAN, Cloudflare, SSH or UU Remote, with device pairing and WeChat reminders.",

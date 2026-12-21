@@ -154,14 +154,16 @@
       body.innerHTML = `${error ? `<p class="ca-warn">${esc(error)}</p>` : ''}
         ${!state.active && state.restoreEnabled ? button('stop', '关闭自动恢复', 'danger') : ''}
         ${!view ? choices() + current : state.active ? running() : '<div class="ca-box">' + setup() + '</div>'}
-        <div class="ca-row"><div><strong>微信提醒</strong><small>审批、提问与任务完成</small></div>${button('wechat', '设置提醒')}</div>
         <details ${state.devices.length ? 'open' : ''}><summary>已配对设备 · ${state.devices.length}</summary>
         ${state.devices.map((d, i) => `<div class="ca-row"><div><strong>${esc(d.name)}</strong><small>${esc(d.origin)} · ${esc(new Date(d.lastSeenAt).toLocaleString())}</small></div>${button('revoke-' + i, '撤销', 'danger')}</div>`).join('') || '<p>开启浏览器接入后，在这里管理手机授权。</p>'}</details>
-        <details><summary>服务设置 · 端口 ${state.port} · ${state.protected ? '已设置口令' : '未设置口令'}</summary>
-        ${field('port', '网关端口（独立于本机巡检页）', '', 'number', state.port)}${button('configure', '保存端口')}
-        ${field('key', '配对口令', '仅新配对时验证', 'password')}${button('key', '保存口令')} ${state.protected ? button('clear-key', '清除口令', 'danger') : ''}
-        <p>修改口令会取消当前配对码。已有设备请单独撤销。已启动的通道会在插件重启后尝试恢复。</p></details>`;
+        ${view ? serviceSettings() : ''}`;
       tick();
+    }
+    function serviceSettings() {
+      return `<details><summary>服务设置 · 端口 ${state.port} · ${state.protected ? '已设置口令' : '未设置口令'}</summary>
+        ${field('port', '网关端口', '', 'number', state.port)}${button('configure', '保存端口')}
+        ${field('key', '配对口令', '仅新配对时验证', 'password')}${button('key', '保存口令')} ${state.protected ? button('clear-key', '清除口令', 'danger') : ''}
+        <p>局域网、Cloudflare 和公网服务器共用此端口和口令。修改口令会取消当前配对码。已有设备请单独撤销。已启动的通道会在插件重启后尝试恢复。</p></details>`;
     }
     function tick(remaining = state?.remaining) {
       const attempts = dialog.querySelector('[data-attempts]');
@@ -261,10 +263,9 @@
         }
         return;
       }
-      if (action === 'uu' || action === 'wechat') {
+      if (action === 'uu') {
         dialog.close();
-        if (action === 'uu') openAccess(rpc, wizard, true, config, true);
-        else wizard(3);
+        openAccess(rpc, wizard, true, config, true);
         return;
       }
       working = true;
@@ -357,12 +358,7 @@
         note.textContent = message || (state.active ? '接入已启动' : '浏览器接入未开启');
       } catch (e) {
         note.textContent = e.message || '操作失败，请重试';
-        if (!state)
-          body.innerHTML =
-            '<p>无法获取接入状态，请刷新重试。仍可使用以下功能。</p>' +
-            button('uu', '网易 UU') +
-            ' ' +
-            button('wechat', '微信提醒');
+        if (!state) body.innerHTML = '<p>无法获取接入状态，请刷新重试。仍可使用网易 UU。</p>' + button('uu', '网易 UU');
       } finally {
         working = false;
         body.inert = false;

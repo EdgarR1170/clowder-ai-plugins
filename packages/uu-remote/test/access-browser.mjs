@@ -166,12 +166,21 @@ try {
     assert.ok(gap >= 0 && gap <= 12 && Math.abs(a.y - b.y) < 1);
     assert.ok(Math.abs(a.height - b.height) < 1 && Math.abs(r.x + r.width - b.x - b.width) <= 22);
   };
+  const checkAccessOptions = async (channel) => {
+    await desktop.locator('.ca-body:not([aria-busy])').waitFor();
+    assert.equal(await desktop.locator('.cc-access [data-do=wechat]').count(), 0);
+    assert.equal(await desktop.locator('.cc-access summary').filter({ hasText: '服务设置' }).count(), channel ? 1 : 0);
+    assert.equal(await desktop.locator('.cc-access [data-do=configure]').count(), channel ? 1 : 0);
+  };
+  await checkAccessOptions(false);
   await shot(desktop, 'chooser');
   await click('named');
+  await checkAccessOptions(true);
   await checkToolbar('.cc-access header');
   await desktop.getByText(/cloudflared tunnel login/).waitFor();
   await click('back');
   await click('server');
+  await checkAccessOptions(true);
   await desktop.locator('[data-field=command]').waitFor();
   await desktop.setViewportSize({ width: 360, height: 760 });
   await desktop.emulateMedia({ colorScheme: 'dark' });
@@ -180,12 +189,15 @@ try {
   assert.equal(await desktop.locator('.ca-body').evaluate((el) => el.scrollWidth <= el.clientWidth), true);
   await click('back');
   await click('lan');
+  await checkAccessOptions(true);
   await click('back');
   await click('lan');
+  await checkAccessOptions(true);
   await click('start');
   await click('back');
   assert.equal(gateway.origin(), origin);
   await click('lan');
+  await checkAccessOptions(true);
   await click('pair');
   const code = await desktop.locator('.ca-pair code').innerText();
   await shot(desktop, 'pair-desktop');
@@ -322,11 +334,15 @@ try {
   await shot(desktop, 'uu-toolbar');
   await desktop.getByRole('button', { name: '返回网易 UU 设置' }).click();
   await input('autoRotateMode').waitFor();
-  await click('back');
+  await desktop.locator('summary').filter({ hasText: '手机通知' }).click();
+  await input('pushChannel').selectOption('wechat-personal');
   await click('wechat');
   await desktop.locator('.uu-setup-overlay').waitFor();
   assert.equal(await desktop.evaluate(() => window.__CLOWDER_UU_SETUP__.getState().step), 3);
-  await desktop.getByRole('button', { name: '返回接入方式' }).click();
+  await desktop.getByRole('button', { name: '返回网易 UU 设置' }).click();
+  await input('autoRotateMode').waitFor();
+  await click('back');
+  await checkAccessOptions(false);
   await desktop.getByText('选择接入方式', { exact: true }).waitFor();
   assert.equal(await desktop.locator('[data-do=back]').isVisible(), false);
   // Exercise the two HTTPS installation paths without contacting a provider.

@@ -2,7 +2,7 @@
 
 [Chinese](README.md)
 
-Version 0.2.0 retains the `official.uu-remote` ID, UU keyboard and notification settings. Open **带猫出门** in the sidebar. Choose one browser channel or NetEase UU. WeChat reminders can be configured independently.
+Version 0.2.0 retains the `official.uu-remote` ID, UU keyboard and notification settings. Open **带猫出门** in the sidebar. Choose one browser channel or NetEase UU. Open a browser channel to edit the shared gateway port and pairing password. WeChat reminders are under **网易 UU → 手机通知**.
 
 * **LAN** selects one private IPv4 interface. HTTP sends credentials and chats in cleartext. Use a trusted private network only. Stop before changing networks. Never forward the LAN port to the internet.
 * **Cloudflare** requires cloudflared on PATH. Use the Cloudflare login button to authorize a zone in the browser, or run `cloudflared tunnel login` locally and refresh. Reuse a locally authorized tunnel or confirm creation of a new subdomain and DNS record.
