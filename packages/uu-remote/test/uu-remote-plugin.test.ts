@@ -991,6 +991,10 @@ test('official.uu-remote is a local-archive package with valid PDL console asset
   const root = '..';
   const manifest = parse(readFileSync(new URL(root + '/plugin.yaml', import.meta.url), 'utf8'));
   assert.equal(manifest.pluginId, 'official.uu-remote');
+  assert.equal(manifest.test, undefined);
+  for (const name of ['局域网', 'Cloudflare', '公网服务器', '网易 UU']) {
+    assert.ok(manifest.steps.some((step: { text: string }) => step.text.startsWith(name)));
+  }
   assert.equal(manifest.version, JSON.parse(readFileSync(new URL(root + '/package.json', import.meta.url), 'utf8')).version);
   const pdl = readFileSync(new URL(root + '/console/pdl.yaml', import.meta.url), 'utf8');
   assert.match(pdl, /ns: uuRemote/);
@@ -1295,6 +1299,9 @@ test('official.uu-remote onboarding RPC detects UU, launches the client, and tes
     assert.equal(initial.body.result.wechatPersonal?.targets.length, 1);
     assert.equal(initial.body.result.wechatPersonal?.binding.state, 'off');
 
+    const idleCheck = await rpc('onboarding-check-connection');
+    assert.match(idleCheck.body.result.message, /本机巡检页运行正常。未检测到 UU 电脑端运行/);
+    assert.equal(launched.length, 0);
     const launch = await rpc('onboarding-launch-uu');
     assert.equal(launch.body.result.launched, true);
     assert.deepEqual(launched, ['D:\\software\\GameViewer\\GameViewer.exe']);
@@ -1308,6 +1315,8 @@ test('official.uu-remote onboarding RPC detects UU, launches the client, and tes
     const connected = await rpc('onboarding-status', { force: true });
     assert.equal(connected.body.result.uuRunning, true);
     assert.equal(connected.body.result.uuSessionActive, true);
+    const liveCheck = await rpc('onboarding-check-connection');
+    assert.match(liveCheck.body.result.message, /已检测到 UU 远程会话/);
     assert.equal(connected.body.result.currentStep, 3);
 
     const again = await rpc('onboarding-launch-uu');

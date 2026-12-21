@@ -2,12 +2,12 @@
 
 [Chinese](README.md)
 
-Version 0.2.0 retains the `official.uu-remote` ID, UU keyboard and notification settings. Open **带猫出门** in the sidebar. Choose one browser channel or NetEase UU. Open a browser channel to edit the shared gateway port and pairing password. WeChat reminders are under **网易 UU → 手机通知**.
+Open **带猫出门** in the lower left. The first three options open a mobile browser workspace for chats, questions, approvals and stopping tasks. Choose NetEase UU to control the desktop.
 
 * **LAN** selects one private IPv4 interface. HTTP sends credentials and chats in cleartext. Use a trusted private network only. Stop before changing networks. Never forward the LAN port to the internet.
 * **Cloudflare** requires cloudflared on PATH. Use the Cloudflare login button to authorize a zone in the browser, or run `cloudflared tunnel login` locally and refresh. Reuse a locally authorized tunnel or confirm creation of a new subdomain and DNS record.
 * **HTTPS server** uses SSH with an already verified host key and noninteractive authentication. Enter `ssh my-server` or `ssh -p 2222 user@example.com`. Forward the original Host header to a server loopback port from your existing proxy, then save and start SSH forwarding. On a blank Linux machine you can explicitly authorize Caddy installation with admin privileges, ports 80/443 and an sslip.io certificate.
-* **UU** uses the existing native portrait desktop and requires no browser gateway.
+* **UU** uses the native portrait desktop without the browser gateway. Open **连接向导** to connect your devices. Use **测试连接** to check the local service and detect a UU session.
 
 ## Pair a mobile browser
 
@@ -27,7 +27,7 @@ Open **带猫出门 → 网易 UU** in the sidebar to edit settings. Select **�
 
 Phone streaming and WeChat reminders work independently: step 2 can be skipped, and reminders do not require a connected phone session. The guide opens once when notifications are not configured yet. After closing it, the `带猫出门` sidebar entry reopens it at any time. Select 微信个人连接器 under 手机通知 and click 设置微信提醒 to confirm the recipient. Existing notification configurations are left untouched, and skipping notifications does not affect the portrait workspace.
 
-## Capabilities
+## UU desktop controls
 
 - **Automatic portrait rotation**: rotates when the UU virtual display appears, with a manual “Rotate UU” control in the sidebar. Configure `auto`, `phone-aspect`, or `off`.
 - **Native conversation reuse**: keeps streaming messages, tool cards, approval cards, `@cat` mentions, and live status without copying the conversation.
@@ -51,9 +51,9 @@ Phone streaming and WeChat reminders work independently: step 2 can be skipped, 
 - **Timing (`pushTiming`)**: `leaving` (default) or `always`. If screen probing is unavailable, automatic reminders send as “always” and the guide says so.
 - **Event switches**: `pushOnConfirmations`, `pushOnMentions`, and `pushOnDone` (all on by default). Keep at least one. Ordinary chat is not a long task. The legacy `pushEvents` combination is mapped once and then hidden.
 
-## Phone Setup
+## UU phone setup
 
-1. Install and enable **UU Remote Portrait Workspace** in Clowder AI settings → Plugins.
+1. Install and enable **带猫出门 · 远程接入** in Clowder AI settings → Plugins.
 2. Use `带猫出门` in the sidebar to finish the PC client, phone QR connection, and WeChat notification setup.
 3. Connect NetEase UU Remote on your phone and tap **Rotate Screen**.
 4. The desktop rotates automatically; use **Rotate UU** in the sidebar to switch manually.
@@ -67,7 +67,7 @@ Phone streaming and WeChat reminders work independently: step 2 can be skipped, 
 - Automatic reminders on every channel contain only a category hint and a request to return to Clowder, without task names, summaries, source blocks, or secrets. Test messages add a 4-digit code.
 - UU calls only the connector's public owner-local reminder operation. It never reads the connector's botToken, raw WeChat identifiers, or private mappings, and cannot choose an arbitrary recipient. The connector rechecks authorization and the exact recipient for every test and automatic send. No plugin-message broadcast is used.
 
-## 0.2.0 checks and troubleshooting
+## Checks and troubleshooting
 
 * If the phone cannot connect, verify the selected network interface, Wi-Fi client isolation, firewall rules and HTTPS proxy Host header. A running tunnel process alone does not prove external reachability.
 * Copying a link does not copy the pairing code. Closing the pairing dialog cancels its code. If a browser and Home Screen app have separate storage, pair each separately. A changed origin requires pairing again. Revoke lost devices even if their original entry is stopped.

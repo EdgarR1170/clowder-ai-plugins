@@ -43,7 +43,8 @@
       hasSecret = data.secret;
       revision = data.revision;
       stale = false;
-      body.innerHTML = `<div class="ca-uu-intro"><div><strong>竖屏工作台</strong><small>首次使用，先连接电脑和手机</small></div>${button('guide', '连接向导')}</div>
+      body.innerHTML = `<div class="ca-uu-intro"><div><strong>竖屏工作台</strong><small>首次使用，先连接电脑和手机</small></div><div class="ca-uu-tools">${button('guide', '连接向导')}${button('check-connection', '测试连接')}</div></div>
+        <p role="status" data-uu-result hidden></p>
         <form class="ca-uu-form">
         ${select('autoRotateMode', 'UU 连接时自动旋转', { 'phone-aspect': '仅手机比例的虚拟屏（推荐）', auto: '所有 UU 虚拟屏', off: '关闭自动旋转' })}
         <label>审批长按时长（毫秒）<input name="holdToApproveMs" type="number" required min="0" max="3000"><small>建议 600 毫秒。设为 0 时改用二次确认。</small></label>
@@ -218,12 +219,31 @@
     body.addEventListener('input', (event) => {
       if (event.target.name === 'pushSecret') find('clearSecret').checked = false;
       if (event.target.name === 'clearSecret') find('pushSecret').value = '';
+      if (event.target.name === 'port') body.querySelector('[data-uu-result]').hidden = true;
       if (!stale) note.textContent = '修改后请保存设置';
     });
     dialog.addEventListener('click', async (e) => {
       const action = e.target.closest('[data-do]')?.dataset.do;
       if (!action || busy) return;
       if (action === 'save') return submit();
+      if (action === 'check-connection') {
+        const result = body.querySelector('[data-uu-result]');
+        result.hidden = false;
+        if (find('port').value !== initial.port) {
+          result.textContent = '请先保存端口设置再测试。';
+          return;
+        }
+        setBusy(true);
+        result.textContent = '正在检查本机服务和 UU 会话…';
+        try {
+          result.textContent = (await rpc('onboarding-check-connection')).message;
+        } catch {
+          result.textContent = '无法获取连接状态，请确认插件已启用后重试。';
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
       if (action === 'test') {
         if (changes().length) {
           note.textContent = '请先保存设置再测试';

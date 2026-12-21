@@ -235,7 +235,12 @@ dialog.cc-access[open] {
   .cc-access header h2 { font-size: 18px; }
 }
 
+.cc-access .ca-uu-tools {
+  display: flex;
+  gap: 10px;
+}
 .cc-access .ca-uu-intro {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;

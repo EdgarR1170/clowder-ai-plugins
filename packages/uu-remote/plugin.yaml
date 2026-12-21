@@ -1,24 +1,21 @@
 pluginId: official.uu-remote
-version: 0.2.5
+version: 0.2.6
 contractVersion: 0.4.0-candidate.0
 name: 带猫出门 · 远程接入
 description:
-  default: 选择局域网、Cloudflare 或自有 HTTPS 服务器，扫码配对手机浏览器，在手机上查看会话、发送消息和审批。也可选择网易 UU 远程竖屏工作台，使用原生会话、雾凇拼音与微信提醒。
+  default: 在手机上查看猫猫会话、发送消息、回答提问、审批或停止任务。用浏览器接入可选同一局域网、Cloudflare 隧道或自有公网服务器。需要操作电脑桌面时，选择网易 UU 远程竖屏工作台。
   translations:
-    en: "Pair a phone over a trusted LAN, Cloudflare or your HTTPS server, or use NetEase UU Remote for the portrait desktop. Includes WeChat reminders."
+    en: "Read chats, send messages, answer questions, approve requests and stop tasks from your phone. Use a browser over a trusted LAN, a Cloudflare tunnel or your own HTTPS server. Choose NetEase UU for the full desktop in portrait mode."
 icon:
   type: svg
   src: assets/icon.svg
 steps:
-  - text: 打开左侧「带猫出门」。可选同网 HTTP 直连、Cloudflare 或自有服务器 HTTPS，也可选择「网易 UU」调整竖屏、快捷短语和手机通知，首次使用点「连接向导」。浏览器接入默认关闭。
-  - text: 开启浏览器接入后点「配对设备」，用手机扫码输入 8 位配对码。仅配对自己的设备，已配对手机能查看会话、发送消息、停止任务和审批。局域网仅限可信网络。
-  - text: 启用插件后进入 UU 虚拟屏，插件会自动旋转为竖屏；也可点左侧「旋转 UU 竖屏」手动切换。手机端 UU 点「旋转屏幕」后，原生猫猫会话即正立铺满。
-  - text: 点击输入框会弹出随画面正立的「内嵌竖屏中文拼音键盘」，支持全拼/简拼连打、中英数切换、@选猫与一键发送。
-  - text: 手指按住聊天流或输入框上下滑动即可滚动；回到电脑点右上角「✕桌面」立即还原。
-  - text: 在「带猫出门 → 网易 UU → 手机通知」里开启手机通知后，审批、提问、@你或任务完成时会单向通知你；微信通知通过 WeChat Personal Connector 发送，不需要 Server酱。默认离开电脑时才自动提醒：任一屏幕亮着且已解锁时不打扰，测试提醒不受影响。
-test:
-  action:
-    method: uu-remote.check
+  - text: 点击左下角「带猫出门」，按使用场景选择一种接入方式。首次安装时浏览器接入默认关闭。
+  - text: 局域网｜手机和电脑在同一可信网络时，选择电脑网卡并开启直连。HTTP 不加密，请勿将端口开放到公网。
+  - text: Cloudflare｜有自己的域名时，先安装 cloudflared 并加入 PATH。登录授权后，复用已有隧道或创建子域名，通过 HTTPS 接入。
+  - text: 公网服务器｜准备好免交互 SSH 登录。空白 Linux 服务器可按提示安装 Caddy 并申请证书。已有 nginx 或 Caddy 反向代理时，只需配置 SSH 反向转发。
+  - text: 浏览器配对｜开启以上任一通道，点「配对设备」。手机扫码后，输入 5 分钟内有效的 8 位一次性配对码和选填的配对口令。HTTPS 页面可先添加到主屏幕。只配对自己的设备，可在「已配对设备」撤销授权。
+  - text: 网易 UU｜要远程操作电脑桌面，点「连接向导」连接电脑和手机，再点「测试连接」检查状态。无需开启浏览器通道。竖屏、快捷短语和微信提醒都在 UU 内设置。
 configuration:
   - key: port
     label: 本机回环端口
@@ -57,7 +54,7 @@ configuration:
     default: 继续推进,按推荐方案执行,跑测试并汇报,汇总当前进度,先暂停等我回电脑
   - key: pushChannel
     label: 手机通知通道
-    description: 当猫猫等你审批、@你或任务全部跑完时发送提醒。推荐「微信个人连接器」（WeChat Personal Connector），不需要 Server酱，也没有 Server酱 的每日 5 条额度；首次使用可点左侧「带猫出门」完成微信连接与测试确认。
+    description: 当猫猫等你审批、@你或任务全部跑完时发送提醒。推荐「微信个人连接器」（WeChat Personal Connector），不需要 Server酱，也没有 Server酱 的每日 5 条额度；首次使用可点「带猫出门 → 网易 UU → 手机通知」完成微信连接与测试确认。
     kind: select
     required: false
     hidden: true

@@ -93,7 +93,7 @@ export function createUuRemotePlugin(options = {}) {
           return {
             render: 'text',
             data: {
-              text: `运行中：${current.url}\n${accessSummary()}\n打开「带猫出门」选择浏览器接入、网易 UU 或微信提醒。`,
+              text: `运行中：${current.url}\n${accessSummary()}\n打开「带猫出门」选择局域网、Cloudflare、公网服务器或网易 UU。`,
             },
           };
         }
@@ -207,6 +207,22 @@ export function createUuRemotePlugin(options = {}) {
           };
 
           const onboardingRpc = async (op, payload = {}) => {
+            if (op === 'onboarding-check-connection') {
+              const cfg = await readValidatedConfig(host.config, options.listenPort);
+              if (!cfg.ok) return { message: cfg.error };
+              const current = server.status();
+              if (current.state !== 'running' || (cfg.port !== 0 && current.port !== cfg.port)) {
+                return { message: '本机巡检页未在设置的端口运行，请检查「高级设置」中的端口是否被占用。' };
+              }
+              const display = await Promise.resolve().then(() => service.displayProbe()).catch(() => null);
+              const { uuDisplaySupported, uuRunning, uuSessionActive } = buildOnboardingStatus({ display });
+              let message = '本机巡检页运行正常。';
+              if (!uuDisplaySupported) message += '当前环境无法检测 UU 会话，请在手机端确认连接。';
+              else if (uuSessionActive) message += '已检测到 UU 远程会话。';
+              else if (uuRunning) message += 'UU 电脑端已启动，尚未检测到远程会话。请用手机连接这台电脑。';
+              else message += '未检测到 UU 电脑端运行，请打开「连接向导」检查。';
+              return { message };
+            }
             if (op === 'onboarding-status') return onboardingStatus(payload?.force === true);
             if (op === 'onboarding-launch-uu') {
               const display = await Promise.resolve(service.displayProbe()).catch(() => null);

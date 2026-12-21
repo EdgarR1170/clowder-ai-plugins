@@ -136,6 +136,9 @@ try {
       case 'access-stop':
         gateway.publish();
         break;
+      case 'onboarding-check-connection':
+        result = { message: '本机巡检页运行正常。尚未检测到远程会话。' };
+        break;
       case 'onboarding-status':
         result = { currentStep: 1 };
         break;
@@ -285,6 +288,9 @@ try {
   await input('autoRotateMode').waitFor();
   await checkToolbar('.cc-access header');
   assert.equal(await width(), narrow);
+  await click('check-connection');
+  await desktop.getByText(/尚未检测到远程会话/).waitFor();
+  assert.equal(await desktop.locator('.ca-body').evaluate((el) => el.scrollWidth <= el.clientWidth), true);
   await shot(desktop, 'uu-settings');
   await desktop.setViewportSize({ width: 900, height: 840 });
   assert.equal(await width(), 570);
