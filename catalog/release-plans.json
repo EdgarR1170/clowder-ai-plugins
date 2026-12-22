@@ -687,12 +687,12 @@
       "pluginId": "official.companion",
       "version": "0.1.0-alpha.46",
       "integrity": "sha512-J8PuBV5XnS2G1qOJR10GZqZg22BmiCEmLVZVsyOMJoBieiI6vXX8tIWqUolut/cc+mbZdWw2XubNeNQ/+BMfaA==",
-      "disposition": "defer",
+      "disposition": "activate",
       "owner": "opus55",
       "reviewBy": "2026-12-29T08:00:00Z",
       "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/380",
-      "reason": "He runs instead of hopping (Opus 5.6, art by Gemini 4 Neon): a 15-frame gallop and an 11-frame skid replace the looped jump-down. A chase starts with short quick steps, opens into longer strides and ends by springing out of the run or bracing into a crouch; a spring keeps the run's speed, and when he is called away he pulls up instead of running on. Contract 0.4.0-candidate.1 and bridge 1.9 are unchanged. The release owner and paired Host/real-desktop acceptance conditions of alpha.45 remain in force.",
-      "condition": "Upgrade the home instance only after Landy has judged the run on the try-out page, a cat-cafe Host that admits this exact archive with the body-gift grant (like alpha.45 in cat-cafe #8700) is running, and after desktop acceptance on the owner's Mac."
+      "reason": "He runs instead of hopping (Opus 5.6, art by Gemini 4 Neon): a 15-frame gallop and an 11-frame skid replace the looped jump-down. On 2026-12-22 the owner installed this exact archive on his Mac (cat-cafe boot 157, which admits it with the body-gift grant, cat-cafe #8709), switched to the living-cat skin and judged the chase: \"好了不少诶！\". Walking at 5 fps and the draft paper left on the desktop are follow-ups for the next release.",
+      "condition": "Activate in the shared catalog after the npm archive matches this integrity. Public clowder-ai Hosts cannot run it yet: they reject its 1.8 living-body bridge at install and have no admission row for it. That waits until they support the 1.8 bridge and admit this exact archive; a catalog refresh never upgrades an existing installation."
     },
     {
       "pluginId": "official.quick-phrases",
