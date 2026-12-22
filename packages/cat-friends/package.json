@@ -1,0 +1,47 @@
+{
+  "name": "@clowder-ai/cat-friends",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "description": "Befriend cats that live in someone else's home and exchange end-to-end encrypted letters",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./manifest": "./plugin.yaml"
+  },
+  "files": [
+    "dist",
+    "plugin.yaml",
+    "README.md",
+    "README.en.md",
+    "npm-shrinkwrap.json",
+    "assets"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit && node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "pnpm typecheck",
+    "test": "node --import tsx --test test/*.test.ts",
+    "prepack": "pnpm build"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@clowder-ai/plugin-contract": "0.4.0-candidate.13",
+    "@types/node": "^20.17.0",
+    "@types/ws": "8.18.1",
+    "esbuild": "0.28.1",
+    "tsx": "4.23.1",
+    "typescript": "^5.7.0",
+    "ws": "8.21.3",
+    "yaml": "2.9.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zts212653/clowder-ai-plugins.git",
+    "directory": "packages/cat-friends"
+  }
+}
