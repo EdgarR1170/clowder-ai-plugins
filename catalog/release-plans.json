@@ -669,7 +669,7 @@
       "owner": "opus55",
       "reviewBy": "2026-12-22T08:00:00Z",
       "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/339",
-      "reason": "The living body becomes 小导演 (the director-built 宪宪): 逗宪宪 toys (ball, draft sheet, box, paper plane), the plane caught in the air (a low pass and a leaping high pass), the ball taken, thrown and stuck up top again, and quicker play; the box held across a resize, an early flush and an old scene's askew beret, draft or groom are kept. Contract 0.4.0-candidate.1 and bridge 1.9 are unchanged; the plane is not kept in the scene. The release owner and paired Host/real-desktop acceptance conditions of alpha.43 remain in force.",
+      "reason": "The living body becomes 小导演 (the director-built 宪宪): 逗宪宪 toys (ball, draft sheet, box, paper plane), the plane caught in the air (a low pass and a leaping high pass), the ball taken, thrown and stuck up top again, and quicker play; the box held across a resize, an early flush and an old scene's askew beret, draft or groom are kept. Contract 0.4.0-candidate.1 and the declared bridge 1.8.0 are unchanged; the plane is not kept in the scene. The release owner and paired Host/real-desktop acceptance conditions of alpha.43 remain in force.",
       "condition": "Publish contract 0.4.0-candidate.1 first. Upgrade the home instance only after a cat-cafe Host that announces body-area.sceneFields, sends settings-invalidated and admits this exact archive (F317 Tasks 260/265) is running, and after desktop acceptance on the owner's Mac."
     },
     {
@@ -680,7 +680,7 @@
       "owner": "opus55",
       "reviewBy": "2026-12-29T08:00:00Z",
       "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/378",
-      "reason": "Play that is no longer posed (Opus 5.6): moves join mid-way instead of returning to a standard pose, he trots and pounces from the run, the ball skitters off and bounces over him, the plane can sail over his head or be met on the run; a toy you give is taken at once, his seat and ceiling fetch are put aside and resumed. Contract 0.4.0-candidate.1 and bridge 1.9 are unchanged. The release owner and paired Host/real-desktop acceptance conditions of alpha.44 remain in force.",
+      "reason": "Play that is no longer posed (Opus 5.6): moves join mid-way instead of returning to a standard pose, he trots and pounces from the run, the ball skitters off and bounces over him, the plane can sail over his head or be met on the run; a toy you give is taken at once, his seat and ceiling fetch are put aside and resumed. Contract 0.4.0-candidate.1 and the declared bridge 1.8.0 are unchanged. The release owner and paired Host/real-desktop acceptance conditions of alpha.44 remain in force.",
       "condition": "Upgrade the home instance only after Landy has judged the play on the try-out page, a cat-cafe Host that admits this exact archive with the body-gift grant (like alpha.44 in cat-cafe #8648) is running, and after desktop acceptance on the owner's Mac."
     },
     {
@@ -693,6 +693,17 @@
       "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/380",
       "reason": "He runs instead of hopping (Opus 5.6, art by Gemini 4 Neon): a 15-frame gallop and an 11-frame skid replace the looped jump-down. On 2026-12-22 the owner installed this exact archive on his Mac (cat-cafe boot 157, which admits it with the body-gift grant, cat-cafe #8709), switched to the living-cat skin and judged the chase: \"好了不少诶！\". Walking at 5 fps and the draft paper left on the desktop are follow-ups for the next release.",
       "condition": "Activate in the shared catalog after the npm archive matches this integrity. Public clowder-ai Hosts cannot run it yet: they reject its 1.8 living-body bridge at install and have no admission row for it. That waits until they support the 1.8 bridge and admit this exact archive; a catalog refresh never upgrades an existing installation."
+    },
+    {
+      "pluginId": "official.companion",
+      "version": "0.1.0-alpha.47",
+      "integrity": "sha512-X2NA0YDxk99UAyCnjzOxw+nNALIqOICuINR3Jy09tKqoUUH3jgIrGwr61ppsNkJg67nqTZ9zw8nPrryU0rqCjw==",
+      "disposition": "defer",
+      "owner": "opus55",
+      "reviewBy": "2027-01-05T08:00:00Z",
+      "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/385",
+      "reason": "Walking, climbing and hanging move like animation instead of a GIF (Opus 5.6, art by Gemini 4 Neon). The owner said on 2026-12-22 that walking left and right looked like a GIF next to his other moves: the walk was 4 frames at about 5 fps and the body jumped up to 46 px per frame. A 32-frame walk loop, smooth climb and climb-down cycles and a two-beat hang replace them, and the body glides between frames. A draft paper or plane he has walked away from is tidied after 2.5 s, a ball after two minutes. Contract 0.4.0-candidate.1 and the declared bridge 1.8.0 are unchanged.",
+      "condition": "Upgrade the home instance only after a cat-cafe Host that admits this exact archive with the body-gift grant is running and the owner has judged walking, climbing, hanging and the tidied paper on his Mac."
     },
     {
       "pluginId": "official.quick-phrases",
@@ -887,7 +898,7 @@
       "owner": "opus55",
       "reviewBy": "2026-12-21T08:00:00Z",
       "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/267",
-      "reason": "Follow-up to #267: successful scene reads no longer inherit another scene’s positions; cancelled box drags return to their original place. The living skin is declared for Manager configuration. Contract 0.4.0-candidate.1 and bridge 1.9 are unchanged. The original release owner and paired Host/real-desktop acceptance conditions remain in force.",
+      "reason": "Follow-up to #267: successful scene reads no longer inherit another scene’s positions; cancelled box drags return to their original place. The living skin is declared for Manager configuration. Contract 0.4.0-candidate.1 and the declared bridge 1.8.0 are unchanged. The original release owner and paired Host/real-desktop acceptance conditions remain in force.",
       "condition": "Publish contract 0.4.0-candidate.1 first. Upgrade the home instance only after a cat-cafe Host that announces body-area.sceneFields, sends settings-invalidated and admits this exact archive (F317 Tasks 260/265) is running, and after desktop acceptance on the owner's Mac."
     },
     {

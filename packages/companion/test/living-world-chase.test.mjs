@@ -4,7 +4,7 @@
 // two plays alike. That a join does not show is measured on the drawings (living-world-joins.browser.mjs).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WORLD, saved, world } from './living-world-fixture.mjs';
+import { WORLD, saved, until, world } from './living-world-fixture.mjs';
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => 13 * (i + 1));
 /** one play from the gift to its end: the clips he went through, when he first sprang, how long he stood in a hub pose */
@@ -113,4 +113,16 @@ test('the desktop resized mid-run: he sits where he was, on the floor', () => {
   w.engine.layout(1100, 700);
   w.run(32);
   assert.notEqual(w.brain.info().clip, 'run'); assert.equal(w.brain.info().seg, 'floorL');
+});
+
+test('a plane that comes down by a wall, just too close for a spring: he gets at it another way or lets it be, never down and up for good', () => {
+  // 12-22: 25 of 1500 throws by the walls on alpha.46 never ended (these seeds among them)
+  for (const seed of [9, 81, 153, 201, 267, 387, 399, 501, 507, 657, 663, 789, 819, 921, 939, 951]) {
+    const w = world({ seed }), W = w.engine.view.W; w.brain.S.planeHigh = 0; w.engine.setBehaviorEnabled(false);
+    w.engine.restoreScene(saved({ pose: { hub: 'SS', facing: seed % 4 < 2 ? 'left' : 'right', x: 0.3 }, ball: null, paper: null }));
+    w.run(1200); w.brain.walkTo(seed % 2 ? 40 : W - 40); w.run(500 + (seed * 137) % 1800);
+    w.engine.give('plane');
+    if (seed % 5 === 0) { w.run(700 + (seed * 91) % 1500); w.engine.give('plane'); }
+    assert.ok(until(w, 40000, i => !i.play && !i.gift && i.settled), `seed ${seed}: still at it (${JSON.stringify(w.brain.info())})`);
+  }
 });

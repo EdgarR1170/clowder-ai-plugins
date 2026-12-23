@@ -18,21 +18,31 @@ const REFX = WD.refx, GROUND = WD.ground, STAND_H = WD.standH;
 // each outfit fills its own 480 canvas; heightRatio (signed lineup, 小导演 = 1) sets how tall he is next to the others
 const HR = WD.heightRatio || 1, kOf = size => size * HR / STAND_H;
 const C = WD.clips;
-const WS = C['walk-start'], WK = C.walk, WP = C['walk-stop'];
-const WALK_ENTER = WK.enterFromStart, WALK_STOP_FROM = WK.stopFrom, WALKCLIPS = new Set(['walk-start', 'walk', 'walk-stop']);
-// one walk, standing to standing (canvas px): start + entry into the cycle + n whole cycles + the stop + onto the ST hub
-const L_START = WS.entryFrom['hub-ST'][0] + sum(WS.dx, 1), L_ENTER = WK.entryFrom['walk-start'][0], L_CYCLE = sum(WK.dx);
-const L_PART = (() => { let d = 0; for (let i = WALK_ENTER; i !== WALK_STOP_FROM; ) { i = (i + 1) % WK.dx.length; d += WK.dx[i]; } return d; })();
-const L_STOP = WP.entryFrom.walk[0] + sum(WP.dx, 1), L_HUB = WP.exitDx || 0;
-const walkLen = c => L_START + L_ENTER + L_PART + c * L_CYCLE + L_STOP + L_HUB;
-WS.entryAny = WS.entryFrom['hub-ST'];   // every clip that ends standing ends on the ST hub frame
+// ---- the walk (奶盖 12-22, one whole cycle drawn in one go: Landy, alpha.46: 「往左走往右走是一个 GIF 的那种感觉」; it had four
+// drawings a cycle). All his paws are down twice a cycle, and there he can stop (walk.stops: { drawing: the clip that stops
+// him there }): the pair that is due to swing next steps up beside the other. walk-start lifts the first paws out of the stand
+// and leads into the cycle at walk.enterFromStart. dx[i]: how far the planted paws moved back from the drawing before (canvas
+// px, measured: pack_director_walk.py), which is how far he goes; dx[0] of a start or a stop: into its first drawing
+const WS = C['walk-start'], WK = C.walk, WALK_ENTER = WK.enterFromStart, WALK_N = WK.dx.length, WALK_STOPS = WK.stops, WALKCLIPS = new Set(['walk-start', 'walk', ...Object.values(WALK_STOPS)]);
+// one walk, standing to standing (canvas px): the start, on to the first place to stop, then n places further, the stop there
+const WALK_LENS = (() => {
+  const L = []; let d = sum(WS.dx), i = WALK_ENTER - 1;
+  while (L.length < 80) { i = (i + 1) % WALK_N; d += WK.dx[i]; if (WALK_STOPS[i]) L.push(d + sum(C[WALK_STOPS[i]].dx)); }
+  return L;
+})();
+const walkLen = n => WALK_LENS[n];
 const IDLES = {}; for (const [n, c] of Object.entries(C)) if (c.kind === 'idle') (IDLES[c.hub] = IDLES[c.hub] || []).push(n);
 // standing up / down: four cats share this file and only an outfit whose pack has the M171 set uses it (守望猫 12-02);
 // build_director.py packs all four of those clips or none
 const WSET = !!C['ws-turn'], UP = WSET ? 'ss-to-ws' : 'ss-to-st', DOWN = WSET ? 'ws-to-ss' : 'st-to-ss';
 // jumps: a pack with both in-place jumps (奶盖 12-05) changes line by jumping; without them, the fade placeholder
 const JUMP = !!(C['jump-up'] && C['jump-down'] && C['jump-up'].landing && C['jump-down'].landing);
-const FADE_MS = 200, START_FLOOR = 80, CHAIN = 2.2;   // CHAIN: the settle and wind-up between chained jumps run this much faster   // ms: the shortest a walk-start frame is held (M171 set)
+const FADE_MS = 200, CHAIN = 2.2;   // CHAIN: the settle and wind-up between chained jumps run this much faster
+// the walk's pace: WALK_SPEED canvas px a ms, one of his heights a second (0.44, the old walk's, with these shorter strides
+// read as hurrying, short and quick, 0.27 as slow motion: hydrogen 12-22, blind); after a toy he walks PLAY_X times as fast. He
+// gathers it over the start and loses it over the stop: a drawing there is held EDGE_MS at least, the first figure at the
+// walking end, the second at the standing one
+const WALK_SPEED = 0.34, EDGE_MS = [12, 36];
 // the wall and the bar (batch 3, 小导演 12-05): packs with the climb set go up and down the sidebar's right edge, hang from
 // the top line and go hand over hand along it (Landy 12-05: 「沿着那个边框往上爬…握着像杠杆那个样子游荡过去」)
 const CLIMB = !!(WSET && JUMP && C['ws-to-climb'] && C['climb-to-hang'] && C['hang-drop'] && C.climb && C.shimmy);
@@ -47,7 +57,12 @@ const CLIMB_DY = 3.5;
 // too long to watch, a treadmill; aim 5-7 s), so the climb ran at 65 with the 102 px stride. 奶盖's v3 loop (12-05 22:43)
 // climbs 177 px a cycle; at 80 a frame he goes floor to top in about 6.7 s with fewer, longer strides. The get-off (the
 // mount backwards) is quicker than the mount (at 2.5x it read slightly awkward, leaning back toward the wall)
-const CLIMB_MS = 80, SHIMMY_MS = 165, OFF_SPEED = 1.4;
+// (per key pose, four a cycle; between them 奶盖's in-betweens since 12-22). Along the bar (12-22): BAR_MS for the
+// left paw to reach on and the right one to close up. By way alone he glided along like a coat hanger, by drawing alone he
+// stood at every grip, so BAR_EVEN of the time goes by way. He swings by SWAY (radians) about the paw that holds, behind it
+// as he reaches and ahead as he closes up, and the free paw comes off the bar with that. A trip is BAR_TRIP of his heights,
+// or up to three more BAR_MORE
+const CLIMB_MS = 80, OFF_SPEED = 1.4, BAR_MS = 560, BAR_EVEN = 0.4, SWAY = 0.14, SWUNG_MS = [180, 800], BAR_TRIP = 0.9, BAR_MORE = 0.45;
 // the head-first loop: the same mean pace as the climb up (each frame held in proportion to its step, 177 px a cycle)
 const CLIMB_DOWN_MS = 80;
 // idle: about one relocation in TRIP_EVERY goes up the wall, along the bar and drops back down; the drop falls at
@@ -111,7 +126,7 @@ const seg = id => T.map.get(id);
 // take-off point (right under/over the landing point when that is on his line), fades out, fades in standing there.
 // One fade per change of line (a placeholder is not worth splitting into steps); Dijkstra over segments, fewest fades.
 const TOL = () => Math.max(6, 0.14 * S.size);
-const minWalkPx = () => 0.55 * walkLen(0) * V.k;   // closer than about half the shortest walk: do not stand up to walk it
+const minWalkPx = () => 0.87 * S.size * HR;   // closer than this he does not stand up to walk it
 const tolFor = id => (id === 'floorL' ? Math.max(TOL(), minWalkPx()) : TOL());
 // with jump art (JUMP) one jump is at most HOP_CAP of his heights, so a long way up or down goes row by row like stairs
 // (the default cast's rule); the fade placeholder has no cap, one fade per change of line as before
@@ -123,9 +138,9 @@ function hopBetween(A, xa, B, want, cap = Infinity) {
   const onA = xa >= A.x0 - 0.2 * size && xa <= A.x1 + 0.2 * size;
   let x0 = clamp(land, A.x0, A.x1);
   if (onA && Math.abs(x0 - xa) < minWalkPx()) x0 = clamp(xa, A.x0, A.x1);
-  else if (onA) {   // a walk to the take-off point: a whole walk (start + n cycles + stop, nothing stretched); the fade
+  else if (onA) {   // a walk to the take-off point: a whole walk (its strides as drawn); the fade
     const dir = Math.sign(x0 - xa); let best = null;   // takes up what is left over sideways
-    for (let c = 0; c < 30; c++) { const x = xa + dir * walkLen(c) * V.k; if (x < A.x0 - 1 || x > A.x1 + 1) break; if (!best || Math.abs(x - land) < Math.abs(best - land)) best = x; }
+    for (let c = 0; c < WALK_LENS.length; c++) { const x = xa + dir * walkLen(c) * V.k; if (x < A.x0 - 1 || x > A.x1 + 1) break; if (!best || Math.abs(x - land) < Math.abs(best - land)) best = x; }
     if (best != null && Math.abs(best - land) <= 0.8 * size) x0 = best;
   }
   if (Math.abs(land - x0) > 2.6 * size) {   // too far sideways to be a jump: onto the line just off the side he leaves
@@ -181,14 +196,14 @@ function planTrip() {
   steps.push({ type: 'climb', from: cat.seg, to: 'bar', x, side: tr.side, trip: tr });
   return steps;
 }
-// a trip from where he is now: the side of the wall he is on; along the bar away from the wall, 2-5 cycles, as far as
-// the floor reaches
+// a trip from where he is now: the side of the wall he is on; along the bar away from the wall, in whole cycles, as far
+// as the floor reaches
 function makeTrip(side) {
   const fl = seg('floorL'); if (!CLIMB || !fl || !seg('top')) return null;
   side = side || (cat.fx > V.W / 2 ? 1 : -1);   // the nearer wall
   const hx = wallFx(side), cyc = shimmyCycPx(), room = side > 0 ? hx - (fl.x0 + 0.3 * S.size) : (fl.x1 - 0.3 * S.size) - hx;
-  const max = Math.min(5, Math.floor(room / cyc)); if (max < 1) return side > 0 ? null : makeTrip(1);
-  const n = Math.min(max, 2 + Math.floor(rnd() * 4));
+  const max = Math.floor(room / cyc); if (max < 1) return side > 0 ? null : makeTrip(1);
+  const n = clamp(Math.round((BAR_TRIP + BAR_MORE * Math.floor(rnd() * 4)) * S.size / cyc), 1, max);
   return { side, shimmy: n, dropX: hx - side * n * cyc, done: false };
 }
 function wallTripNow(side) {
@@ -234,7 +249,7 @@ function planWith(fromId, fromX, tgt, cap) {
 // what he is doing now; the transient parts (hop, react, play, pounce ...) come and go as he does them
 /** @type {Record<string, any>} */
 const cat = {
-  clip: 'hub-FS', i: 0, acc: 0, loops: 0, facing: 1, last: '', fix: null, fixAt: 0,
+  clip: 'hub-FS', i: 0, acc: 0, loops: 0, facing: 1, last: '',
   seg: 'floorL', fx: 80, fy: 0, path: null, walk: null, fade: null, exitRun: null, goalVer: 0, holdMs: 800, alpha: 1, act: 'idle', happyUntil: 0, run: null, sq: null, ease: null,
   wall: null, rev: false, hop: null, bridge: null, react: null, wantReact: null, draft: null, xa: null, play: null, pounce: null, back: false,
 };
@@ -309,13 +324,11 @@ function play(name, at = 0) {
   } else if (!at) at = C[name].enter || 0;
   if (name !== 'fs-draft') cat.draft = null;
   if (cat.xa && name !== cat.xa.name) cat.xa = null;
-  cat.last = cat.clip; cat.clip = name; cat.i = at - 1; cat.fixAt = at; cat.loops = 0; cat.exitRun = null; cat.rev = false; cat.back = false;
+  cat.last = cat.clip; cat.clip = name; cat.i = at - 1; cat.loops = 0; cat.exitRun = null; cat.rev = false; cat.back = false;
   if (name !== 'ball-pounce') cat.pounce = null;
   if (name !== 'leap-catch') cat.leap = null;
   if (name !== 'run' && name !== 'brake') cat.run = null;
-  const nc = C[name], ef = (nc.entryFrom && nc.entryFrom[cat.last]) || nc.entryAny;
-  cat.fix = ef ? [ef[0] - ((nc.dx || [])[at] || 0), 0] : null;
-  if (nc.kind === 'hub') cat.holdMs = cat.holdNext || 0, cat.holdNext = 0;
+  if (C[name].kind === 'hub') cat.holdMs = cat.holdNext || 0, cat.holdNext = 0;
   show();
 }
 function hold(hub, ms) { if (ask) return; cat.holdNext = ms; play('hub-' + hub); }   // the hub frame between loops / while standing
@@ -334,19 +347,30 @@ function show() {
   if (cat.run && cat.clip === 'brake') return runBeat();
   if (cat.pounce && cat.clip === 'ball-pounce') { pounceBeat(); joinStep(); return; }
   if (cat.wall) return wallBeat();
-  let dx = c.dx ? c.dx[cat.i] : 0;
-  if (cat.fix && cat.i === (cat.fixAt || 0)) { dx += cat.fix[0]; cat.fix = null; }
-  if (cat.walk && WALKCLIPS.has(cat.clip)) dx *= cat.walk.f;
-  if (cat.seg) cat.fx += dx * V.k * cat.facing;
+  if (cat.seg && WALKCLIPS.has(cat.clip)) { const u = V.k * cat.facing * (cat.walk ? cat.walk.f : 1), dx = c.dx[cat.i]; cat.fx += dx * u; glide('fx', dx * u, nextStep() * u); }
   if (cat.leap && cat.clip === 'leap-catch') leapBeat();
   joinStep();
 }
+// ---- along on his paws (walking, climbing, hand over hand along the bar): a drawing stands for the ground around where it was
+// measured, half a step before it and half a step after, and his body goes on through it evenly. (Moved only as the drawing
+// changed, he stood and jumped: Landy 12-22, a GIF.) A planted paw is never out by more than that half step.
+// cat.glide: { ax: 'fx' | 'fy', at: where this drawing belongs, a, b: from and to, off it }
+function glide(ax, from, to) { cat.glide = { ax, at: cat[ax], a: -from / 2, b: to / 2 }; }
+function onDrawing() { const G = cat.glide; if (G) { cat[G.ax] = G.at; cat.glide = null; } }   // exactly where the drawing belongs
+function updateGlide() { const G = cat.glide; if (G) cat[G.ax] = G.at + G.a + (G.b - G.a) * clamp(cat.acc / frameMs(), 0, 1); }
+/** walking: how far on the next drawing is (canvas px) */
+function nextStep() {
+  const c = clip(), i = cat.i;
+  if (cat.clip !== 'walk') return i + 1 < c.dx.length ? c.dx[i + 1] : cat.clip === 'walk-start' ? WK.dx[WALK_ENTER] : 0;
+  return WALK_STOPS[i] && stopsHere() ? C[WALK_STOPS[i]].dx[0] : c.dx[(i + 1) % WALK_N];
+}
+const stopsHere = () => !cat.walk || cat.walk.c <= 0 || cat.goalVer !== S.goalVer || toyWaits();
 function ended() {
   const c = clip(), name = cat.clip;
   if (c.kind === 'idle' && cat.play) return decide(c.hub, name);   // the crouch's wiggle during a play: straight on
   if (c.kind === 'idle') { S.idleLoops++; return hold(c.hub, rr(450, 1300)); }   // a whole loop played: back on the hub a moment
   if (c.kind === 'hub') return decide(c.hub, name);
-  if (name === 'walk-stop') { cat.fx += L_HUB * V.k * (cat.walk ? cat.walk.f : 1) * cat.facing; cat.walk = null; return decide('ST', name); }
+  if (c.kind === 'walk' && c.to === 'ST') { cat.walk = null; return decide('ST', name); }
   if (name === BRIDGE && cat.bridge) {   // off the bridge into the next jump's take-off crouch
     const nx = cat.bridge.nx; cat.bridge = null;
     if (cat.path && cat.path[0] === nx) return startJump(nx, C[jumpName(nx)].bridgeInto);
@@ -358,7 +382,7 @@ function ended() {
 // 逗他的时候 (a play: the ball, the plane, your hand's lure) he is quick about it: getting up, turning round, crouching and
 // walking up to it at PLAY_X (Landy 12-15: 「太刻意、太端着……一板一眼」, every step a whole deliberate clip); the pounce,
 // the pin and calming down afterwards keep their own pace
-const PLAY_X = 1.6, PLAY_FAST = new Set(['fs-to-ws', 'ss-to-ws', 'loaf-to-ss', 'nap-to-ss', 'ws-turn', 'ws-to-crouch', 'walk-start', 'walk', 'walk-stop']);
+const PLAY_X = 1.6, PLAY_FAST = new Set(['fs-to-ws', 'ss-to-ws', 'loaf-to-ss', 'nap-to-ss', 'ws-turn', 'ws-to-crouch', ...WALKCLIPS]);
 // fetching his ball from up top is play too: to the wall, up it and along under the top edge
 const FETCH_FAST = new Set([...PLAY_FAST, 'ws-to-climb', 'climb', 'climb-to-hang', 'shimmy']);
 const fetching = () => !!((cat.wall && cat.wall.fetch === true) || (!cat.wall && S.idle && S.idle.trip && S.idle.trip.fetch && !S.idle.trip.done));
@@ -394,26 +418,20 @@ function clipFrameMs() {
     const rub = reacting && R.phase === 'hold' ? 1.35 : quick ? (R.phase === 'out' ? 0.45 : 0.5) : cat.rev ? 1 / OFF_SPEED : 1;
     return 1000 / c.fps / c.speed * (air ? h.as : chained ? 1 / CHAIN : 1) * rub;
   }
-  // the start's first frame is the stand he is already on (the pack checks): no 200 ms standing still before the first step
-  if (cat.clip === 'walk-start' && cat.i === 0 && c.firstIsHub) return 16;
-  // M171 start (the relaxed set): its middle frames shift weight almost in place (小导演 dx 28/4 then 85), so a flat 200 ms
-  // a frame read as standing there 0.4 s before the first step (hydrogen 12-03). Like the cycle: each frame is held in
-  // proportion to the step into the next one, at the cycle's body speed, never under START_FLOOR so a pose still reads.
-  // The old start (the three other casts) keeps 200 ms until their M171 clips land.
-  if (cat.clip === 'walk-start' && WSET) {
-    const next = cat.i + 1 < c.dx.length ? c.dx[cat.i + 1] : WK.entryFrom['walk-start'][0];
-    return Math.max(START_FLOOR, Math.abs(next) * WK.ms * WK.dx.length / L_CYCLE);
+  // walking: each drawing is held in proportion to the way it stands for, so he goes at one speed
+  if (WALKCLIPS.has(cat.clip)) {
+    if (cat.clip === 'walk-start' && cat.i === 0) return 16;   // the stand he is already on
+    const way = (c.dx[cat.i] + nextStep()) / 2 / WALK_SPEED;
+    if (cat.clip === 'walk') return way;
+    const u = cat.i / (c.frames.length - 1), still = cat.clip === 'walk-start' ? 1 - u : u;
+    return Math.max(way, EDGE_MS[0] + (EDGE_MS[1] - EDGE_MS[0]) * still);
   }
-  // walk cycle: each frame is held in proportion to the step taken when it flips to the next one, so the body moves
-  // at one speed while the planted paws keep their measured dx (守望猫 12-02 #005470: the drawn steps are 37/86/91/75
-  // and a flat 200 ms made him hitch once a cycle; the precedent is 11-17 #000656)
-  if (cat.clip === "walk") return c.ms * c.dx.length * c.dx[(cat.i + 1) % c.dx.length] / L_CYCLE;
   return c.ms;
 }
-// a walk of d px: n whole cycles between start and stop, every step scaled by f so he stops exactly on the spot
+// a walk of d px: to the c-th place he can stop, every step scaled by f so he stops exactly on the spot
 function fitWalk(dpx) {
   const D = dpx / V.k; let best = null;
-  for (let c = 0; c < 40; c++) { const f = D / walkLen(c); if (!best || Math.abs(Math.log(f)) < Math.abs(Math.log(best.f))) best = { c, f }; if (walkLen(c) > D * 1.5) break; }
+  for (let c = 0; c < WALK_LENS.length; c++) { const f = D / walkLen(c); if (!best || Math.abs(Math.log(f)) < Math.abs(Math.log(best.f))) best = { c, f }; if (walkLen(c) > D * 1.5) break; }
   best.f = clamp(best.f, 0.6, 1.6); return best;
 }
 function startWalk(st) { if (!can('walk-start')) return; joinShift('walk-start'); cat.walk = { ...fitWalk(Math.abs(st.x - cat.fx)), x: st.x }; S.walks.push({ d: Math.round(Math.abs(st.x - cat.fx)), c: cat.walk.c, f: +cat.walk.f.toFixed(3) }); cat.path.shift(); play('walk-start'); }
@@ -526,29 +544,48 @@ function updateDrop() { const D = cat.wall.drop, u = clamp((S.simT - D.t0) / D.d
 function climbTick() {
   const W = cat.wall, R = W.run, c = C[cat.clip], L = c.frames.length;   // the climb loop, or the head-first one
   if (cat.i === 0) { if (R.n <= 0 || cat.goalVer !== S.goalVer) return wallNext(c.frm, cat.clip); R.n--; }
-  if (R.dir > 0) { cat.i = (cat.i + 1) % L; cat.fy += c.dy[cat.i] * R.f * V.k; }
-  else { cat.fy -= c.dy[cat.i] * R.f * V.k; cat.i = (cat.i + L - 1) % L; }
-  cat.fx = wallFx(W.side);
+  const u = R.f * V.k * R.dir, into = R.dir > 0 ? (cat.i + 1) % L : cat.i;   // backwards: out of a drawing by the step into it
+  cat.fy += c.dy[into] * u; cat.i = (cat.i + L + R.dir) % L;
+  cat.fx = wallFx(W.side); glide('fy', c.dy[into] * u, (cat.i === 0 && lastRound(R) ? 0 : c.dy[R.dir > 0 ? (cat.i + 1) % L : cat.i]) * u);
 }
 function shimmyTick() {
   const R = cat.wall.run, c = C.shimmy, L = c.frames.length;
-  if (cat.i === 0) { if (R.n <= 0 || cat.goalVer !== S.goalVer) return wallNext('HANG', 'shimmy'); R.n--; }
-  cat.i = (cat.i + 1) % L; cat.fx += c.dx[cat.i] * V.k * cat.facing;
+  if (cat.i === 0) { if (R.n <= 0 || cat.goalVer !== S.goalVer) { cat.swung = S.simT - frameMs() / 2; return wallNext('HANG', 'shimmy'); } R.n--; }
+  const u = V.k * cat.facing; R.on = true; cat.i = (cat.i + 1) % L; cat.fx += c.dx[cat.i] * u;
+  glide('fx', c.dx[cat.i] * u, (cat.i === 0 && lastRound(R) ? 0 : c.dx[(cat.i + 1) % L]) * u);
 }
-// how long the loop frame on screen is held: in proportion to the step into the next one (the walk's rule: even speed)
+const lastRound = R => R.n <= 0 || cat.goalVer !== S.goalVer;
+// how long the loop frame on screen is held: in proportion to the way it stands for (the walk's rule: even speed)
 function loopMs() {
-  const c = clip(), L = c.frames.length, R = cat.wall && cat.wall.run;
-  if (cat.clip === 'climb') { const s = R && R.dir < 0 ? c.dy[cat.i] : c.dy[(cat.i + 1) % L]; return CLIMB_MS * L * s / sum(c.dy); }
-  if (cat.clip === 'climb-down') return CLIMB_DOWN_MS * L * c.dy[(cat.i + 1) % L] / sum(c.dy);
-  return SHIMMY_MS * L * Math.abs(c.dx[(cat.i + 1) % L]) / Math.abs(sum(c.dx));
+  const c = clip(), d = c.dy || c.dx, way = (d[cat.i] + d[(cat.i + 1) % d.length]) / 2 / sum(d);
+  if (cat.clip === 'shimmy') return BAR_MS * barShare(cat.i);
+  return 4 * (cat.clip === 'climb' ? CLIMB_MS : CLIMB_DOWN_MS) * way;
 }
+/** drawing i's share of the time along the bar; the share gone when he is where drawing i belongs, half way through it */
+function barShare(i) { const d = C.shimmy.dx, n = d.length; return BAR_EVEN * (d[i] + d[(i + 1) % n]) / 2 / sum(d) + (1 - BAR_EVEN) / n; }
+function barAt(i) { let p = 0; for (let j = 0; j < i; j++) p += (barShare(j) + barShare(j + 1)) / 2; return p; }
+/** how he hangs from the paw that holds: { x, y: that paw, turn: radians }; once he has stopped, the swing runs out */
+function sway() {
+  const { grip, barY } = C.shimmy, i = cat.i, y = cat.fy + (barY - GROUND) * V.k, t = S.simT - cat.swung;
+  if (cat.clip !== 'shimmy') return { x: cat.fx, y, turn: -SWAY * Math.exp(-t / SWUNG_MS[0]) * Math.sin(2 * Math.PI * t / BAR_MS) * cat.facing };
+  const wide = barAt(grip.length / 2); let p = barAt(i) + barShare(i) * (clamp(cat.acc / frameMs(), 0, 1) - 0.5);
+  if (p < 0) p = cat.wall.run.on ? p + 1 : 0;   // still closing up from the cycle before, or only setting off
+  return { x: cat.fx + (grip[i] - REFX) * V.k * cat.facing, y, turn: SWAY * (p < wide ? -Math.sin(Math.PI * p / wide) : Math.sin(Math.PI * (p - wide) / (1 - wide))) * cat.facing };
+}
+const swungOut = () => S.simT - cat.swung < SWUNG_MS[1] && (cat.clip === 'hub-HANG' || (cat.clip === 'hang-drop' && cat.i < C['hang-drop'].release));
+const swaying = () => !!(C.shimmy && C.shimmy.grip) && (cat.clip === 'shimmy' || swungOut()) && !reduced();
 // whole climb cycles to the height toFy, each step scaled by f (paws stay on the wall: f is within a few % on any real run)
 function startRun(toFy) {
   const head = cat.wall.down, d = cat.fy - toFy, cyc = head ? downCycPx() : climbCycPx(), n = Math.max(1, Math.round(Math.abs(d) / cyc));
   // head first the loop only goes down (forwards); head up it goes up, or backwards down (turning round mid-climb)
   cat.wall.run = { n, f: Math.abs(d) / (n * cyc), dir: head ? 1 : d >= 0 ? 1 : -1 };
   S.climbs.push({ run: head ? 'down' : cat.wall.run.dir > 0 ? 'up' : 'down', headFirst: !!head, cycles: n, f: +cat.wall.run.f.toFixed(3), px: Math.round(Math.abs(d)) });
-  play(head ? 'climb-down' : 'climb', 0);
+  play(head ? 'climb-down' : 'climb', 0); intoLoop();
+}
+// the loop's first drawing: he sets off from it
+function intoLoop() {
+  const R = cat.wall && cat.wall.run, c = clip(); if (!R || c.kind !== 'cycle') return;
+  if (c.dy) glide('fy', 0, c.dy[R.dir > 0 ? 1 : 0] * R.f * V.k * R.dir); else glide('fx', 0, c.dx[1] * V.k * cat.facing);
 }
 // head first he only goes down: the goal's line when it is under him, else the nearest wall line under him (he plans on
 // from there), else the floor
@@ -590,12 +627,12 @@ function wallNext(hub, from) {
     const L = seg(W.to) || seg('floorL'), y = L.y - liftPx();
     if (Math.abs(cat.fy - y) > 0.3 * climbCycPx()) return startRun(y);
     W.off = { line: L.id, y: L.y, fy0: cat.fy };
-    cat.last = cat.clip; cat.clip = 'ws-to-climb'; cat.i = C['ws-to-climb'].frames.length - 1; cat.rev = true; cat.loops = 0; cat.exitRun = null; cat.fix = null;
+    cat.last = cat.clip; cat.clip = 'ws-to-climb'; cat.i = C['ws-to-climb'].frames.length - 1; cat.rev = true; cat.loops = 0; cat.exitRun = null;
     return;
   }
   if (hub === 'HANG') {
     if (from === 'climb-to-hang') return hold('HANG', 250);   // a beat hanging before he moves
-    if (W.shimmy > 0) { W.run = { n: W.shimmy }; W.shimmy = 0; return play('shimmy', 0); }
+    if (W.shimmy > 0) { W.run = { n: W.shimmy }; W.shimmy = 0; play('shimmy', 0); return intoLoop(); }
     if (W.fetch && knockBall()) { W.fetch = 'knocked'; return hold('HANG', 260); }   // a swipe ahead: it falls; a beat, then after it
     W.drop = { line: dropLine().id };
     S.drops.push({ to: W.drop.line, x: Math.round(cat.fx), dy: Math.round(seg(W.drop.line).y - cat.fy) }); if (S.drops.length > 100) S.drops.shift();
@@ -785,9 +822,8 @@ function startExitRun() {
 // with his right front paw (mirrored by facing), pulls it in under his paws and studies it head down (fs-draft, FS -> FS).
 //   where   only at the idle spots on the floor line (DRAFT_SPOTS: the sidebar bottom and the page bottom beside it), never
 //           on a row (a row means working / waiting for you; a sheet there would read as something wrong with that row).
-//           One sheet in the whole page (the coordinator, 12-06), lying where he last left it, drawn behind him (he sits
-//           on or by it); a draft stint at another spot lays it there and the old one fades out as the new one fades in
-//           (he took his paper along)
+//           One sheet in the whole page (the coordinator, 12-06), drawn behind him (he sits on or by it). It lies there
+//           while he is by it or means to come back to it, and goes once he has gone (tidyUp)
 //   when    about one idle stint in DRAFT_EVERY at such a spot (rolled as he arrives, on its own random stream), not while
 //           a reaction runs. The stint lays the sheet on the side he faces (fading in as he settles), its near edge
 //           PAPER_INSET canvas px inside where his paw comes down at reachPeak; he turns to face you and plays fs-draft
@@ -898,6 +934,32 @@ function startDraftExit() {
   S.exitLog.push({ clip: cat.clip, from: i, exit: e, frames: Math.abs(e - i), dir: e > i ? 'forward' : e < i ? 'backward' : 'here' });
   if (e === i) { cat.draft = null; return decide('FS', 'exit'); }
   cat.exitRun = { e, dir: Math.sign(e - i), from: i };
+}
+// ---- what he leaves behind (Landy 12-22, alpha.46 on his desktop: he had walked off and the sheet lay over the window
+// behind for good, 「散落在这里有点碍事了」). A thing of his lies where it is while he is by it (within BESIDE of his heights,
+// on the floor) or still has to do with it; AWAY_MS after he has gone it fades out. The sheet: he took it along, unless a
+// draft cut short waits for him there. The plane: once it is caught or missed he is done with it. The ball: you can still
+// pick it up and throw it, so it lies two minutes, from when it was last played with or by him. The box is where you put it
+const BESIDE = 1.2, AWAY_MS = { paper: 2500, plane: 2500, ball: 120000 };
+const besideHim = (x0, x1) => cat.seg === 'floorL' && cat.fx >= x0 - BESIDE * S.size && cat.fx <= x1 + BESIDE * S.size;
+function leftBehind(thing, wanted, ms) {
+  if (wanted || thing.leftAt == null) thing.leftAt = S.simT;
+  return S.simT - thing.leftAt >= ms;
+}
+function tidyUp() {
+  const playing = mode => !!(cat.play && cat.play.mode === mode) || !!(gift && gift.kind === mode);
+  if (paper && Number.isFinite(paper.nx)) {
+    const r = paperRect(paper.nx, paper.side, 0), K = putOff(), I = S.idle;
+    const wanted = besideHim(r.x, r.x + r.w) || !!cat.draft || !!(K && K.kind === 'draft') || !!(I && I.draft && !I.drafted && !cat.play && I.spot && I.spot.key === paper.key);
+    if (leftBehind(paper, wanted, AWAY_MS.paper)) { oldPaper = { ...paper, gone: S.simT }; paper = null; }
+  }
+  if (plane && (plane.phase === 'rest' || plane.phase === 'caught') && leftBehind(plane, besideHim(plane.x, plane.x) || playing('plane'), AWAY_MS.plane)) {
+    oldPlane = { ...plane, v: 0, gone: S.simT }; plane = null;
+  }
+  if (ball) {
+    const wanted = !!ball.v || ball.air || ball.held || ball.ceil || besideHim(ball.x, ball.x) || playing('ball') || !!S.fetch || !!(S.idle && S.idle.ball);
+    if (leftBehind(ball, wanted, AWAY_MS.ball)) { oldBall = { ...ball, v: 0, gone: S.simT }; ball = null; }
+  }
 }
 function drawPapers() {
   if (!DRAFT) return;
@@ -1848,8 +1910,7 @@ function standDecide(P, hub, from) {
   if (toy && D > -near && D < near && (P.room || 0) < 2 && (P.turns || 0) < 4) {
     const L = seg(cat.seg), x = clamp(want + cat.facing * (off + (minT + maxT) / 2), L.x0, L.x1), room = (x - want) * cat.facing >= near;
     if (!can(room ? 'run' : 'ws-turn')) return;
-    again(); P.room = (P.room || 0) + 1;
-    if (room) return startDash(x, 'stand');
+    again(); if (room) { P.room = (P.room || 0) + 1; return startDash(x, 'stand'); }
     P.turns = (P.turns || 0) + 1; return play('ws-turn');
   }
   if (D < 0.2 * S.size && (P.turns || 0) < 4) { if (!can('ws-turn')) return; again(); P.turns = (P.turns || 0) + 1; return play('ws-turn'); }   // behind him: face it
@@ -1919,7 +1980,10 @@ function crouchDecide(P) {
     if (T > maxT && planeSoon(P, T) && (P.dashes || 0) < 5) { if (!can('launch')) return; P.dashes = (P.dashes || 0) + 1; return play('launch'); }   // going to be out of reach: off after it from low
     if (flying || (P.mode === 'plane' ? plane.phase === 'slide' : ball.v || ball.air) && T >= minT - 2 && T <= maxT) return hold('CROUCH', 48);   // low, his eyes on it, till it is in reach
     if (ask) return;
-    P.phase = 'stand'; return playBack('ws-to-crouch');   // it went the other way: up and round
+    // it went the other way: up and round. Over and over for one he cannot get at (12-22: a plane a finger's width too close
+    // in the corner, down and up for good), he lets it be
+    P.ups = (P.ups || 0) + 1; if (P.ups > 4) P.end = true;
+    P.phase = 'stand'; return playBack('ws-to-crouch');
   }
   P.ready = P.ready || S.simT;
   if (P.go) { if (!can('ball-pounce')) return; P.go = false; P.pounced = true; P.phase = 'pounce'; return startPounce(P.x); }
@@ -1953,10 +2017,9 @@ function stepCat() {
     if (changed || cat.wantReact || kicked()) return startExtraExit();
   }
   if (cat.wall) { if (cat.rev) return revStep(); if (cat.clip === 'climb' || cat.clip === 'climb-down') return climbTick(); if (cat.clip === 'shimmy') return shimmyTick(); }
-  if (cat.clip === 'walk' && cat.i === WALK_STOP_FROM) {
-    const w = cat.walk || (cat.walk = { c: 0, f: 1 });
-    if (w.c <= 0 || changed || toyWaits()) return play('walk-stop');
-    w.c--;
+  if (cat.clip === 'walk' && WALK_STOPS[cat.i]) {
+    if (stopsHere()) { cat.walk = cat.walk || { c: 0, f: 1 }; return play(WALK_STOPS[cat.i]); }
+    cat.walk.c--;
   }
   show();
 }
@@ -2273,7 +2336,8 @@ function render(g) {
   if (cat.seg) { ctx.globalAlpha = cat.alpha; ctx.fillStyle = 'rgba(120,80,50,0.13)'; ctx.beginPath(); ctx.ellipse(cat.fx, (seg(cat.seg) || { y: cat.fy }).y, (WALKCLIPS.has(cat.clip) || cat.clip === 'hub-ST' ? 120 : 95) * V.k, Math.max(1.5, 11 * V.k), 0, 0, Math.PI * 2); ctx.fill(); }
   ctx.globalAlpha = cat.alpha; {
     const sy = squashY();
-    if (sy === 1) drawFrameOn(ctx, curFrame(), cat.fx, cat.fy, cat.facing, V.k);
+    if (swaying()) { const q = sway(); ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.turn); drawFrameOn(ctx, curFrame(), cat.fx - q.x, cat.fy - q.y, cat.facing, V.k); ctx.restore(); }
+    else if (sy === 1) drawFrameOn(ctx, curFrame(), cat.fx, cat.fy, cat.facing, V.k);
     else { ctx.save(); ctx.translate(cat.fx, cat.fy); ctx.scale(1 + (1 - sy) * 0.6, sy); drawFrameOn(ctx, curFrame(), 0, 0, cat.facing, V.k); ctx.restore(); }
   } ctx.globalAlpha = 1;
   drawBalls(true);
@@ -2285,7 +2349,7 @@ const q1 = v => Math.round(v * 2) / 2;
 function renderKey() {
   if (!ready() || !started) return 'waiting:' + atlases.filter(Boolean).length;
   const fade = (born, ms) => (born == null ? 1 : clamp((S.simT - born) / ms, 0, 1));
-  const parts = [curFrame(), q1(cat.fx), q1(cat.fy), cat.facing, +squashY().toFixed(2), +cat.alpha.toFixed(2), V.W, V.H, V.dpr, S.size];
+  const parts = [curFrame(), q1(cat.fx), q1(cat.fy), cat.facing, +squashY().toFixed(2), swaying() ? +sway().turn.toFixed(3) : 0, +cat.alpha.toFixed(2), V.W, V.H, V.dpr, S.size];
   for (const P of [oldPaper, paper]) if (P) parts.push('p', q1(paperNear(P) || 0), P.side, +(P.gone != null ? 1 - fade(P.gone, PAPER_FADE_MS) : fade(P.born, PAPER_FADE_MS)).toFixed(2));
   for (const B of [oldBall, ball]) if (B) parts.push('b', q1(B.x), q1(B.h || 0), +B.rot.toFixed(2), +(B.gone != null ? 1 - fade(B.gone, BALL_FADE_MS) : fade(B.born, BALL_FADE_MS)).toFixed(2));
   if (T.box) parts.push('x', q1(T.box.x), +fade(T.box.born, BOX_FADE_MS).toFixed(2));
@@ -2537,6 +2601,7 @@ function advance(dt) {
   measure();
   if (!ready() || !V.W) return;
   if (!started) startCat();
+  tidyUp();
   if (reduced()) { if (!stillness) { stillness = true; becomeStill(); } settleStill(); S.restHub = restHub(); reducedPose(); return; }
   if (stillness) { stillness = false; wakeFromStill(); }
   pointerRules();
@@ -2545,7 +2610,8 @@ function advance(dt) {
   if (cat.fade) stepFade();
   else if (clip().kind === 'hub' && (cat.goalVer !== S.goalVer || cat.wantReact || kicked())) { cat.acc = 0; decide(clip().hub, cat.clip); }   // on the hub frame: leave at once
   cat.acc += dt; let guard = 0;
-  while (!cat.fade && cat.acc >= frameMs() && guard++ < 8) { cat.acc -= frameMs(); const was = cat.clip; stepCat(); if (cat.clip !== was) cat.acc = Math.min(cat.acc, 0); }
+  while (!cat.fade && cat.acc >= frameMs() && guard++ < 8) { cat.acc -= frameMs(); const was = cat.clip; onDrawing(); stepCat(); if (cat.clip !== was) cat.acc = Math.min(cat.acc, 0); }
+  updateGlide();
   if (cat.hop && cat.hop.phase === 'air') updateAir();
   if (cat.pounce && (cat.pounce.phase === 'air' || cat.pounce.phase === 'touched')) updatePounce();
   updateBall(dt);
@@ -2558,6 +2624,7 @@ function advance(dt) {
 // share of its width); off the floor (the wall, the bar, mid-air) he lets go and sits on the floor where he was
 function resize(W, H, size, dpr = 1) {
   const oldW = V.W, f = oldW > 0 ? W / oldW : 1;
+  onDrawing();
   V.W = W; V.H = H; V.dpr = dpr; if (size > 0) { S.size = size; V.k = kOf(size); }
   if (oldW > 0 && W !== oldW) {
     if (T.box) T.box.x *= f;
@@ -2705,7 +2772,7 @@ const SOLOS = new Set(['draft', 'groom', 'hide']);   // the card's too: 'hide' (
 /** A new scene: he starts afresh where a newly opened body starts, with nothing of his lying about. */
 function resetScene() { paper = oldPaper = null; ball = oldBall = null; plane = oldPlane = null; T.box = null; gift = null; S.restore = null; S.fetch = null; S.resume = null; S.hatKept = false; S.lastSolo = null; resetCat(); }
 function resetCat() {
-  Object.assign(cat, { clip: 'hub-FS', i: 0, acc: 0, loops: 0, facing: 1, last: '', fix: null, fixAt: 0, seg: 'floorL', fx: 80, fy: 0, path: null, walk: null, fade: null,
+  Object.assign(cat, { clip: 'hub-FS', i: 0, acc: 0, loops: 0, facing: 1, last: '', seg: 'floorL', fx: 80, fy: 0, path: null, walk: null, fade: null,
     exitRun: null, holdMs: 800, alpha: 1, act: 'idle', wall: null, rev: false, hop: null, bridge: null, react: null, wantReact: null, draft: null, xa: null, play: null, pounce: null, back: false });
   hearts.length = 0; boxDrag = null; S.ptr.down = null; S.idle = null; started = false;
   if (V.W) measure();
@@ -2744,5 +2811,6 @@ return {
   hatZone: () => { if (!HAT) return null; const z = C['fs-hat'].hatZone, X = v => cat.fx + (v - REFX) * cat.facing * V.k, Y = v => cat.fy + (v - GROUND) * V.k;
     return { x0: Math.min(X(z[0]), X(z[2])), x1: Math.max(X(z[0]), X(z[2])), y0: Y(z[1]), y1: Y(z[3]) }; },
   segs: () => T.list.map(q => ({ ...q })),
+  sway: () => (swaying() ? sway() : null),   // along the bar: the paw he hangs from and his swing about it
 };
 }

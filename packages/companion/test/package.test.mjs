@@ -126,8 +126,8 @@ test('public imagery provenance pins only distributable assets, without private 
   assert.doesNotMatch(JSON.stringify(lock.livingWorld), /\/Users\/|\/api\/workspace\/file\/raw/u);
   assert.equal(lock.livingWorld.scale, 0.45);
   assert.deepEqual(lock.livingWorld.files.map(file => file.destination.split('/').at(-1)),
-    ['world.json', 'director-atlas-0.webp', 'director-atlas-1.webp', 'director-atlas-2.webp', 'director-props.webp', 'director-gallop.webp'],
-    'the living body\'s world data (小导演), its three frame atlases, the props atlas and the gallop\'s');
+    ['world.json', 'director-atlas-0.webp', 'director-atlas-1.webp', 'director-atlas-2.webp', 'director-props.webp', 'director-gallop.webp', 'director-walk.webp'],
+    'the living body\'s world data (小导演), its three frame atlases, the props atlas, the gallop\'s and the walk\'s');
   for (const file of lock.livingWorld.files) {
     const content = await readFile(new URL(file.destination, root));
     assert.equal(createHash('sha256').update(content).digest('hex'), file.sha256, file.destination);
