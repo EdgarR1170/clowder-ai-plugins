@@ -29,6 +29,12 @@ test('both sides can leaf through every letter that arrived, with who wrote it a
   assert.equal((await friendOf(ours)).last?.text, '来了来了');
 });
 
+test('the page comes in the language of the shell, and opens where he pressed', async (t) => {
+  const { ours } = await twoFriends(t);
+  assert.match(await ours.page.html('open', 'zh-CN'), /<html lang="zh" data-start="letters">/);
+  assert.match(await ours.page.html('add', 'en'), /<html lang="en" data-start="add">/);
+});
+
 test('letters are still there after a restart, even when a crash cut one short', async (t) => {
   const { ours } = await twoFriends(t);
   await (await write(ours, '山上的猫咖', '第一封')).send();

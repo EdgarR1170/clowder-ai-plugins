@@ -44,6 +44,11 @@ export interface PageRequest {
   readonly headers?: Readonly<Record<string, unknown>>;
 }
 
+/** A webhook's action is not handed the request itself: the Host puts it next to the parameters from the manifest. */
+export interface PageCall {
+  readonly request: PageRequest;
+}
+
 /** Host-supplied facts about the calling turn; tool input never contributes to them. */
 export interface Caller {
   readonly userId: string;

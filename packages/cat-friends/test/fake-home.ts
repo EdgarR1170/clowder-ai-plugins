@@ -1,7 +1,7 @@
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Caller, CatFriendsHost } from '../src/host.ts';
+import type { Caller, CatFriendsHost, PageRequest } from '../src/host.ts';
 import { createCatFriendsPlugin } from '../src/index.ts';
 import type { PageView } from '../src/page.ts';
 
@@ -25,6 +25,9 @@ function asSeenByACat<A extends object>(actions: A): Told<A> {
   };
   return Object.fromEntries(Object.entries(actions).map(([name, action]) => [name, wrap(action)])) as Told<A>;
 }
+
+/** How the Host hands a webhook's request to the action that the manifest names for it. */
+const asWebhook = (request: Partial<PageRequest>) => ({ request: { query: {}, headers: {}, ...request } });
 
 /** One home: a Host with conversations and an owner who can speak in them. */
 export async function openHome(homeName: string, receptionCat: string, relayUrl: string, options: Record<string, string> = {}) {
@@ -123,10 +126,12 @@ export async function openHome(homeName: string, receptionCat: string, relayUrl:
     settings: definition.settings(host).actions,
     /** What the page shows, and what the owner presses on it. */
     page: {
-      view: async (query: { friend?: string; show?: string } = {}) => (await running.actions['catFriends.page.view']({ query })).body as PageView,
+      html: async (start: 'open' | 'add', language: string) =>
+        (await running.actions[`catFriends.page.${start}`](asWebhook({ headers: { 'accept-language': language } }))).body as string,
+      view: async (query: { friend?: string; show?: string } = {}) => (await running.actions['catFriends.page.view'](asWebhook({ query }))).body as PageView,
       badge: async () => ((await running.actions['catFriends.page.badge']()).body as { count: number }).count,
       press: async (act: string, id = '', value = '') =>
-        (await running.actions['catFriends.page.act']({ body: { act, id, value } })).body as { ok: boolean; result?: { result?: string }; reason?: string; why?: string },
+        (await running.actions['catFriends.page.act'](asWebhook({ body: { act, id, value } }))).body as { ok: boolean; result?: { result?: string }; reason?: string; why?: string },
     },
     stop: () => running.stop(),
     refresh: () => running.configRefresh(),
