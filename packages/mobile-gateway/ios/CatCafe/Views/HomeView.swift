@@ -1,9 +1,9 @@
 import CatCafeKit
 import SwiftUI
 
-/// v6 Screen 1 (首页): left drawer button, serif Cat Café title, right new-conversation button.
-/// Top shows at most two cards (waiting + shelved). Below are pinned conversations first (with pin icon
-/// and hairline divider after the last pinned row), then remaining conversations sorted by activity time.
+/// v6 Screen 1 (首页): left drawer button, serif Cat Café title, right new-conversation button, then the
+/// conversations in the host's order, the same one the desktop shows: what waits for him first, then the
+/// running, the pinned, the rest. A row says itself that it needs him; there is no second list of those here.
 /// Long-press a row to peek; pull down at the top to open the untouched star map.
 struct HomeView: View {
     @Environment(AppModel.self) private var app
@@ -11,7 +11,6 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var lineControls = HomeLineControls()
     @State private var moreExpanded = false
-    @State private var waitingExpanded = false
     @State private var peek: Peek?
     @State private var pressed: String?
     @State private var skyOpen = false
@@ -43,17 +42,9 @@ struct HomeView: View {
             if let peek {
                 PeekOverlay(peek: peek, night: skyOpen && skyTheme.night, lowered: skyOpen && peek.starId != nil,
                             onClose: { self.peek = nil },
-                            onNotNow: { card in
+                            onAnswer: { item, answer in
                                 self.peek = nil
-                                Task { await app.snooze(card.snooze) }
-                            },
-                            onIgnore: { card, reason in
-                                self.peek = nil
-                                for item in card.snooze { app.ignoreReasons[item.id] = reason }
-                                Task {
-                                    guard await app.dismissStale(card.snooze, reason: reason) else { return }
-                                    for item in card.snooze { app.ignoreReasons[item.id] = nil }
-                                }
+                                Task { await app.answer(item, answer) }
                             },
                             onOpen: open,
                             onPin: { card, pinned in Task { await app.setHomePinned(card.conversationId, pinned) } },
@@ -65,12 +56,7 @@ struct HomeView: View {
                                     status: ConversationStatus(kind: .idle, text: "")
                                 )
                                 Task { await app.setGeneral(conv) }
-                            },
-                            onNotNeeded: { item in
-                                self.peek = nil
-                                Task { await app.correct(item, needsOwner: false) }
-                            },
-                            draftReason: peek.snooze.first.flatMap { app.ignoreReasons[$0.id] })
+                            })
                     .id(peek.id)
                     .zIndex(2)
             }
@@ -102,6 +88,10 @@ struct HomeView: View {
             guard scenePhase == .active, let client else { return }
             await lineControls.refresh(on: client, app: app)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let notice = app.askNotice { AskNoticeBar(notice: notice) }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: app.askNotice)
         .toast(Bindable(app).toast)
     }
 
@@ -165,48 +155,20 @@ struct HomeView: View {
     }
 
     @ViewBuilder private func content(_ home: HomeResponse) -> some View {
-        // At most two cards on top: Card 1 = waiting, Card 2 = shelved (stale).
-        if !home.waiting.isEmpty {
-            WaitingCard(items: home.waiting, nowMs: app.nowMs, expanded: $waitingExpanded,
-                        onPick: { item in peek = Peek(item: item, home: home, nowMs: app.nowMs) },
-                        onSnoozeAll: { Task { await app.snooze(home.waiting) } })
-                .padding(.horizontal, 16)
-                .padding(.bottom, 4)
-        }
-        if let firstStale = home.stale.first {
-            ShelvedCard(
-                item: firstStale,
-                totalCount: home.stale.count,
-                onResume: { app.ask(about: firstStale) },
-                onLeave: { Task { await app.dismissStale([firstStale]) } },
-                onOpenAll: { app.showStale = true }
-            )
-            .padding(.horizontal, 16)
-            .padding(.bottom, 4)
-        }
-
         if home.starsAsOf == nil && home.stars.isEmpty {
             note(app.todo.t("homeConstellationCopy.unavailableHome"), id: "homeNotReady")
         } else if home.stars.isEmpty {
             note(app.todo.t("homeConstellationCopy.emptyHomeTitle"), id: "homeEmpty")
         } else {
-            let ordered = displayedOrder(for: home)
-            let pinned = ordered.filter(\.homePinned)
-            let unpinned = ordered.filter { !$0.homePinned }
+            let ordered = HeldOrder.apply(home.rows, shown: heldOrder ?? [])
             VStack(spacing: 0) {
-                ForEach(Array(pinned.enumerated()), id: \.element.id) { index, star in
-                    let showDivider = index == pinned.count - 1 && !unpinned.isEmpty
-                    row(star, home: home, dividerBelow: showDivider)
-                }
-                ForEach(unpinned) { star in
-                    row(star, home: home, dividerBelow: false)
-                }
+                ForEach(ordered) { star in row(star, home: home) }
                 if !home.more.isEmpty {
                     MoreStarsRow(count: home.more.count, expanded: moreExpanded) {
                         withAnimation(.easeOut(duration: 0.2)) { moreExpanded.toggle() }
                     }
                     if moreExpanded {
-                        ForEach(home.more) { star in row(star, home: home, dividerBelow: false) }
+                        ForEach(home.more) { star in row(star, home: home) }
                     }
                 }
             }
@@ -214,43 +176,28 @@ struct HomeView: View {
         }
     }
 
-    private func displayedOrder(for home: HomeResponse) -> [HomeStar] {
-        let natural = home.v6PinnedRows + home.v6UnpinnedRows
-        return HeldOrder.apply(natural, shown: heldOrder ?? [])
-    }
-
     /// Tap opens the conversation; a long press peeks (the cat's @, or the status line).
-    private func row(_ star: HomeStar, home: HomeResponse, dividerBelow: Bool) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                StarRow(star: star, nowMs: app.nowMs, waitingLine: home.waiting(in: star.id).first?.summary)
-                    .background(pressed == star.id ? Palette.surface3 : Color.clear)
-                    .onTapGesture { app.open(star.conversation) }
-                    .onLongPressGesture(minimumDuration: 0.38) {
-                        pressed = nil
-                        peek = Peek(star: star, home: home, nowMs: app.nowMs)
-                    } onPressingChanged: { pressing in
-                        withAnimation(.easeOut(duration: 0.12)) { pressed = pressing ? star.id : nil }
-                        holdOrder(while: pressing || scrolling)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { app.open(star.conversation) }
-                    .accessibilityAction(named: app.todo.t("homeConstellationCopy.peekAction")) { peek = Peek(star: star, home: home, nowMs: app.nowMs) }
-                    .accessibilityAction(named: app.todo.t(star.homePinned ? "homeConstellationCopy.unpin" : "homeConstellationCopy.pin")) {
-                        Task { await app.setHomePinned(star.id, !star.homePinned) }
-                    }
-                    .accessibilityIdentifier("star-\(star.id)")
-                HomeRowMenu(star: star, controls: lineControls)
-            }
-
-            if dividerBelow {
-                Rectangle()
-                    .fill(Palette.hairline)
-                    .frame(height: 1)
-                    .padding(.horizontal, 16)
-                    .accessibilityIdentifier("pinnedSeparator")
-            }
+    private func row(_ star: HomeStar, home: HomeResponse) -> some View {
+        HStack(spacing: 0) {
+            StarRow(star: star, nowMs: app.nowMs, waiting: home.waiting(in: star.id).first)
+                .background(pressed == star.id ? Palette.surface3 : Color.clear)
+                .onTapGesture { app.open(star.conversation) }
+                .onLongPressGesture(minimumDuration: 0.38) {
+                    pressed = nil
+                    peek = Peek(star: star, home: home, nowMs: app.nowMs)
+                } onPressingChanged: { pressing in
+                    withAnimation(.easeOut(duration: 0.12)) { pressed = pressing ? star.id : nil }
+                    holdOrder(while: pressing || scrolling)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { app.open(star.conversation) }
+                .accessibilityAction(named: app.todo.t("homeConstellationCopy.peekAction")) { peek = Peek(star: star, home: home, nowMs: app.nowMs) }
+                .accessibilityAction(named: app.todo.t(star.homePinned ? "homeConstellationCopy.unpin" : "homeConstellationCopy.pin")) {
+                    Task { await app.setHomePinned(star.id, !star.homePinned) }
+                }
+                .accessibilityIdentifier("star-\(star.id)")
+            HomeRowMenu(star: star, controls: lineControls)
         }
     }
 
@@ -273,7 +220,7 @@ struct HomeView: View {
         releaseTask?.cancel()
         if touching {
             if heldOrder == nil, let home = app.home {
-                heldOrder = (home.v6PinnedRows + home.v6UnpinnedRows).map(\.id)
+                heldOrder = home.rows.map(\.id)
             }
             return
         }
@@ -292,8 +239,8 @@ struct HomeView: View {
 
     private func open(_ card: Peek) {
         peek = nil
-        // An approval opens on its To-do row, where it is decided (the host's id: `approval:<producer>:<proposalId>`).
-        if let waiting = card.snooze.first, waiting.kind == "approval" {
+        // An approval is decided on its card in the conversation; one that was never posted there, on its To-do row.
+        if let waiting = card.waiting, !waiting.isMention, waiting.messageId == nil {
             let parts = waiting.id.split(separator: ":", maxSplits: 2).map(String.init)
             if parts.count == 3, parts[0] == "approval",
                let row = app.todo.approvalItem(producerId: parts[1], proposalId: parts[2]) {

@@ -378,9 +378,8 @@ final class TodoStore {
         settledApprovals[key] = item
     }
 
-    /// The rows of `group`, without the @ of `conversationInView` (the conversation he is looking at).
-    func visibleItems(in group: OwnerAttentionGroup, besides conversationInView: String? = nil) -> [OwnerAttentionItem] {
-        visibleItems.filter { $0.group == group && !$0.isMention(in: conversationInView) }
+    func visibleItems(in group: OwnerAttentionGroup) -> [OwnerAttentionItem] {
+        visibleItems.filter { $0.group == group }
     }
 
     /// Mirrors `mergeDisplayOrder` in desktop `host-attention-order.ts`.
@@ -1133,9 +1132,10 @@ final class TodoStore {
     }
 
     /// Read-only confirmation re-read for an unconfirmed item (matches desktop `store.rereadItem`).
-    /// Never sends another write request.
-    func rereadItem(_ itemId: String, client: GatewayClient?) async {
-        guard let client, !rereadingItemIds.contains(itemId) else { return }
+    /// Never sends another write request. Returns what was read, nil when the host could not be asked.
+    @discardableResult
+    func rereadItem(_ itemId: String, client: GatewayClient?) async -> OwnerAttentionItemReadV1? {
+        guard let client, !rereadingItemIds.contains(itemId) else { return nil }
         let epoch = ensurePairingScope(for: client)
         let snapshotItem = snapshot?.items.first(where: { $0.id == itemId }) ?? retainedItemsById[itemId]
         let attempt = pendingAttempts[itemId]
@@ -1146,7 +1146,7 @@ final class TodoStore {
         }
         do {
             let read = try await client.fetchTodoItem(id: itemId, attempt: attempt)
-            guard epoch == pairingEpoch else { return }
+            guard epoch == pairingEpoch else { return nil }
             if let snapshotItem {
                 applyItemRead(read, itemId: itemId, itemSnapshot: snapshotItem)
                 if snapshotItem.kind == "decision" {
@@ -1160,8 +1160,9 @@ final class TodoStore {
                 noticesByItemId.removeValue(forKey: itemId)
                 receiptsByItemId[itemId] = receiptForTerminalRead(read)
             }
+            return read
         } catch {
-            guard epoch == pairingEpoch else { return }
+            guard epoch == pairingEpoch else { return nil }
             if let snapshotItem {
                 retainedItemsById[itemId] = snapshotItem
             }
@@ -1171,6 +1172,7 @@ final class TodoStore {
                 isUnconfirmed: true,
                 mailboxAction: priorMailboxAction
             )
+            return nil
         }
     }
 
@@ -1538,20 +1540,22 @@ final class TodoStore {
 
     // MARK: - Owner-Attention Actions (@you / Stale / Drafts / Quiet)
 
+    /// The host's answer; nil when nothing was sent or no answer came back.
+    @discardableResult
     func performAttentionAction(
         _ action: String,
         items: [OwnerAttentionItem],
         needsOwner: Bool? = nil,
         client: GatewayClient?
-    ) async {
-        guard let client, !items.isEmpty else { return }
+    ) async -> OwnerAttentionActionResponse? {
+        guard let client, !items.isEmpty else { return nil }
         // Mirrors host-attention-store.ts:276-281: refuse duplicate in-flight writes and never re-write
         // an unconfirmed or already-decided item (only undo_ignore / restore_decision bypass the unconfirmed lock).
         let isUndoOrRestore = action == "undo_ignore" || action == "restore_decision"
-        if items.contains(where: { writingItemIds.contains($0.id) }) { return }
+        if items.contains(where: { writingItemIds.contains($0.id) }) { return nil }
         if !isUndoOrRestore && items.contains(where: {
             receiptsByItemId[$0.id]?.isUnconfirmed == true || decidedItemIds.contains($0.id)
-        }) { return }
+        }) { return nil }
 
         let epoch = ensurePairingScope(for: client)
         let targets = items.map { OwnerAttentionActionTarget(id: $0.id, version: $0.version) }
@@ -1565,13 +1569,14 @@ final class TodoStore {
         do {
             let req = OwnerAttentionActionRequest(action: action, items: targets, needsOwner: needsOwner)
             let res = try await client.performTodoAction(req)
-            guard epoch == pairingEpoch else { return }
+            guard epoch == pairingEpoch else { return nil }
             applyAttentionActionResult(action: action, items: items, targets: targets, res: res)
             if res.outcome == "done" || (res.outcome == "not_done" && res.reason == "changed") {
                 await refresh(client: client, fresh: false)
             }
+            return res
         } catch {
-            guard epoch == pairingEpoch else { return }
+            guard epoch == pairingEpoch else { return nil }
             let receipt = TodoTransientReceipt(
                 text: t("mailboxV2Copy.unconfirmedWrite"),
                 isError: true,
@@ -1583,6 +1588,7 @@ final class TodoStore {
                 retainedItemsById[item.id] = item
                 receiptsByItemId[item.id] = receipt
             }
+            return nil
         }
     }
 
@@ -1692,25 +1698,31 @@ final class TodoStore {
     }
 
     func undoLastAction(client: GatewayClient?) async {
-        guard let client, let banner = lastUndoBanner, let undoId = banner.undoId else { return }
-        let epoch = ensurePairingScope(for: client)
+        guard let banner = lastUndoBanner, let undoId = banner.undoId else { return }
         lastUndoBanner = nil
+        let undo = OwnerAttentionActionRequest(action: "undo_ignore", items: banner.targets, undoId: undoId)
+        if let failure = await takeBack(undo, client: client) { errorMessage = failure }
+    }
+
+    /// Takes an answer back; what went wrong when the host did not.
+    func takeBack(_ undo: OwnerAttentionActionRequest, client: GatewayClient?) async -> String? {
+        guard let client else { return t("mailboxV2Copy.unconfirmedWrite") }
+        let epoch = ensurePairingScope(for: client)
         do {
-            let req = OwnerAttentionActionRequest(action: "undo_ignore", items: banner.targets, undoId: undoId)
-            let res = try await client.performTodoAction(req)
-            guard epoch == pairingEpoch else { return }
-            if res.outcome == "done" || (res.outcome == nil && res.ok == true) {
-                for target in banner.targets {
-                    decidedItemIds.remove(target.id)
-                    receiptsByItemId.removeValue(forKey: target.id)
-                }
-                await refresh(client: client, fresh: false)
-            } else {
-                errorMessage = t(res.outcome == "unconfirmed" ? "mailboxV2Copy.unconfirmedWrite" : "mailboxV2Copy.decisionNotice.still_open")
+            let res = try await client.performTodoAction(undo)
+            guard epoch == pairingEpoch else { return nil }
+            guard res.isDone else {
+                return t(res.outcome == "unconfirmed" ? "mailboxV2Copy.unconfirmedWrite" : "mailboxV2Copy.decisionNotice.still_open")
             }
+            for target in undo.items {
+                decidedItemIds.remove(target.id)
+                receiptsByItemId.removeValue(forKey: target.id)
+            }
+            await refresh(client: client, fresh: false)
+            return nil
         } catch {
-            guard epoch == pairingEpoch else { return }
-            errorMessage = AppModel.describe(error)
+            guard epoch == pairingEpoch else { return nil }
+            return AppModel.describe(error)
         }
     }
 

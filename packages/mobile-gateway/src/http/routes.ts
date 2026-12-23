@@ -893,9 +893,6 @@ export function createRoutes(s: RouteServices) {
       if (method === 'POST' && sub === 'stop') return tasks.stopTask(taskId, device, req, res);
       throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
     }
-    if (method === 'POST' && path === '/v1/waiting/snooze') return home.snooze(device, req, res);
-    if (method === 'POST' && path === '/v1/stale/dismiss') return home.dismiss(device, req, res);
-    if (method === 'POST' && path === '/v1/ask/verdict') return home.verdict(device, req, res);
     if (method === 'GET' && path === '/v1/conversations') {
       if ((url.searchParams.get('scope') ?? 'all') !== 'all') throw new HttpError(400, 'bad_request', 'Only scope=all is supported');
       return sendJson(res, 200, s.sync.presenter().all(url.searchParams.get('cursor') ?? undefined, url.searchParams.get('q') ?? undefined));

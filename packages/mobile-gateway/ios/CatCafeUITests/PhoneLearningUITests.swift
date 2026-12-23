@@ -314,9 +314,9 @@ final class PhoneLearningUITests: XCTestCase {
         XCTAssertFalse(banner.waitForExistence(timeout: 3), "A replay cannot announce the same row again")
     }
 
-    /// The conversation he is looking at keeps its own @ out of the arrival banner and the inbox, as the desktop
-    /// does; other conversations' @ still arrive, and leaving the conversation lists its @ again.
-    func testTheConversationOnScreenKeepsItsOwnMentionsQuiet() throws {
+    /// The conversation he is looking at keeps its own @ out of the arrival banner, and other conversations' @ still
+    /// arrive. The inbox lists it as it stands on the Mac, there and after he leaves.
+    func testTheConversationOnScreenKeepsItsOwnMentionsOutOfTheBanner() throws {
         try launch()
         element("star-thread_demo_main").tap()
         wait(element("composerField"))
@@ -330,7 +330,7 @@ final class PhoneLearningUITests: XCTestCase {
 
         app.buttons["openTodoButton"].tap()
         wait(element("todoMentionToggle-mention:msg_demo_live_mention"))
-        XCTAssertFalse(element("todoMentionToggle-\(here)").exists, "the inbox over this conversation leaves its @ out")
+        wait(element("todoMentionToggle-\(here)"))
         try shot("inbox-quiet-here-sheet")
         app.buttons["todoCloseButton"].tap()
         wait(element("composerField"))

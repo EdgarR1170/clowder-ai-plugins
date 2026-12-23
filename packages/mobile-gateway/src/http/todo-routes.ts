@@ -7,6 +7,26 @@ import type { RouteServices } from './routes.js';
 /** Matches Cat Café host bodyLimit for batch owner-attention actions (`domains/attention/routes.ts`). */
 const ATTENTION_ACTION_MAX_BYTES = 2 * 1024 * 1024;
 
+/** The mailbox's answers that take what they answer off home. */
+const LEAVES_HOME = new Set(['mark_done', 'ignore', 'ignore_decision', 'not_now']);
+
+/** 「处理了」 and 「忽略」 on an @ close the earlier ones of its conversation with it, as the mailbox shows them folded under it. */
+const CLOSES_EARLIER = new Set(['mark_done', 'ignore']);
+
+/** The items an answer took off home, when the host says it is done; none for the rest (a host read settles those). */
+function answeredItems(body: Record<string, unknown>, upstreamRes: RawResponse): string[] {
+  const leaves = typeof body.action === 'string' && (LEAVES_HOME.has(body.action) || (body.action === 'set_verdict' && body.needsOwner === false));
+  if (!leaves || upstreamRes.status !== 200 || !Array.isArray(body.items)) return [];
+  let outcome: unknown;
+  try {
+    outcome = (JSON.parse(upstreamRes.body.toString('utf8')) as { outcome?: unknown } | null)?.outcome;
+  } catch {
+    return [];
+  }
+  if (outcome !== 'done') return [];
+  return body.items.map((item) => (item as { id?: unknown } | null)?.id).filter((id): id is string => typeof id === 'string');
+}
+
 const ITEM_ATTEMPT_PARAMS = new Set(['intent', 'decisionId', 'selectedDraftIds', 'decisionDigest', 'operationId']);
 const SETTLED_PAGE_PARAMS = new Set(['limit', 'cursor', 'producer', 'resolution']);
 const PERSONAL_VIEWS = new Set(['visible', 'ignored']);
@@ -57,7 +77,12 @@ export function createTodoRoutes(s: RouteServices, guards: TodoRouteGuards) {
     device: DeviceRecord,
     req: IncomingMessage,
     res: ServerResponse,
-    options: { maxBytes?: number; notifyHome?: boolean } = {},
+    options: {
+      maxBytes?: number;
+      notifyHome?: boolean;
+      /** Headers for the app about what the host's answer did. */
+      headers?: (body: Record<string, unknown>, upstreamRes: RawResponse) => Record<string, string>;
+    } = {},
   ): Promise<void> {
     const body = await readJson(req, options.maxBytes);
     guards.requireNotRevoked(device);
@@ -73,7 +98,7 @@ export function createTodoRoutes(s: RouteServices, guards: TodoRouteGuards) {
     if (options.notifyHome !== false && upstreamRes.status >= 200 && upstreamRes.status < 300) {
       s.sync.homeData.soon();
     }
-    sendUpstreamRaw(res, upstreamRes);
+    sendUpstreamRaw(res, upstreamRes, { headers: options.headers?.(body, upstreamRes) });
   }
 
   /** `GET /v1/todo` (`?fresh=1` optional) → `GET /api/owner-attention`. */
@@ -95,9 +120,21 @@ export function createTodoRoutes(s: RouteServices, guards: TodoRouteGuards) {
     return forwardGet(`/api/owner-attention/items/${encodeURIComponent(id)}${qs}`, res);
   }
 
-  /** `POST /v1/todo/actions` → `POST /api/owner-attention/actions`. */
+  /**
+   * `POST /v1/todo/actions` → `POST /api/owner-attention/actions`, the one place anything that waits on him is
+   * answered. The host's answer goes back untouched. What it took off home leaves the home copy at once, and
+   * `x-home-run` / `x-home-version` say which homes show it, as the other home writes say in their bodies.
+   */
   async function ownerAttentionActions(device: DeviceRecord, req: IncomingMessage, res: ServerResponse): Promise<void> {
-    return forwardPost('/api/owner-attention/actions', device, req, res, { maxBytes: ATTENTION_ACTION_MAX_BYTES });
+    return forwardPost('/api/owner-attention/actions', device, req, res, {
+      maxBytes: ATTENTION_ACTION_MAX_BYTES,
+      headers: (body, upstreamRes): Record<string, string> => {
+        const answered = answeredItems(body, upstreamRes);
+        if (!answered.length) return {};
+        s.sync.homeData.answered(answered, typeof body.action === 'string' && CLOSES_EARLIER.has(body.action));
+        return { 'x-home-run': String(s.store.run), 'x-home-version': String(s.store.nextHomeVersion()) };
+      },
+    });
   }
 
   /** `GET /v1/approval-hub/pending` → `GET /api/approval-hub/pending` (carries manifest with cardContractVersion). */

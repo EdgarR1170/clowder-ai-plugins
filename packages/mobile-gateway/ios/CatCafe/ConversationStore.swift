@@ -1109,21 +1109,6 @@ final class ConversationStore: TodoMentionReplySender {
         startDraftSave()
     }
 
-    /// 问问 on an item left waiting a week: the reply draft (`WaitingItem.replyDraft`: the cat's words
-    /// quoted, then its handle) goes into the composer ahead of what it holds, and into the host draft.
-    /// It never sends: the cat wakes when the owner sends.
-    func quote(_ item: WaitingItem) {
-        let reply = item.replyDraft
-        let previous = draftSync.text
-        guard !previous.hasPrefix(reply) else { return } // asked about twice
-        let rest = previous.trimmingCharacters(in: .whitespacesAndNewlines)
-        draftSync.edit(rest.isEmpty ? reply : reply + rest)
-        replacedDraft = nil
-        persistPendingDraft()
-        draftSaveTask?.cancel()
-        startDraftSave()
-    }
-
     /// Inserts a selected excerpt from an HTML work into the composer draft (preserving any existing words).
     func insertWorkQuote(workTitle: String, revision: Int, excerpt: String) {
         let collapsed = excerpt

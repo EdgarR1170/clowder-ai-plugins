@@ -1,16 +1,6 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    " · 来自%@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " · from %@"
-          }
-        }
-      }
-    },
     "今天，想一起做点什么？": {
       "localizations": {
         "en": {
@@ -247,16 +237,6 @@
         }
       }
     },
-    "不会叫醒任何猫。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No cat will be woken."
-          }
-        }
-      }
-    },
     "不用我做": {
       "localizations": {
         "en": {
@@ -349,16 +329,6 @@
         }
       }
     },
-    "你已改为不用你做": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You marked this as not needed"
-          }
-        }
-      }
-    },
     "偷看": {
       "localizations": {
         "en": {
@@ -419,26 +389,6 @@
         }
       }
     },
-    "全部先不看": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Snooze all"
-          }
-        }
-      }
-    },
-    "全部忽略": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ignore all"
-          }
-        }
-      }
-    },
     "关掉这件，以后不再提醒；理由可写可不写": {
       "localizations": {
         "en": {
@@ -495,16 +445,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Just replied"
-          }
-        }
-      }
-    },
-    "判断理由 · ": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Why · "
           }
         }
       }
@@ -819,32 +759,12 @@
         }
       }
     },
-    "小猫判错了：这件移到「猫说不用你做的」": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The cat got it wrong: move this to Nothing needed from you"
-          }
-        }
-      }
-    },
     "小猫读过，这些没有要你做的事。判错了点「要我做」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "A cat read these and found nothing for you to do. If it got one wrong, tap Needs me."
-          }
-        }
-      }
-    },
-    "展开原话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "More"
           }
         }
       }
@@ -989,16 +909,6 @@
         }
       }
     },
-    "待你批准": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Needs approval"
-          }
-        }
-      }
-    },
     "忽略": {
       "localizations": {
         "en": {
@@ -1059,16 +969,6 @@
         }
       }
     },
-    "收起 ⌃": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Less ⌃"
-          }
-        }
-      }
-    },
     "放了一周以上": {
       "localizations": {
         "en": {
@@ -1107,16 +1007,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yesterday"
-          }
-        }
-      }
-    },
-    "暂时没能改，请稍后再试：": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not update right now. Please try again: "
           }
         }
       }
@@ -1303,26 +1193,6 @@
         }
       }
     },
-    "没能忽略：": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't ignore: "
-          }
-        }
-      }
-    },
-    "没能推迟：": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't snooze: "
-          }
-        }
-      }
-    },
     "猫": {
       "localizations": {
         "en": {
@@ -1365,26 +1235,6 @@
         }
       }
     },
-    "现在叫不到%@：问问会发给这条线平常回话的猫": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ can't be reached now: Ask goes to whoever usually answers here"
-          }
-        }
-      }
-    },
-    "理由（可不写）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reason (optional)"
-          }
-        }
-      }
-    },
     "理由（可选）": {
       "localizations": {
         "en": {
@@ -1415,28 +1265,6 @@
         }
       }
     },
-    "等了 %lld 天": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Waited %lld day"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Waited %lld days"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "结果待确认": {
       "localizations": {
         "en": {
@@ -1453,16 +1281,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keep pulling for the cat sky"
-          }
-        }
-      }
-    },
-    "要我做": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Needs me"
           }
         }
       }
@@ -1519,28 +1337,6 @@
         }
       }
     },
-    "还有 %lld 件 ⌄": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld more ⌄"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld more ⌄"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "还没有子对话": {
       "localizations": {
         "en": {
@@ -1577,38 +1373,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Not confirmed as sent: this try did not go through, and the earlier one may still arrive. Retry in a moment"
-          }
-        }
-      }
-    },
-    "这 %lld 件都忽略？": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Ignore this one?"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Ignore all %lld?"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "这些等了你一周以上，没有再叫醒发起的猫。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These have waited for you a week or more. No cat was woken again."
           }
         }
       }
@@ -1691,16 +1455,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Draw lines to the stars waiting for you"
-          }
-        }
-      }
-    },
-    "问问": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask"
           }
         }
       }

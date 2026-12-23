@@ -87,8 +87,6 @@ final class AppModel {
     }
     var showMore = false { didSet { updateSheetFlag() } }
     var showSettings = false { didSet { updateSheetFlag() } }
-    var showStale = false { didSet { updateSheetFlag() } }
-    var showQuiet = false { didSet { updateSheetFlag() } }
     var showTodo = false { didSet { updateSheetFlag() } }
     var showWorkInbox = false
     var inboxTarget: String?
@@ -112,8 +110,10 @@ final class AppModel {
     private(set) var mentionCats: [MentionCat] = []
     /// A short notice on home and the drawer/sheets.
     var toast: String?
-    /// 忽略 reasons whose dismissal failed, by waiting item id: the item's card opens with its reason again.
-    var ignoreReasons: [String: String] = [:]
+    /// How his last answer on a Home card came out, with the way back (`AppModel+Asks`).
+    var askNotice: AskNotice?
+    /// Asks an answer is still on its way for: pressing again meanwhile is the same press.
+    @ObservationIgnored var answering: Set<String> = []
     /// The Apple Watch asked for a key that does not go over by itself (its own was turned off on the Mac,
     /// or the watch app lost it): 重新配对 beside Apple Watch in the corner list hands it a new one. Kept on
     /// disk (`WatchKeyAsks`) until he answers it, since the app may be closed before he opens it.
@@ -175,12 +175,10 @@ final class AppModel {
     )
     @ObservationIgnored private var backgroundFocusTask: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private var waker: Waker?
-    /// Which home to show while Not now requests and home reads cross (CatCafeKit `HomeLedger`).
+    /// Which home to show while his answers and home reads cross (CatCafeKit `HomeLedger`).
     @ObservationIgnored private var ledger = HomeLedger()
     /// The pin write in progress per conversation; the next one waits for it.
     @ObservationIgnored private var pinWrites: [String: Task<Bool, Never>] = [:]
-    /// Corrections of an @ on their way, per item: one write at a time, in the order asked.
-    @ObservationIgnored private var verdictWrites: [String: Task<Bool, Never>] = [:]
     /// Serialized 「总」 label switch.
     @ObservationIgnored private var generalWrite: Task<Bool, Never>?
 
@@ -320,8 +318,7 @@ final class AppModel {
         drawerOpen = false
         showMore = false
         showSettings = false
-        showStale = false
-        showQuiet = false
+        askNotice = nil
         showTodo = false
         inboxTarget = nil
         showWorkInbox = false
@@ -685,7 +682,7 @@ final class AppModel {
         if let settled = ledger.settled, let data = try? JSONEncoder().encode(settled) { disk.write(data, key: "home.json") }
     }
 
-    // MARK: Pin to home and Not now
+    // MARK: Pin to home
 
     /// 「固定到首页」 / 「取消固定」 (the 「首页」 label). The star flips at once and flips back if the
     /// gateway refuses; the next `GET /v1/home` or `home` event is the truth. Returns whether it agreed.
@@ -777,125 +774,24 @@ final class AppModel {
         return true
     }
 
-    /// 不用我做 / 要我做: his correction of the status cat's reading of one @. The item moves at once (to
-    /// 「猫说不用你做的」 or back to waiting) and moves back if the gateway refuses; the next home is the
-    /// truth. One write at a time per item, in the order asked. Returns whether it went through.
-    @discardableResult
-    func correct(_ item: WaitingItem, needsOwner: Bool) async -> Bool {
-        guard let client, item.correctable else { return false }
-        let id = item.id
-        let action = ledger.beginVerdict(id, needsOwner: needsOwner)
-        show(animated: true)
-        let previous = verdictWrites[id]
-        let write = Task { @MainActor [weak self] in
-            _ = await previous?.value
-            return await self?.writeVerdict(client, id, needsOwner: needsOwner, action: action) ?? false
-        }
-        verdictWrites[id] = write
-        let done = await write.value
-        if verdictWrites[id] == write { verdictWrites[id] = nil }
-        return done
-    }
+    // MARK: Answers to what waits for him
 
-    /// `client` as for `writePin`.
-    private func writeVerdict(_ client: GatewayClient, _ id: String, needsOwner: Bool, action: Int) async -> Bool {
-        guard isCurrent(client) else { return false }
-        let answer: VerdictResponse
-        do {
-            answer = try await client.correctAsk(id, needsOwner: needsOwner)
-        } catch _ where !isCurrent(client) {
-            return false
-        } catch {
-            handle(error)
-            ledger.verdictFailed(id, action: action)
-            show(animated: true)
-            saveSettled()
-            toast = String(localized: "暂时没能改，请稍后再试：") + Self.describe(error)
-            return false
-        }
-        guard isCurrent(client) else { return false }
-        ledger.verdictSucceeded(id, action: action, run: answer.run, version: answer.version)
-        show()
+    /// Takes what he answers off home at once and lets it settle by how `write` came out: it stays away when it no longer
+    /// waits on him, or shows again as the Mac's newest home lists it. `HomeLedger` keeps it hidden from reads that cross.
+    /// Nil when he unpaired or paired to another Mac meanwhile.
+    func settleAsks(_ ids: [String], _ write: (GatewayClient) async -> AskAnswered) async -> AskAnswered? {
+        guard let client else { return nil }
+        ledger.begin(ids)
+        show(animated: true)
+        let answered = await write(client)
+        guard isCurrent(client) else { return nil }
+        if answered.outcome.leavesHome { ledger.succeeded(ids, write: answered.write) } else { ledger.failed(ids) }
+        show(animated: true)
         saveSettled()
-        if !needsOwner {
-            toast = todo.t("homeConstellationCopy.peek.notNeededToast")
-        } else {
-            // Back where its age puts it: a week on, the week-old list.
-            toast = todo.t(home?.stale.contains { $0.id == id } == true ? "mailboxV2Copy.staleGroupTitle" : "homeConstellationCopy.buckets.waiting")
-        }
-        return true
+        // Nothing was written: home is read again, so the row says how it stands now before he opens its card again.
+        if answered.write == nil { Task { await refreshHome() } }
+        return answered
     }
-
-    /// Not now: the waiting items leave home at once and the host hides them for three days (the
-    /// desktop too). Long lists (「全部先不看」) and failures go as `putAway` says.
-    func snooze(_ items: [WaitingItem]) async {
-        let done = await putAway(items, failure: String(localized: "没能推迟：")) { client, ids in
-            let answer = try await client.snooze(ids)
-            return (answer.run, answer.version, [])
-        }
-        guard done else { return }
-        let cats = Set(items.compactMap { $0.cat?.name })
-        toast = todo.t("homeConstellationCopy.peek.snoozedToast", args: [.string(cats.count == 1 ? (cats.first ?? "") : "")])
-    }
-
-    /// 忽略: the stale items leave home at once and the host closes them, waking no cat. Long lists
-    /// (「全部忽略」) and failures go as for Not now. True when all of them went through.
-    @discardableResult
-    func dismissStale(_ items: [WaitingItem], reason: String? = nil) async -> Bool {
-        let done = await putAway(items, failure: String(localized: "没能忽略：")) { client, ids in
-            let answer = try await client.dismissStale(ids, reason: reason)
-            return (answer.run, answer.version, answer.dismissed)
-        }
-        guard done else { return false }
-        toast = todo.t("mailboxV2Copy.actionDone.ignore")
-        return true
-    }
-
-    /// Takes items off home at once and writes that in requests of at most `snoozeBatch`, one after
-    /// another. When one fails or the Mac cannot be reached, it and the ones after it come back at once
-    /// as the Mac's newest home lists them (the ones before stay away); then home is fetched again for
-    /// the truth. `HomeLedger` keeps them hidden from reads that cross. `send` also names what else the
-    /// host took away with a request (`also`), which leaves at once too. True when every request went through.
-    private func putAway(_ items: [WaitingItem], failure: String,
-                         send: (GatewayClient, [String]) async throws -> (run: Int64, version: Int64, also: [String])) async -> Bool {
-        guard let client, home != nil, !items.isEmpty else { return false }
-        ledger.begin(items.map(\.id))
-        show(animated: true)
-        let batches = stride(from: 0, to: items.count, by: Self.snoozeBatch).map { Array(items[$0..<min($0 + Self.snoozeBatch, items.count)]) }
-        for (index, batch) in batches.enumerated() {
-            guard isCurrent(client) else { return false }
-            do {
-                let answer = try await send(client, batch.map(\.id))
-                guard isCurrent(client) else { return false }
-                ledger.succeeded(Set(batch.map(\.id)).union(answer.also), run: answer.run, version: answer.version)
-                show(animated: true)
-                saveSettled()
-            } catch _ where !isCurrent(client) {
-                return false
-            } catch {
-                handle(error)
-                let unsent = batches[index...].flatMap { $0 }
-                ledger.failed(unsent.map(\.id))
-                show(animated: true)
-                saveSettled()
-                toast = failure + Self.describe(error)
-                await refreshHome()
-                return false
-            }
-        }
-        return true
-    }
-
-    /// 问问: opens the item's conversation at the cat's message with its words quoted in the
-    /// composer (and the host draft). Nothing is sent: the cat wakes when the owner sends.
-    /// The composer then says above itself whom the text goes to (`ConversationStore.routing`).
-    func ask(about item: WaitingItem) {
-        open(conversationId: item.conversationId, title: item.conversationName, focusMessageId: item.messageId)
-        store(for: item.conversationId).quote(item)
-    }
-
-    /// Ids per Not now or 忽略 request: the host's per-call limit (protocol v1).
-    static let snoozeBatch = 200
 
     // MARK: Conversations
 
@@ -905,8 +801,8 @@ final class AppModel {
 
     /// Unpaired or paired to another Mac: the open conversations are let go, and what they still have on its way
     /// (a send, a picked picture, a draft save) can no longer reach the gateway, the disk or this app. What they hold
-    /// is saved first; what the phone cannot write yet is kept (`held`). Pin and correction writes still waiting
-    /// their turn are not sent (they name the client they were asked with).
+    /// is saved first; what the phone cannot write yet is kept (`held`). Pin writes still waiting their
+    /// turn are not sent (they name the client they were asked with).
     private func dropStores() {
         for store in stores.values {
             if let copies = store.letGo() { held.letGo(copies) }
@@ -914,7 +810,6 @@ final class AppModel {
         holdCurrentNewConversationCopies()
         stores = [:]
         pinWrites = [:]
-        verdictWrites = [:]
         generalWrite = nil
     }
 
@@ -1087,21 +982,8 @@ final class AppModel {
         return !sheetShown && frontConversationId == conversationId
     }
 
-    /// The conversation he is looking at, the inbox sheet over it included (the sheet is opened from there and
-    /// closes back to it): the app is active and no drawer or dialog covers it. The inbox and the arrival banner
-    /// leave out its @, as the desktop does for the conversation on screen; nothing is written back.
-    var conversationInView: String? {
-        guard isActive && !dialogShown && !drawerOpen else { return nil }
-        if let workChatConversationId { return workChatConversationId }
-        if presentedWork != nil { return nil }
-        if let frontConversationId { return frontConversationId }
-        // The general conversation shown in its tab gives up focus while a sheet is up, but it is still under it.
-        guard selectedTab == .general, path.isEmpty else { return nil }
-        return home?.generalConversationId
-    }
-
     private func updateSheetFlag() {
-        let next = showMore || showSettings || showStale || showQuiet || showTodo || presentedWork != nil
+        let next = showMore || showSettings || showTodo || presentedWork != nil
         guard next != sheetShown else { return }
         sheetShown = next
         if next {

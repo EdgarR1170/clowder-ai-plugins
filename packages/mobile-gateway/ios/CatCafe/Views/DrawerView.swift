@@ -295,7 +295,7 @@ struct DrawerOverlay: View {
     private var pinnedConversations: [Conversation] {
         var out: [Conversation] = []
         var seen = Set<String>()
-        for star in app.home?.v6PinnedRows ?? [] {
+        for star in app.home?.pinned ?? [] {
             if seen.insert(star.id).inserted { out.append(star.conversation) }
         }
         for conv in everything where conv.homePinned {
@@ -437,31 +437,6 @@ struct MoreSheet: View {
                         comingSoonTile(icon: "clock", title: "定时任务", note: "手机管理即将上线")
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("收起来的提醒")
-                            .font(Fonts.section)
-                            .foregroundStyle(Palette.muted)
-                            .padding(.horizontal, 4)
-                        actionRow(
-                            icon: "hourglass",
-                            title: "放了一周以上",
-                            badge: (app.home?.stale.count ?? 0) > 0 ? "\(app.home!.stale.count)" : nil,
-                            id: "moreOpenStale"
-                        ) {
-                            dismiss()
-                            app.showStale = true
-                        }
-                        actionRow(
-                            icon: "checkmark.circle",
-                            title: "猫说不用你做的",
-                            badge: (app.home?.quiet.count ?? 0) > 0 ? "\(app.home!.quiet.count)" : nil,
-                            id: "moreOpenQuiet"
-                        ) {
-                            dismiss()
-                            app.showQuiet = true
-                        }
-                    }
-
                     if !groups.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("对话分组")
@@ -517,37 +492,6 @@ struct MoreSheet: View {
         .padding(14)
         .background(Palette.canvas, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairline))
-    }
-
-    private func actionRow(icon: String, title: String, badge: String?, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Palette.body)
-                    .frame(width: 22)
-                Text(title)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Palette.ink)
-                Spacer()
-                if let badge {
-                    Text(badge)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Palette.muted)
-                        .monospacedDigit()
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Palette.faint)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(Palette.canvas, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.hairline))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
     }
 }
 

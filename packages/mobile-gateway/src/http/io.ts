@@ -101,8 +101,12 @@ export function safeId(raw: string, label: string, max = 600): string {
   return value;
 }
 
-/** A host answer passed through as it is: 4xx and 503 unchanged, any other 5xx as `502 upstream_error`. */
-export function sendUpstreamRaw(res: ServerResponse, upstreamRes: RawResponse, options: { passCacheHeaders?: boolean } = {}): void {
+/** A host answer passed through as it is: 4xx and 503 unchanged, any other 5xx as `502 upstream_error`; `headers` go with it. */
+export function sendUpstreamRaw(
+  res: ServerResponse,
+  upstreamRes: RawResponse,
+  options: { passCacheHeaders?: boolean; headers?: Record<string, string> } = {},
+): void {
   if (res.headersSent) {
     res.end();
     return;
@@ -134,6 +138,7 @@ export function sendUpstreamRaw(res: ServerResponse, upstreamRes: RawResponse, o
       : 'application/json; charset=utf-8';
 
   res.writeHead(upstreamRes.status, {
+    ...options.headers,
     'content-type': contentType,
     'cache-control': cacheControl,
     ...(options.passCacheHeaders && etag ? { etag } : {}),

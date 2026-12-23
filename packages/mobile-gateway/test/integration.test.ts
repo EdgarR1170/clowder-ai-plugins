@@ -54,7 +54,7 @@ test('gateway end to end against a fake Cat Café', async (t) => {
     assert.equal(res.status, 200);
     const home = res.body;
     const expected = fixture('home.json');
-    const strip = (h: any) => ({ ...h, talking: [], stars: [], waiting: [], stale: [], quiet: [] });
+    const strip = (h: any) => ({ ...h, talking: [], stars: [], waiting: [] });
     assertSameShape(strip(home), strip(expected), '$', OPTIONAL);
     const convSlot = expected.talking.find((s: any) => s.kind === 'conversation');
     const groupSlot = expected.talking.find((s: any) => s.kind === 'group');
@@ -69,9 +69,6 @@ test('gateway end to end against a fake Cat Café', async (t) => {
       for (const k of star.kids) assertSameShape(k, kid, '$.stars.kids');
     }
     for (const w of home.waiting) assertSameShape(w, expected.waiting[0], '$.waiting', HOME_OPTIONAL);
-    assert.deepEqual(home.stale.map((w: any) => [w.id, w.conversationName, w.staleSince]), [['wait_demo_old', '没人说话的线', now - 2 * DAY]]);
-    for (const w of home.stale) assertSameShape(w, expected.stale[0], '$.stale', HOME_OPTIONAL);
-    for (const w of home.quiet) assertSameShape(w, expected.quiet[0], '$.quiet', HOME_OPTIONAL);
     assert.deepEqual(home.stars.map((c: any) => [c.id, c.name, c.presentation, c.homePinned, c.folded]), [
       [MAIN, '家里的大事', 'lead', true, false],
       [LEARN, '示例模型优化', 'lead', false, false],

@@ -431,6 +431,8 @@ public struct OwnerAttentionMentionThread: Codable, Sendable, Hashable {
 public struct OwnerAttentionMentionPayload: Codable, Sendable, Hashable {
     public let messageId: String
     public let content: String
+    /// Names those words, as `WaitingItem.sourceHash` does.
+    public let sourceHash: String?
     public let context: String?
     public let judgement: JSONValue?
     public let after: OwnerAttentionMentionAfter?
@@ -472,6 +474,10 @@ public struct OwnerAttentionItem: Codable, Sendable, Hashable, Identifiable {
     public let at: Int64?
     public let home: OwnerAttentionHomePlacement?
     public let kind: String
+    /// On a decision: names what its card says, as `WaitingItem.sourceHash` does.
+    public let sourceHash: String?
+    /// On a decision: put off until then; off Home, still his to decide here.
+    public let snoozedUntil: Int64?
     public let decision: UnifiedAttentionDecision?
     public let mention: OwnerAttentionMentionPayload?
     public let draft: OwnerAttentionDraftPayload?
@@ -479,8 +485,8 @@ public struct OwnerAttentionItem: Codable, Sendable, Hashable, Identifiable {
 }
 
 extension OwnerAttentionItem {
-    /// An @ from the conversation `conversationId` (never when it is nil). While he is looking at that
-    /// conversation the inbox and the arrival banner leave these out; decisions, drafts and reminders stay.
+    /// An @ from the conversation `conversationId` (never when it is nil): it is in front of him already, so the
+    /// arrival banner over that conversation leaves it out. The mailbox lists it like any other.
     public func isMention(in conversationId: String?) -> Bool {
         guard let conversationId else { return false }
         return kind == "mention" && threadId == conversationId
@@ -535,7 +541,7 @@ public struct OwnerAttentionActionTarget: Codable, Sendable, Hashable {
     }
 }
 
-public struct OwnerAttentionActionRequest: Encodable, Sendable {
+public struct OwnerAttentionActionRequest: Encodable, Sendable, Hashable {
     public let action: String
     public let items: [OwnerAttentionActionTarget]
     public let undoId: String?
@@ -601,12 +607,45 @@ public struct OwnerAttentionItemReadV1: Codable, Sendable {
     public let attempt: OwnerAttentionAttemptResult?
 }
 
+/// Where a write stands among the gateway's homes: every home that orders above it shows it (`HomeLedger`).
+public struct HomeWrite: Sendable, Hashable {
+    public let run: Int64
+    public let version: Int64
+
+    public init(run: Int64, version: Int64) {
+        self.run = run
+        self.version = version
+    }
+
+    /// `x-home-run` and `x-home-version`, on an answer that took something off Home.
+    init?(_ http: HTTPURLResponse) {
+        guard let run = http.value(forHTTPHeaderField: "x-home-run").flatMap(Int64.init),
+              let version = http.value(forHTTPHeaderField: "x-home-version").flatMap(Int64.init) else { return nil }
+        self.init(run: run, version: version)
+    }
+}
+
 public struct OwnerAttentionActionResponse: Codable, Sendable {
     public let ok: Bool?
     public let outcome: String?
     public let reason: String?
     public let undoId: String?
     public let items: [OwnerAttentionItemReadV1]?
+    public internal(set) var home: HomeWrite?
+
+    private enum CodingKeys: String, CodingKey { case ok, outcome, reason, undoId, items }
+
+    public var isDone: Bool { outcome == "done" || (outcome == nil && ok == true) }
+
+    /// The action that takes `request` back: 「忽略」 and 「处理了」 are undone, a decision's 「忽略」 is restored.
+    public func undo(of request: OwnerAttentionActionRequest) -> OwnerAttentionActionRequest? {
+        guard isDone else { return nil }
+        switch request.action {
+        case "ignore", "mark_done": return undoId.map { OwnerAttentionActionRequest(action: "undo_ignore", items: request.items, undoId: $0) }
+        case "ignore_decision": return OwnerAttentionActionRequest(action: "restore_decision", items: request.items)
+        default: return nil
+        }
+    }
 }
 
 public struct ThreadAttentionGroup: Codable, Sendable, Hashable, Identifiable {

@@ -232,15 +232,13 @@ struct TodoPanelSheet: View {
                     }
                     .padding(.top, 40)
                 } else if todo.snapshot != nil {
-                    // The conversation under this sheet: its @ is not listed (display only, as on the desktop).
-                    let inView = app.conversationInView
-                    let decisions = todo.visibleItems(in: .decisions, besides: inView)
-                    let other = todo.visibleItems(in: .other, besides: inView)
-                    let mentions = todo.visibleItems(in: .mentions, besides: inView)
-                    let stale = todo.visibleItems(in: .staleMentions, besides: inView)
-                    let drafts = todo.visibleItems(in: .drafts, besides: inView)
-                    let reminders = todo.visibleItems(in: .reminders, besides: inView)
-                    let quiet = todo.visibleItems(in: .quiet, besides: inView)
+                    let decisions = todo.visibleItems(in: .decisions)
+                    let other = todo.visibleItems(in: .other)
+                    let mentions = todo.visibleItems(in: .mentions)
+                    let stale = todo.visibleItems(in: .staleMentions)
+                    let drafts = todo.visibleItems(in: .drafts)
+                    let reminders = todo.visibleItems(in: .reminders)
+                    let quiet = todo.visibleItems(in: .quiet)
                     let allEmpty = decisions.isEmpty && other.isEmpty && mentions.isEmpty && stale.isEmpty && drafts.isEmpty && reminders.isEmpty && quiet.isEmpty
 
                     if allEmpty {

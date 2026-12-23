@@ -34,7 +34,7 @@ final class HomeLedgerTests: XCTestCase {
         var ledger = HomeLedger()
         ledger.receive(try home(1))
         ledger.begin([a])
-        ledger.succeeded([a], run: 1, version: 2)
+        ledger.succeeded([a], write: HomeWrite(run: 1, version: 2))
         XCTAssertTrue(ledger.receive(try home(3, without: [a])))
         XCTAssertFalse(ledger.receive(try home(1)), "built earlier: not used")
         XCTAssertFalse(ids(ledger.shown).contains(a))
@@ -88,7 +88,7 @@ final class HomeLedgerTests: XCTestCase {
         ledger.receive(try home(1))
         ledger.begin([a])
         ledger.receive(try home(2))                // built before the write, arriving late
-        ledger.succeeded([a], run: 1, version: 3)
+        ledger.succeeded([a], write: HomeWrite(run: 1, version: 3))
         ledger.receive(try home(3))                // same build as the write: not after it
         XCTAssertFalse(ids(ledger.shown).contains(a))
         XCTAssertFalse(ids(ledger.settled).contains(a))
@@ -102,7 +102,7 @@ final class HomeLedgerTests: XCTestCase {
         ledger.receive(try home(1))
         ledger.begin([a])
         ledger.receive(try home(4, without: [a]))  // the event after the write came first
-        ledger.succeeded([a], run: 1, version: 3)
+        ledger.succeeded([a], write: HomeWrite(run: 1, version: 3))
         ledger.receive(try home(5))                // listed again later
         XCTAssertTrue(ids(ledger.shown).contains(a))
     }
@@ -151,7 +151,7 @@ final class HomeLedgerTests: XCTestCase {
         })
         ledger.begin([a])
         ledger.begin(["wait_demo_rank_2", b])
-        ledger.succeeded(["wait_demo_rank_2", b], run: 1, version: 2)
+        ledger.succeeded(["wait_demo_rank_2", b], write: HomeWrite(run: 1, version: 2))
         ledger.failed([a])
         XCTAssertEqual(ids(ledger.shown).filter { $0.hasPrefix("wait_demo_rank") }, [a])
         XCTAssertEqual(star(ledger.shown, "thread_demo_main").waiting?.count, 1)
@@ -159,33 +159,29 @@ final class HomeLedgerTests: XCTestCase {
         XCTAssertNil(star(ledger.shown, "thread_demo_learning").waiting, "the other conversation stays clear")
     }
 
-    /// 忽略 follows the Not now rules: hidden on its way and until a home after the write confirms it.
-    func testADismissedStaleItemStaysHiddenUntilAHomeAfterTheWrite() throws {
-        let music = "wait_demo_stale_music"
+    /// 「处理了」 and 「忽略」 close the earlier @s of the conversation too: they leave together and settle together.
+    func testWhatWentWithAnAnswerLeavesAtOnce() throws {
         var ledger = HomeLedger()
         ledger.receive(try home(1))
-        ledger.begin([music])
-        XCTAssertFalse(ledger.shown!.stale.contains { $0.id == music })
-        XCTAssertTrue(ledger.settled!.stale.contains { $0.id == music }, "on its way: unknown if the app closes now")
-        ledger.succeeded([music], run: 1, version: 3)
-        ledger.receive(try home(3))                // the write's own build
-        XCTAssertFalse(ledger.shown!.stale.contains { $0.id == music })
-        ledger.receive(try home(4, without: [music]))
-        XCTAssertEqual(ledger.shown!.stale.map(\.id), ["wait_demo_stale_disk"])
-        XCTAssertEqual(ledger.shown!.waiting.count, 3, "waiting items are untouched")
+        ledger.begin([a, b])
+        XCTAssertFalse(ids(ledger.shown).contains(a) || ids(ledger.shown).contains(b))
+        XCTAssertTrue(ids(ledger.settled).contains(a), "on its way: unknown if the app closes now")
+        ledger.succeeded([a, b], write: HomeWrite(run: 1, version: 3))
+        ledger.receive(try home(3)) // the write's own build
+        XCTAssertFalse(ids(ledger.shown).contains(a) || ids(ledger.shown).contains(b))
+        ledger.receive(try home(4, without: [a, b]))
+        XCTAssertEqual(ids(ledger.shown).count, 1)
     }
 
-    /// The host closed more than was sent (older @-mentions in the same conversation): those leave at once too.
-    func testWhatTheHostClosedWithADismissalLeavesAtOnce() throws {
-        let music = "wait_demo_stale_music", disk = "wait_demo_stale_disk"
+    /// He had answered it on the desktop, so this press wrote nothing: it stays away until the next home says how it is.
+    func testOneAnsweredElsewhereStaysAwayUntilTheNextHome() throws {
         var ledger = HomeLedger()
-        ledger.receive(try home(1))
-        ledger.begin([music])
-        ledger.succeeded([music, disk], run: 1, version: 2)
-        XCTAssertTrue(ledger.shown!.stale.isEmpty)
-        XCTAssertTrue(ledger.settled!.stale.isEmpty, "both went through")
-        ledger.receive(try home(3, without: [music, disk]))
-        XCTAssertTrue(ledger.shown!.stale.isEmpty)
+        ledger.receive(try home(5))
+        ledger.begin([a])
+        ledger.succeeded([a], write: nil)
+        XCTAssertFalse(ids(ledger.shown).contains(a))
+        ledger.receive(try home(6))
+        XCTAssertTrue(ids(ledger.shown).contains(a), "the next home is the truth")
     }
 
     // MARK: Pins
@@ -256,7 +252,7 @@ final class HomeLedgerTests: XCTestCase {
     func testAHomeOfALaterRunSettlesWritesOfAnEarlierOne() throws {
         var ledger = HomeLedger(server: try home(100, run: 1))
         ledger.begin([a])
-        ledger.succeeded([a], run: 1, version: 101)
+        ledger.succeeded([a], write: HomeWrite(run: 1, version: 101))
         let pin = ledger.beginPin(shop, true)
         ledger.pinSucceeded(shop, action: pin, run: 1, version: 102)
         ledger.receive(try pinned(3, false, run: 2))  // unpinned on the desktop, a's three days passed
@@ -282,7 +278,7 @@ final class HomeLedgerTests: XCTestCase {
         var ledger = HomeLedger(server: try home(100, run: 1))
         ledger.begin([a])
         ledger.receive(try home(2, run: 2, without: [a]))  // the new gateway's home came first
-        ledger.succeeded([a], run: 1, version: 101)        // then the old one's answer
+        ledger.succeeded([a], write: HomeWrite(run: 1, version: 101))        // then the old one's answer
         ledger.receive(try home(3, run: 2))                // listed again later
         XCTAssertTrue(ids(ledger.shown).contains(a))
     }

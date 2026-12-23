@@ -30,7 +30,9 @@
       "homeFields": {
         "nameSource": "status-cat",
         "leadCatSource": "owner",
-        "appearedCatIds": ["opus55"],
+        "appearedCatIds": [
+          "opus55"
+        ],
         "lastOtherAt": 1795959060000,
         "ownRunningCount": 0
       },
@@ -749,12 +751,7 @@
         "lastAt": 1795954600000
       },
       "ask": "回一句「发」或「先不发」",
-      "judgement": {
-        "needsOwner": true,
-        "reason": "要他决定发不发给内测用户",
-        "by": "status-cat",
-        "at": 1795870060000
-      }
+      "sourceHash": "demo-launch-ask-v1"
     },
     {
       "id": "wait_demo_ledger",
@@ -796,81 +793,6 @@
       "after": {
         "messages": 12,
         "lastAt": 1795958800000
-      }
-    }
-  ],
-  "stale": [
-    {
-      "id": "wait_demo_stale_music",
-      "kind": "mention",
-      "conversationId": "thread_demo_music",
-      "conversationName": "配乐小样",
-      "cat": {
-        "id": "gemini-neon",
-        "name": "奶盖",
-        "model": "Gemini 4 Neon",
-        "avatarUrl": "/v1/avatars/gemini-neon",
-        "handle": "@gemini-neon"
-      },
-      "line": "第二版配乐要不要换成钢琴？",
-      "text": "第二版配乐要不要换成钢琴？我做了两段，各 30 秒，放在这条线最上面。\n你说一声「钢琴」或「原来的」就行。",
-      "messageId": "msg_demo_music_ask",
-      "at": 1794923200000,
-      "staleSince": 1795528000000,
-      "after": {
-        "messages": 7,
-        "lastAt": 1795787200000
-      }
-    },
-    {
-      "id": "wait_demo_stale_disk",
-      "kind": "approval",
-      "conversationId": "thread_demo_disk",
-      "conversationName": "每周备份",
-      "cat": {
-        "id": "codex-retired",
-        "name": "旧砚砚",
-        "model": null,
-        "avatarUrl": "/v1/avatars/codex-retired",
-        "handle": null
-      },
-      "line": "清掉旧备份盘上一年前的快照",
-      "text": "清掉旧备份盘上一年前的快照，能空出大约 300 GB。\n新盘上都有副本，清之前我会再核一遍。",
-      "messageId": "msg_demo_disk_ask",
-      "at": 1795182400000,
-      "staleSince": 1795787200000,
-      "after": {
-        "messages": 0,
-        "lastAt": null
-      }
-    }
-  ],
-  "quiet": [
-    {
-      "id": "wait_demo_quiet_report",
-      "kind": "mention",
-      "conversationId": "thread_demo_launch_check",
-      "conversationName": "上线前检查",
-      "cat": {
-        "id": "fable-5",
-        "name": "小狐狸",
-        "model": "Fable 5.2",
-        "avatarUrl": "/v1/avatars/fable-5",
-        "handle": "@fable-5"
-      },
-      "line": "验收样本跑完了，无需操作",
-      "text": "验收样本跑完了，无需操作。\n结果都写在 PR 里。",
-      "messageId": "msg_demo_quiet_report",
-      "at": 1795860000000,
-      "after": {
-        "messages": 2,
-        "lastAt": 1795861000000
-      },
-      "judgement": {
-        "needsOwner": false,
-        "reason": "只是告知样本跑完了，写明无需操作",
-        "by": "status-cat",
-        "at": 1795860060000
       }
     }
   ],

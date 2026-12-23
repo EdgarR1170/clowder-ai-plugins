@@ -49,8 +49,6 @@ struct CatCafeApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Binding var incomingLink: String?
-    /// 「问问」 from the stale sheet: asked once the sheet closes.
-    @State private var askAfterStale: WaitingItem?
 
     var body: some View {
         @Bindable var app = app
@@ -107,20 +105,6 @@ struct RootView: View {
                 }
                 .sheet(isPresented: $app.showSettings) {
                     SettingsSheet()
-                }
-                .sheet(isPresented: $app.showStale, onDismiss: {
-                    if let item = askAfterStale {
-                        askAfterStale = nil
-                        app.ask(about: item)
-                    }
-                }) {
-                    StaleSheet { item in
-                        askAfterStale = item
-                        app.showStale = false
-                    }
-                }
-                .sheet(isPresented: $app.showQuiet) {
-                    QuietSheet()
                 }
                 .sheet(isPresented: $app.showTodo) {
                     TodoPanelSheet()

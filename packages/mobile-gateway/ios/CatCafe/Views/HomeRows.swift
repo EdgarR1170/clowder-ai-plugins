@@ -3,13 +3,13 @@ import SwiftUI
 
 /// One conversation row on the v6 home list: lead cat avatar, pin icon when pinned,
 /// title (bold when unread), running cat glyph, relative time, terracotta unread dot,
-/// and 2-line summary (with amber dot + 「等你」 when waiting).
+/// and 2-line summary (amber 「需要你」 and what he is asked, when something waits for him there).
 struct StarRow: View {
     @Environment(AppModel.self) private var app
     let star: HomeStar
     let nowMs: EpochMs
-    /// The first waiting line here, used when the status cat has not written a line yet.
-    var waitingLine: String?
+    /// The first thing waiting for him here.
+    var waiting: WaitingItem?
 
     private var running: Bool {
         if let count = star.homeFields?.ownRunningCount { return count > 0 }
@@ -69,178 +69,18 @@ struct StarRow: View {
     }
 
     private var line: Text {
-        let rest = star.note?.text ?? (star.waiting != nil ? waitingLine.map(MarkdownBlock.plainLine) : nil)
         if star.waiting != nil {
+            // What he is asked, as on the desktop; else where the conversation stands, else the cat's first line.
+            let asked = waiting?.ask.flatMap { $0.isEmpty ? nil : $0 }
+            let rest = asked ?? star.note?.text ?? waiting.map { MarkdownBlock.plainLine($0.line) }
             return Text("● ").foregroundColor(Palette.waitingDot)
                 + Text(app.todo.t("homeConstellationCopy.needsYou")).foregroundColor(Palette.waitingLabel).fontWeight(.medium)
                 + Text(rest.map { " · \($0)" } ?? "").foregroundColor(Palette.muted)
         }
-        if let rest { return Text(rest).foregroundColor(Palette.muted) }
+        if let note = star.note?.text { return Text(note).foregroundColor(Palette.muted) }
         let status = star.conversation.status
         let name = star.conversation.displayCat.map { Text("\($0.name) · ").foregroundColor(Palette.body) } ?? Text("")
         return name + Text(status.displayText).foregroundColor(Palette.statusColor(status.kind))
-    }
-}
-
-/// Card 1 on v6 home: cats currently waiting on the owner (`home.waiting`).
-struct WaitingCard: View {
-    @Environment(AppModel.self) private var app
-    let items: [WaitingItem]
-    let nowMs: EpochMs
-    @Binding var expanded: Bool
-    var onPick: (WaitingItem) -> Void
-    var onSnoozeAll: () -> Void
-
-    private static let folded = 3
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(app.todo.t("homeConstellationCopy.buckets.waiting"))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                Spacer()
-                Button(app.todo.mobileText("mobile.home.snoozeWaitingPreview"), action: onSnoozeAll)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Palette.faint)
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("snoozeAll")
-            }
-            .padding(.bottom, 4)
-
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
-                if index > 0 { Rectangle().fill(Palette.surface3).frame(height: 1) }
-                Button { onPick(item) } label: { row(item) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("waiting-\(item.id)")
-                    .accessibilityHint(app.todo.t("homeConstellationCopy.peekAction"))
-            }
-
-            if items.count > Self.folded {
-                HStack {
-                    Spacer()
-                    Button(expanded ? LocalizedStringKey("收起 ⌃") : LocalizedStringKey("还有 \(items.count - Self.folded) 件 ⌄")) {
-                        withAnimation(.easeOut(duration: 0.2)) { expanded.toggle() }
-                    }
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.faint)
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("waitingMore")
-                }
-                .padding(.top, 4)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(Palette.canvas, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.hairline))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("waitingCard")
-    }
-
-    private var shown: [WaitingItem] { expanded ? items : Array(items.prefix(Self.folded)) }
-
-    private func row(_ item: WaitingItem) -> some View {
-        HStack(spacing: 8) {
-            if let cat = item.cat { AvatarView(cat: cat, size: 20, ring: false) }
-            (item.cat.map { Text($0.name) } ?? Text("猫"))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .fixedSize()
-            Text(MarkdownBlock.plainLine(item.summary))
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.body)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Text(HomeWords.activityTime(item.at, now: nowMs, copy: app.todo))
-                .font(.system(size: 12.5))
-                .foregroundStyle(Palette.faint)
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .padding(.vertical, 5)
-        .contentShape(Rectangle())
-    }
-}
-
-/// Card 2 on v6 home: warm amber card for shelved items (`home.stale`).
-/// Reply opens the original conversation with a quote. Ignore ends the reminder.
-struct ShelvedCard: View {
-    @Environment(AppModel.self) private var app
-    let item: WaitingItem
-    let totalCount: Int
-    var onResume: () -> Void
-    var onLeave: () -> Void
-    var onOpenAll: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(app.todo.t("mailboxV2Copy.staleGroupTitle"))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                Spacer()
-                if totalCount > 1 {
-                    Button {
-                        onOpenAll()
-                    } label: {
-                        HStack(spacing: 2) {
-                            Text(app.todo.t("mailboxV2Copy.staleCount", args: [.number(Double(totalCount - 1))]))
-                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
-                        }
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Palette.muted)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("shelvedMore")
-                }
-            }
-
-            Text(descriptionText)
-                .font(.system(size: 14))
-                .foregroundStyle(Palette.body)
-                .lineSpacing(3)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 8) {
-                Button(app.todo.t("mailboxV2Copy.reply"), action: onResume)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 5)
-                    .background(Palette.primary, in: Capsule())
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("shelvedResume")
-
-                Button(app.todo.t("mailboxV2Copy.ignore"), action: onLeave)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Palette.ink)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 5)
-                    .background(Palette.canvas, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Palette.hairlineStrong))
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("shelvedLeave")
-            }
-            .padding(.top, 4)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.amberSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.amberBorder))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("shelvedCard")
-    }
-
-    private var descriptionText: String {
-        let summary = MarkdownBlock.plainLine(item.summary)
-        if !item.conversationName.isEmpty && !summary.contains(item.conversationName) {
-            return "\(item.conversationName)：\(summary)"
-        }
-        return summary
     }
 }
 

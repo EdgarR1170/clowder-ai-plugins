@@ -365,33 +365,6 @@ public final class GatewayClient: @unchecked Sendable {
         }
     }
 
-    /// Not now: the host hides these waiting items for three days (the desktop too). A `home` event follows.
-    @discardableResult
-    public func snooze(_ waitingIds: [String]) async throws -> SnoozeResponse {
-        let body = try encoder.encode(SnoozeRequest(ids: waitingIds))
-        let (data, _) = try await perform("POST", path: ["v1", "waiting", "snooze"], body: body)
-        return try decode(SnoozeResponse.self, data)
-    }
-
-    /// 忽略: the host closes these stale items (the inbox's ignore) and wakes no cat. A `home` event follows.
-    /// An empty or blank reason is left out.
-    @discardableResult
-    public func dismissStale(_ staleIds: [String], reason: String? = nil) async throws -> DismissResponse {
-        let trimmed = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body = try encoder.encode(DismissRequest(ids: staleIds, reason: trimmed?.isEmpty == false ? trimmed : nil))
-        let (data, _) = try await perform("POST", path: ["v1", "stale", "dismiss"], body: body)
-        return try decode(DismissResponse.self, data)
-    }
-
-    /// His correction of the status cat's reading of one @: 不用我做 (`needsOwner: false`) or 要我做 (`true`).
-    /// The host keeps it and wakes no cat; a `home` event follows with the item moved.
-    @discardableResult
-    public func correctAsk(_ id: String, needsOwner: Bool) async throws -> VerdictResponse {
-        let body = try encoder.encode(VerdictRequest(id: id, needsOwner: needsOwner))
-        let (data, _) = try await perform("POST", path: ["v1", "ask", "verdict"], body: body)
-        return try decode(VerdictResponse.self, data)
-    }
-
     /// Pins a conversation to home (`onHome: true`, the 「首页」 label) or unpins it. A `home` event follows.
     @discardableResult
     public func setHome(_ conversationId: String, onHome: Bool) async throws -> SetHomeResponse {

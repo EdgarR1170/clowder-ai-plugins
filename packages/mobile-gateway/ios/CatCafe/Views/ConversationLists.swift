@@ -118,6 +118,49 @@ struct RowButtonStyle: ButtonStyle {
     }
 }
 
+/// A group of conversations the owner made, in the drawer's 更多.
+struct GroupRowView: View {
+    let group: GroupSlot
+
+    var body: some View {
+        HStack(spacing: 11) {
+            CatAvatarOrBlank(cat: group.latest.cat, size: 38, spinning: group.latest.status.kind.isActive)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "square.stack.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Palette.body)
+                        .frame(width: 17, height: 17)
+                        .background(Palette.canvas, in: Circle())
+                        .overlay(Circle().strokeBorder(Palette.hairlineStrong))
+                        .offset(x: 3, y: 3)
+                }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(group.name)
+                        .font(Fonts.rowTitle)
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(2)
+                    Text("\(group.conversationCount) 条")
+                        .font(Fonts.meta)
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize()
+                }
+                (Text("最近：\(group.latest.title)").foregroundColor(Palette.muted)
+                    + Text(group.latest.cat.map { " · \($0.name)" } ?? "").foregroundColor(Palette.body)
+                    + Text(" · ").foregroundColor(Palette.muted)
+                    + Text(group.latest.status.displayText).foregroundColor(Palette.statusColor(group.latest.status.kind)))
+                    .font(Fonts.rowSub)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Badges(running: group.running, needsYou: group.needsYou, unread: group.unread)
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .contentShape(Rectangle())
+    }
+}
+
 private enum ListLoad<T> {
     case loading
     case loaded(T)

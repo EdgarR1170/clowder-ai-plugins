@@ -174,7 +174,7 @@ struct GeneralPickerView: View {
     private var pinnedCandidates: [Conversation] {
         var out: [Conversation] = []
         var seen = Set<String>()
-        for star in app.home?.v6PinnedRows ?? [] where seen.insert(star.id).inserted {
+        for star in app.home?.pinned ?? [] where seen.insert(star.id).inserted {
             out.append(star.conversation)
         }
         for conv in extra where conv.homePinned && seen.insert(conv.id).inserted {
@@ -186,7 +186,7 @@ struct GeneralPickerView: View {
     private func recentCandidates(excluding excluded: Set<String>) -> [Conversation] {
         var out: [Conversation] = []
         var seen = excluded
-        for star in app.home?.v6UnpinnedRows ?? [] where seen.insert(star.id).inserted {
+        for star in app.home?.rows ?? [] where seen.insert(star.id).inserted {
             out.append(star.conversation)
         }
         for conv in extra where seen.insert(conv.id).inserted {

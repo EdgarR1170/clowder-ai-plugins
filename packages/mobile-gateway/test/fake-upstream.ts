@@ -20,7 +20,7 @@ export interface FakeState {
   /**
    * The body of `GET /api/home/constellation` (build stars with `hostStar`). Left out: the host's own
    * contract sample (`HOST_SAMPLE`); null: 404, like a host older than the contract. Waiting items
-   * snoozed through the fake are left out, as the host does.
+   * answered through the fake are left out, as the host does.
    */
   constellation?: any;
   /** `GET /api/home/owner-times` threads `[{threadId, lastOwnerAt}]` (construction plan item 18); left out, the route is 404 (an older host). */
@@ -68,24 +68,9 @@ export interface FakeState {
   queued?: Map<string, any[]>;
   /** Answer `GET /api/threads/:id/message-attempts/:key` instead of looking the key up. */
   receipt?: (threadId: string, key: string) => { status: number; body: unknown } | undefined;
-  /** Answer `POST /api/home/stale/dismiss` with this status instead of 200. */
-  dismissStatus?: number;
-  /** Ids the host closes along with the ones sent (older @s in the same conversation). */
-  dismissAlso?: (ids: string[]) => string[];
-  /** Answer a successful dismiss with this body instead of `{dismissed}`. */
-  dismissAnswer?: unknown;
-  /** Answer `POST /api/home/waiting/snooze` with this status instead of 200 (a function decides per call). */
-  snoozeStatus?: number | ((ids: string[]) => number);
-  /** Answer `POST /api/home/ask/verdict` with this status instead (404 is the host's own for an id it does not list). */
-  verdictStatus?: number;
-  /** Runs after a correction is written, before it is answered: a promise holds the answer back. */
-  holdVerdictAnswer?: (body: any) => Promise<void> | undefined;
-  /** Hold a verdict before the host writes it (a request delayed on its way in); undefined writes at once. */
-  holdVerdictWrite?: (body: any) => Promise<void> | undefined;
-  /** The host's clock for writing corrections (default `Date.now`); a fixed one puts two writes in one millisecond. */
-  verdictClock?: () => number;
-  /** Answer a verdict with this body instead of `{id, needsOwner, at}` (one without `at` is of an unknown shape). */
-  verdictAnswer?: (body: any) => unknown;
+  /** Answer `POST /api/owner-attention/actions` with this status, or with this outcome, instead of having done it. */
+  answerStatus?: number;
+  answerOutcome?: 'not_done' | 'unconfirmed';
   threadAttention?: { primaryCats: Record<string, string>; primaryAvatarRefs: Record<string, string> };
   /** The owner's thread labels `{id, name, color, sortOrder, createdBy, createdAt}`; threads carry `labels: string[]`. */
   labels?: any[];
@@ -198,12 +183,8 @@ export interface FakeUpstream {
   readonly constellationReads: string[];
   /** `GET /api/home/owner-times` query strings, one per read (also when the route answered 404). */
   readonly ownerTimesReads: string[];
-  /** `POST /api/home/waiting/snooze` requests `{body, csrf, origin, status}`. */
-  readonly snoozes: any[];
-  /** `POST /api/home/stale/dismiss` requests `{body, csrf, origin, status}`. */
-  readonly dismissals: any[];
-  /** `POST /api/home/ask/verdict` requests `{body, csrf, origin, status}`. */
-  readonly verdicts: any[];
+  /** `POST /api/owner-attention/actions` requests `{body, csrf, origin, status}`. */
+  readonly answers: any[];
   /** `POST /api/routing/preview` bodies. */
   readonly previews: any[];
   /** `GET /api/threads/:id/message-attempts/:key` lookups. */
@@ -301,8 +282,6 @@ function loopbackOrigin(value: unknown): boolean {
   }
 }
 
-/** Three days, as the host snoozes. */
-export const SNOOZE_MS = 3 * 24 * 60 * 60_000;
 
 /**
  * One host star (contract v1); everything not given is a
@@ -352,9 +331,9 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
   const conciergeWrites: string[] = [];
   const constellationReads: string[] = [];
   const ownerTimesReads: string[] = [];
-  const snoozes: any[] = [];
-  const snoozed = new Set<string>();
-  const dismissals: any[] = [];
+  const answers: any[] = [];
+  /** What his answers took off his list. */
+  const answered = new Set<string>();
   const previews: any[] = [];
   const receipts: any[] = [];
   const proposalReads: string[] = [];
@@ -363,11 +342,6 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
   const reviewPrepares: any[] = [];
   const humanTerminals: any[] = [];
   const todoCalls: Array<{ method: string; path: string; search: string; csrf?: string; origin?: string; ifNoneMatch?: string; body?: any }> = [];
-  const dismissed = new Set<string>();
-  const verdicts: any[] = [];
-  /** His corrections, as the host keeps them: id → needsOwner. */
-  /** His corrections as the host keeps them: the last written wins, with when it was written. */
-  const corrected = new Map<string, { needsOwner: boolean; at: number }>();
   if (state.constellation === undefined) state.constellation = structuredClone(HOST_SAMPLE);
   const labels = () => (state.labels ??= []);
   const drafts = () => (state.drafts ??= new Map());
@@ -860,74 +834,32 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
       // As the host: the first `limit` stars (default 24), and every pinned one and home row besides.
       const limit = Number(url.searchParams.get('limit') ?? 24);
       if (Array.isArray(body.stars)) out.stars = body.stars.filter((star: any, i: number) => i < limit || star.pinned || star.onHome);
-      if (Array.isArray(body.waiting)) out.waiting = body.waiting.filter((w: any) => !snoozed.has(w?.id) && !dismissed.has(w?.id));
-      if (Array.isArray(body.stale)) out.stale = body.stale.filter((w: any) => !dismissed.has(w?.id));
-      if (Array.isArray(body.quiet)) out.quiet = body.quiet.filter((w: any) => !dismissed.has(w?.id));
-      // As the host: his corrections move an @ between the lists and keep the status cat's reason.
-      for (const [id, { needsOwner, at }] of corrected) {
-        const lists = ['waiting', 'stale', 'quiet'] as const;
-        const from = lists.find((key) => (out[key] ?? []).some((w: any) => w.id === id));
-        if (!from) continue;
-        const item = out[from].find((w: any) => w.id === id);
-        out[from] = out[from].filter((w: any) => w.id !== id);
-        const { staleSince, ...rest } = item;
-        const moved = { ...rest, ask: needsOwner && item.judgement?.needsOwner ? item.ask : null, judgement: { needsOwner, reason: item.judgement?.reason ?? '', by: 'owner', at } };
-        const to = !needsOwner ? 'quiet' : staleSince ? 'stale' : 'waiting';
-        out[to] = [...(out[to] ?? []), to === 'stale' ? { ...moved, staleSince } : moved];
-      }
+      if (Array.isArray(body.waiting)) out.waiting = body.waiting.filter((w: any) => !answered.has(w?.id));
       return json(res, 200, out);
     }
-    if (req.method === 'POST' && path === '/api/home/waiting/snooze') {
+    if (!state.todoRoute && req.method === 'POST' && path === '/api/owner-attention/actions') {
+      // As the host: owner session, CSRF and a local Origin; what it read again after the write goes back.
       const body = await read(req);
       const origin = req.headers.origin;
-      const wanted = state.snoozeStatus;
-      const status = !loopbackOrigin(origin) ? 403 : typeof wanted === 'function' ? wanted(body.ids ?? []) : (wanted ?? 200);
-      snoozes.push({ body, csrf: req.headers['x-csrf-token'], origin, status });
-      if (status === 403) return json(res, 403, { error: 'Plugin write endpoint requires direct localhost Hub access' });
+      const status = !loopbackOrigin(origin) ? 403 : (state.answerStatus ?? 200);
+      answers.push({ body, csrf: req.headers['x-csrf-token'], origin, status });
       if (status !== 200) return json(res, status, { error: 'unavailable' });
-      for (const id of body.ids ?? []) snoozed.add(id);
-      return json(res, 200, { snoozedUntil: Date.now() + SNOOZE_MS });
+      const outcome = state.answerOutcome ?? 'done';
+      const ids: string[] = (body.items ?? []).map((item: any) => item.id);
+      if (outcome === 'done') for (const id of ids) body.action === 'undo_ignore' ? answered.delete(id) : answered.add(id);
+      return json(res, 200, {
+        v: 1,
+        action: body.action,
+        outcome,
+        items: ids.map((id) => ({ v: 1, id, state: outcome === 'done' ? 'settled' : 'open' })),
+        undoId: 'undo_demo',
+      });
     }
     if (req.method === 'POST' && path === '/api/routing/preview') {
       const body = await read(req);
       previews.push(body);
       const answer = state.routingPreview?.(body) ?? { status: 200, body: { targetCats: [], reason: { kind: 'default_cat' } } };
       return json(res, answer.status, answer.body);
-    }
-    if (req.method === 'POST' && path === '/api/home/stale/dismiss') {
-      // As the host's next home PR describes it: owner session, CSRF and a local Origin; closes the items, wakes no cat.
-      const body = await read(req);
-      const origin = req.headers.origin;
-      const status = !loopbackOrigin(origin) ? 403 : (state.dismissStatus ?? 200);
-      dismissals.push({ body, csrf: req.headers['x-csrf-token'], origin, status });
-      if (status !== 200) return json(res, status, { error: 'unavailable' });
-      // As the host: what actually left the list, which can be more than was sent; ids not on it are ignored.
-      const open = [...(state.constellation?.stale ?? []), ...(state.constellation?.waiting ?? []), ...(state.constellation?.quiet ?? [])];
-      const listed = new Set<string>(open.filter((w: any) => !dismissed.has(w?.id)).map((w: any) => w.id));
-      const sent: string[] = body.ids ?? [];
-      const closed = [...new Set([...sent, ...(state.dismissAlso?.(sent) ?? [])])].filter((id) => listed.has(id));
-      for (const id of closed) dismissed.add(id);
-      return json(res, 200, state.dismissAnswer !== undefined ? state.dismissAnswer : { dismissed: closed });
-    }
-    if (req.method === 'POST' && path === '/api/home/ask/verdict') {
-      // As the host: owner session, CSRF and a local Origin; only an @ it lists (not an approval); wakes no cat.
-      const body = await read(req);
-      const origin = req.headers.origin;
-      const listed = [...(state.constellation?.waiting ?? []), ...(state.constellation?.stale ?? []), ...(state.constellation?.quiet ?? [])]
-        .some((w: any) => w.id === body.id && w.kind === 'mention' && !dismissed.has(w.id));
-      const status = !loopbackOrigin(origin) ? 403 : (state.verdictStatus ?? (listed ? 200 : 404));
-      verdicts.push({ body, csrf: req.headers['x-csrf-token'], origin, status });
-      if (status === 404) return json(res, 404, { error: 'That ask is not listed' });
-      if (status !== 200) return json(res, status, { error: 'unavailable' });
-      await state.holdVerdictWrite?.(body);
-      // As the host: the answer says when it wrote the correction, the item's `judgement.at` from then on; a later
-      // correction of the same @ gets a later time, also within one millisecond.
-      const last = corrected.get(body.id)?.at;
-      const now = (state.verdictClock ?? Date.now)();
-      const at = last === undefined ? now : Math.max(now, last + 1);
-      corrected.set(body.id, { needsOwner: body.needsOwner, at });
-      await state.holdVerdictAnswer?.(body);
-      return json(res, 200, state.verdictAnswer ? state.verdictAnswer(body) : { id: body.id, needsOwner: body.needsOwner, at });
     }
     if (req.method === 'GET' && path === '/api/messages') {
       const threadId = url.searchParams.get('threadId') ?? 'default';
@@ -1121,9 +1053,7 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
     conciergeWrites,
     constellationReads,
     ownerTimesReads,
-    snoozes,
-    dismissals,
-    verdicts,
+    answers,
     previews,
     receipts,
     proposalReads,

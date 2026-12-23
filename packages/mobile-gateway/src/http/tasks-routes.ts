@@ -155,37 +155,22 @@ function catRefOf(store: GatewayStore, catId: string | null | undefined): CatRef
   };
 }
 
-function taskStatusLabel(status: TaskStatusKind): string {
-  switch (status) {
-    case 'awaiting_review':
-      return '等你看';
-    case 'doing':
-      return '进行中';
-    case 'todo':
-      return '待开始';
-    case 'done':
-      return '已完成';
-    case 'cancelled':
-      return '已停下';
-  }
-}
+/** The desktop's own words for a task's state (its schedule panel); `cancelled` is only listed on the phone. */
+const TASK_STATUS_LABEL: Record<TaskStatusKind, string> = {
+  todo: '未开始',
+  doing: '进行中',
+  blocked: '受阻',
+  done: '已完成',
+  cancelled: '已停下',
+};
 
+/** The task's own state as the desktop shows it: nothing is guessed from what is prepared or running. */
 function resolveTaskStatus(task: UpstreamTaskItem, ownerRead: UpstreamOwnerRead | null): TaskStatusKind {
   const closure = ownerRead?.terminal?.state ?? task.entrustedWork?.closure?.state;
   if (closure === 'cancelled' || closure === 'abandoned') return 'cancelled';
-  if (closure === 'satisfied' || task.status === 'done') return 'done';
-
-  const milestone = ownerRead?.brief?.verifiedMilestone?.kind;
-  const needsMe = ownerRead?.brief?.needsMe?.state;
-  if (needsMe === 'needed' || milestone === 'artifact_ready' || milestone === 'needs_judgment') {
-    return 'awaiting_review';
-  }
-  const execState = ownerRead?.execution?.state;
-  if (execState === 'running' || execState === 'queued' || task.status === 'doing') {
-    return 'doing';
-  }
-  if (task.status === 'blocked') return 'awaiting_review';
-  return 'todo';
+  if (closure === 'satisfied') return 'done';
+  const state = ownerRead?.brief?.current?.state ?? task.status;
+  return state === 'doing' || state === 'blocked' || state === 'done' ? state : 'todo';
 }
 
 /** Matches host `selectCancelableWait` (`packages/api/src/routes/tasks.ts`). */
@@ -212,7 +197,7 @@ function formatFieldChange(store: GatewayStore, change: UpstreamTaskFieldChange)
   switch (change.field) {
     case 'status':
       if (to === 'doing') return '开始处理';
-      if (to === 'blocked') return '等待确认';
+      if (to === 'blocked') return TASK_STATUS_LABEL.blocked;
       if (to === 'done') return '已完成';
       if (to === 'todo') return '回到待开始';
       return to ? `状态更新为 ${to}` : null;
@@ -234,7 +219,7 @@ function projectTaskSteps(
   store: GatewayStore,
   task: UpstreamTaskItem,
   ownerRead: UpstreamOwnerRead | null,
-  status: TaskStatusKind,
+  { status, needsMe }: Pick<TaskSummary, 'status' | 'needsMe'>,
 ): TaskStep[] {
   const steps: TaskStep[] = [];
   const seen = new Set<string>();
@@ -262,20 +247,20 @@ function projectTaskSteps(
   if (progress?.summary?.trim()) {
     push({
       title: progress.summary.trim(),
-      status: status === 'done' || status === 'awaiting_review' ? 'done' : 'doing',
+      status: status === 'done' || needsMe ? 'done' : 'doing',
     });
   }
   if (progress?.nextStep?.trim()) {
     push({
       title: progress.nextStep.trim(),
-      status: status === 'done' ? 'done' : status === 'awaiting_review' ? 'doing' : 'todo',
+      status: status === 'done' ? 'done' : needsMe ? 'doing' : 'todo',
     });
   }
   if (progress?.blockerReason?.trim()) {
     push({
       title: progress.blockerReason.trim(),
       status: status === 'done' ? 'done' : 'doing',
-      ...(status === 'done' || status === 'cancelled' ? {} : { note: '需要你确认' }),
+      ...(status === 'blocked' ? { note: TASK_STATUS_LABEL.blocked } : {}),
     });
   }
 
@@ -284,7 +269,7 @@ function projectTaskSteps(
     if (fallback) {
       push({
         title: fallback,
-        status: status === 'done' ? 'done' : status === 'doing' || status === 'awaiting_review' ? 'doing' : 'todo',
+        status: status === 'done' || status === 'todo' ? status : 'doing',
       });
     }
   }
@@ -369,7 +354,8 @@ function projectTaskSummary(
     title,
     plan: plan.trim(),
     status,
-    statusLabel: taskStatusLabel(status),
+    statusLabel: TASK_STATUS_LABEL[status],
+    needsMe: status !== 'done' && status !== 'cancelled' && ownerRead?.brief?.needsMe?.state === 'needed',
     updatedAt: task.updatedAt ?? task.createdAt ?? 0,
     threadId,
     targetThreadId,
@@ -379,19 +365,15 @@ function projectTaskSummary(
   };
 }
 
-function statusSortRank(status: TaskStatusKind): number {
-  switch (status) {
-    case 'awaiting_review':
-      return 0;
-    case 'doing':
-      return 1;
-    case 'todo':
-      return 2;
-    case 'done':
-      return 3;
-    case 'cancelled':
-      return 4;
-  }
+/** What waits on him first, then the desktop's order of groups; the newest first within one. */
+const TASK_STATUS_ORDER: readonly TaskStatusKind[] = ['blocked', 'doing', 'todo', 'done', 'cancelled'];
+
+function compareTasks(a: TaskSummary, b: TaskSummary): number {
+  return (
+    Number(b.needsMe) - Number(a.needsMe) ||
+    TASK_STATUS_ORDER.indexOf(a.status) - TASK_STATUS_ORDER.indexOf(b.status) ||
+    b.updatedAt - a.updatedAt
+  );
 }
 
 function parseExpectedRevision(raw: unknown): number {
@@ -448,7 +430,7 @@ export function createTasksRoutes(
     const id = task.id ?? '';
     const ownerRead = task.entrustedWork ? await readOwnerProjection(id) : null;
     const summary = projectTaskSummary(s.store, task, ownerRead);
-    const steps = projectTaskSteps(s.store, task, ownerRead, summary.status);
+    const steps = projectTaskSteps(s.store, task, ownerRead, summary);
     const progress = ownerRead?.work?.progress ?? task.entrustedWork?.progress;
 
     let works: WorkSummary[] = [];
@@ -548,11 +530,7 @@ export function createTasksRoutes(
       }),
     );
 
-    const sorted = summaries
-      .filter((t) => Boolean(t?.id))
-      .sort((a, b) => statusSortRank(a.status) - statusSortRank(b.status) || b.updatedAt - a.updatedAt);
-
-    sendJson(res, 200, { tasks: sorted });
+    sendJson(res, 200, { tasks: summaries.filter((t) => Boolean(t?.id)).sort(compareTasks) });
   }
 
   /** `GET /v1/tasks/:taskId` */

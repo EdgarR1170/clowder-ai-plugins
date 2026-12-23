@@ -32,33 +32,19 @@ final class GatewayClientTests: XCTestCase {
         XCTAssertEqual(try sent.map { try JSONDecoder().decode([String: Bool].self, from: $0.body) }, [["onHome": false], ["onHome": true]])
     }
 
-    func testCorrectAskPostsTheIdAndHisWord() async throws {
-        StubProtocol.answer(status: 200, body: #"{"id":"wait_demo_launch","needsOwner":false,"run":2,"version":9}"#)
-        let answer = try await client().correctAsk("wait_demo_launch", needsOwner: false)
-        XCTAssertEqual(answer, VerdictResponse(id: "wait_demo_launch", needsOwner: false, run: 2, version: 9))
-        let sent = StubProtocol.recorded
-        XCTAssertEqual(sent.map(\.method), ["POST"])
-        XCTAssertEqual(sent.map(\.path), ["/v1/ask/verdict"])
-        let body = try JSONSerialization.jsonObject(with: sent[0].body) as? [String: Any]
-        XCTAssertEqual(body?["id"] as? String, "wait_demo_launch")
-        XCTAssertEqual(body?["needsOwner"] as? Bool, false)
-    }
+    func testAMailboxAnswerSaysWhereItsWriteStandsAmongTheHomes() async throws {
+        let request = OwnerAttentionActionRequest(action: "ignore", items: [.init(id: "wait_demo_launch", version: "v1")])
+        StubProtocol.answer(status: 200, body: #"{"v":1,"action":"ignore","outcome":"done","items":[],"undoId":"undo_demo"}"#,
+                            headers: ["Content-Type": "application/json", "x-home-run": "2", "x-home-version": "9"])
+        let answer = try await client().performTodoAction(request)
+        XCTAssertEqual(answer.home, HomeWrite(run: 2, version: 9))
+        XCTAssertEqual(answer.undo(of: request), OwnerAttentionActionRequest(action: "undo_ignore", items: request.items, undoId: "undo_demo"))
 
-    func testDismissStaleSendsTheIdsAndTheReasonOnlyWhenWritten() async throws {
-        StubProtocol.answer(status: 200, body: #"{"dismissed":["wait_demo_stale_music","wait_demo_stale_older"],"run":2,"version":7}"#)
-        let answer = try await client().dismissStale(["wait_demo_stale_music"], reason: "  用不上了 ")
-        XCTAssertEqual(answer, DismissResponse(dismissed: ["wait_demo_stale_music", "wait_demo_stale_older"], run: 2, version: 7))
-        StubProtocol.answer(status: 200, body: #"{"dismissed":["wait_demo_stale_disk"],"run":2,"version":8}"#)
-        try await client().dismissStale(["wait_demo_stale_disk"], reason: "  ")
-
-        let sent = StubProtocol.recorded
-        XCTAssertEqual(sent.map(\.method), ["POST", "POST"])
-        XCTAssertEqual(sent.map(\.path), ["/v1/stale/dismiss", "/v1/stale/dismiss"])
-        let first = try JSONSerialization.jsonObject(with: sent[0].body) as? [String: Any]
-        XCTAssertEqual(first?["ids"] as? [String], ["wait_demo_stale_music"])
-        XCTAssertEqual(first?["reason"] as? String, "用不上了")
-        let second = try JSONSerialization.jsonObject(with: sent[1].body) as? [String: Any]
-        XCTAssertEqual(second?.keys.sorted(), ["ids"], "a blank reason is left out")
+        StubProtocol.answer(status: 200, body: #"{"v":1,"action":"ignore","outcome":"not_done","reason":"changed","items":[]}"#)
+        let refused = try await client().performTodoAction(request)
+        XCTAssertNil(refused.home, "it took nothing off home")
+        XCTAssertNil(refused.undo(of: request))
+        XCTAssertEqual(StubProtocol.recorded.map(\.path), ["/v1/todo/actions", "/v1/todo/actions"])
     }
 
     func testRoutingPreviewSendsTheTextAndReadsWhomItGoesTo() async throws {
