@@ -104,7 +104,7 @@ if (!window.clowderCompanion) {
       previousControlPanel = panel;
       if (panel === 'chat') void conversationSurface.readHistory();
       if (panel === 'transcript') void readCallTranscript();
-      if (panel === 'decisions') void decisionPanel?.read();
+      decisionPanel?.setOpen(panel === 'decisions');
       if (panel === 'settings') void settingsView?.open();
       if (panel === 'menu') void workView?.load();
     },
@@ -405,7 +405,7 @@ if (!window.clowderCompanion) {
     if (event.kind === 'settings-invalidated') void settingsView.controller.invalidate();
   });
   const statusMonitor = setInterval(() => void conversation.refresh(), 1000), transcriptMonitor = setInterval(() => void readCallTranscript(), 1000);
-  const decisionMonitor = setInterval(() => { if (controls.panel !== 'decisions') void decisionPanel.read(); }, 15000), workMonitor = setInterval(() => { if (controls.panel === 'menu') void workView.load(); }, 15000);
+  const decisionMonitor = setInterval(() => void decisionPanel.read(), 15000), workMonitor = setInterval(() => { if (controls.panel === 'menu') void workView.load(); }, 15000);
   void conversation.refresh(); conversationSurface.start(); void decisionPanel.read(); void settingsView.controller.load(); void controls.show('none');
   window.addEventListener('beforeunload', () => {
     clearInterval(statusMonitor); clearInterval(transcriptMonitor); clearInterval(decisionMonitor); clearInterval(workMonitor); conversationSurface.close(); callControlsPresentation.close(); callDuration.close();

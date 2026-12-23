@@ -1461,29 +1461,6 @@ test('size slider: arrow keys still commit each step', async () => {
   }
 });
 
-test('decisions loaded after opening expand the panel until every bounded row is visible', async () => {
-  const page = await openPreview();
-  try {
-    await page.click('#pet');
-    await page.click('[data-action="decisions"]');
-    await page.waitForFunction(() => document.querySelectorAll('#decision-list > li').length === 3);
-    await page.waitForFunction(() => document.getElementById('decisions').getBoundingClientRect().height > 250);
-    const result = await page.evaluate(() => {
-      const panel = document.getElementById('decisions').getBoundingClientRect();
-      const list = document.getElementById('decision-list').getBoundingClientRect();
-      const rows = [...document.querySelectorAll('#decision-list > li')].map(row => {
-        const rect = row.getBoundingClientRect();
-        return Math.max(0, Math.min(rect.bottom, list.bottom) - Math.max(rect.top, list.top)) / rect.height;
-      });
-      return { panelHeight: panel.height, rows };
-    });
-    assert(result.panelHeight <= 500);
-    assert(result.rows.every(ratio => ratio >= 0.99), JSON.stringify(result));
-  } finally {
-    await page.close();
-  }
-});
-
 test('an asynchronously capped Host does not create a layout feedback loop', async () => {
   const page = await openPreview();
   try {

@@ -23,7 +23,7 @@ function fixture({ layout, changed = () => {} } = {}) {
     },
   });
   for (const id of ['pet', 'anchor', 'actions', 'menu', 'chat', 'bubble', 'call-bubble', 'app-assist', 'desk', 'decisions', 'transcript', 'settings',
-    'decision-reload', 'message', 'call-message', 'settings-back']) nodes.set(id, node(id));
+    'message', 'call-message', 'settings-back']) nodes.set(id, node(id));
   const mutationObservers = [];
   const previous = { document: globalThis.document, window: globalThis.window,
     ResizeObserver: globalThis.ResizeObserver, MutationObserver: globalThis.MutationObserver };

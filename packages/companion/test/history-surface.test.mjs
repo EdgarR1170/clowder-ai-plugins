@@ -7,7 +7,7 @@ import { TranscriptView } from '../src/transcript-view.mjs';
 import { CallTranscriptView } from '../src/call-transcript-view.mjs';
 import { SettingsView } from '../src/settings-view.mjs';
 import { RecentBubble } from '../src/recent-bubble.mjs';
-import { decisionBadge, decisionPresentation, decisionRows } from '../src/decision-view.mjs';
+import { decisionBadge, decisionPending } from '../src/decision-view.mjs';
 import { DecisionPanel } from '../src/decision-panel.mjs';
 import { nativeWorkLabel, normalizeNativeWork } from '../src/native-work-motion.mjs';
 import { currentCompanionIdentity } from '../src/companion-identity.mjs';
@@ -143,10 +143,6 @@ function fixture() {
       return draftState.submissions.find(value => value.clientMessageId === clientMessageId)?.receipt
         ?? { kind: 'delivery', v: 2, delivery: 'unconfirmed', clientMessageId, messageId: null, callId: null };
     },
-    inspectF221: async proposalId => { calls.push(`inspect:${proposalId}`); return { kind: 'decision-trial', status: 'trial_confirmed' }; },
-    openDecision: async (variantRef, target) => {
-      calls.push(`open:${variantRef}:${target}`); return { kind: 'navigation', delivery: 'requested' };
-    },
     readWork: () => { calls.push('work-read'); return work(); },
     openWork: async entryRef => { calls.push(`work-open:${entryRef}`); return { kind: 'navigation', delivery: 'applied' }; },
     readDecisions: (offset, limit) => decisions(offset, limit),
@@ -215,7 +211,7 @@ function fixture() {
   runInNewContext(source.replace(/^import .*;\n/gm, ''), { document, window: { clowderCompanion: {}, addEventListener() {} },
     createCompanionClient: () => client, bindPetControls: (_client, callbacks) => { onControls = callbacks; return controls; },
     CompanionConversation, TranscriptView, CallTranscriptView, SettingsView, RecentBubble, PetMotion, LivingBody, NativeWindowTravel, VoicePeer, ScreenShare,
-    DecisionPanel, decisionBadge, decisionPresentation, decisionRows, normalizeNativeWork, nativeWorkLabel, currentCompanionIdentity,
+    DecisionPanel, decisionBadge, decisionPending, normalizeNativeWork, nativeWorkLabel, currentCompanionIdentity,
     FoldedChatUnread, COMPACT_BALL_SIZE, compactSizeAction, WorkOverviewView, MeetingStatus, meetingPresentation, renderMeetingStatus,
     VisibleTextPresentation, CallControlsPresentation, CallDuration, AppAssistController, bindAppAssistCountdown,
     DeskDeliveryController, DeskDeliveryView, LIVING_BODY: true,
@@ -1115,173 +1111,30 @@ test('unexpected media revocation exposes a persistent retry without clearing th
   assert.equal(f.nodes.get('message').value, '还没发出去');
 });
 
-test('passive decision badge and panel keep the live call while preserving unknown source state', async () => {
+test('the count follows what he decides in the mailbox, during a call too', async () => {
   const f = fixture(); await flush(); f.start(); await flush();
-  f.decisions(async (offset, limit) => ({ kind: 'decisions', status: 'available', approvalCount: 2,
-    needsMeCount: 2, otherNeedsMeCount: 1,
-    approvals: [{ proposalId: 'proposal_mgf2abc12345678', sourceFeatureId: 'F221', summary: '品味提案',
-      resolution: 'open', materializationState: 'not_started', linkedNeedsMe: true }],
-    otherNeedsMe: [{ subjectRef: 'task:one', summary: '看看任务' }],
-    page: { offset, limit, hasMoreApprovals: false, hasMoreNeedsMe: false } }));
-  f.tick(); await flush();
-  assert.equal(f.nodes.get('pending-count').textContent, '有待办');
-  await f.controls.show('decisions'); await flush();
-  assert.equal(f.nodes.get('decision-list').children.length, 2);
-  assert.equal(f.nodes.get('decision-status').textContent, '已显示读取到的待办 · 暂无总数');
-  assert.equal(f.nodes.get('decision-reload').textContent, '刷新');
-  await f.nodes.get('decision-list').children[0].children[2].onclick();
-  assert.ok(f.calls.includes('inspect:proposal_mgf2abc12345678'));
-  assert.match(f.nodes.get('decision-status').textContent, /没有写回/);
-  assert.ok(!f.calls.includes('stop')); assert.ok(!f.calls.includes('close'));
-  f.decisions(async () => { throw new Error('source unavailable'); });
-  f.nodes.get('decision-reload').onclick(); await flush();
-  assert.equal(f.nodes.get('pending-count').textContent, '?');
-  assert.match(f.nodes.get('decision-status').textContent, /暂不可读/);
-  assert.match(f.nodes.get('decision-status').textContent, /上次读到/,
-    'retained rows must be labelled stale instead of looking like the current read');
-  assert.equal(f.nodes.get('decision-list').children.length, 2);
-  assert.equal(f.nodes.get('decision-reload').textContent, '重试');
-});
-
-test('a partial unified inbox keeps known variants, missing-source truth, and safe navigation', async () => {
-  const f = fixture(); await flush(); f.start(); await flush();
-  f.decisions(async (offset, limit) => ({
-    kind: 'decisions', version: 1, status: 'partial', observedAt: 42,
+  const inbox = totalCount => async (offset, limit) => ({
+    kind: 'decisions', version: 1, status: 'available', observedAt: 42, totalCount,
     sources: {
       approvals: { status: 'available', coverage: 'complete' },
-      needsMe: { status: 'unavailable', coverage: 'unknown' },
+      needsMe: { status: 'available', coverage: 'complete' },
     },
-    items: [
-      { variantRef: 'variant-a', kind: 'repair', summary: '修复第一处',
-        navigation: { targets: ['action', 'origin'] } },
-      { variantRef: 'variant-b', kind: 'repair', summary: '修复冲突版本',
-        navigation: { targets: ['origin'] } },
-    ],
+    items: Array.from({ length: totalCount }, (_, index) => ({
+      variantRef: `variant-${index}`, kind: 'approval', summary: `card ${index}`, navigation: { targets: [] },
+    })),
     page: { offset, limit, scope: 'known_rows', hasMore: false },
-  }));
-  f.tick(); await flush();
-  assert.equal(f.nodes.get('pending-count').textContent, '•');
+  });
+  f.decisions(inbox(2));
   await f.controls.show('decisions'); await flush();
-  assert.equal(f.nodes.get('decision-list').children.length, 2);
-  assert.equal(f.nodes.get('decision-status').textContent, '仅部分读取 · 其余待办未能读取');
-  assert.equal(f.nodes.get('decision-reload').textContent, '重试');
-  await f.nodes.get('decision-list').children[0].children[2].onclick();
-  assert.ok(f.calls.includes('open:variant-a:action'));
+  assert.equal(f.nodes.get('pending-count').textContent, '2');
+  f.decisions(inbox(1)); f.tick(); await flush();
+  assert.equal(f.nodes.get('pending-count').textContent, '1', 'while the mailbox is open');
+  f.decisions(inbox(0));
+  await f.controls.show('none'); await flush();
+  assert.equal(f.nodes.get('pending-count').textContent, '0', 'as soon as it closes');
+  f.decisions(async () => { throw new Error('source unavailable'); }); f.tick(); await flush();
+  assert.equal(f.nodes.get('pending-count').textContent, '?');
   assert.ok(!f.calls.includes('stop')); assert.ok(!f.calls.includes('close'));
-});
-
-test('known-row pagination deduplicates the same concrete variant without collapsing distinct variants', async () => {
-  const f = fixture(); await flush();
-  const item = variantRef => ({ variantRef, kind: 'repair', summary: variantRef, navigation: { targets: [] } });
-  f.decisions(async (offset, limit) => ({
-    kind: 'decisions', version: 1, status: 'partial', observedAt: 42 + offset,
-    sources: {
-      approvals: { status: 'available', coverage: 'complete' },
-      needsMe: { status: 'unavailable', coverage: 'unknown' },
-    },
-    items: offset === 0
-      ? Array.from({ length: limit }, (_, index) => item(`variant-${index}`))
-      : [item('variant-0'), item('variant-new')],
-    page: { offset, limit, scope: 'known_rows', hasMore: offset === 0 },
-  }));
-  await f.controls.show('decisions'); await flush();
-  assert.equal(f.nodes.get('decision-list').children.length, 10);
-  assert.equal(f.nodes.get('decision-more').hidden, false);
-  f.nodes.get('decision-more').onclick(); await flush();
-  assert.equal(f.nodes.get('decision-list').children.length, 11);
-});
-
-test('an unavailable follow-up page keeps earlier rows only as explicitly stale evidence', async () => {
-  const f = fixture(); await flush();
-  const item = variantRef => ({ variantRef, kind: 'repair', summary: variantRef, navigation: { targets: [] } });
-  f.decisions(async (offset, limit) => offset === 0 ? ({
-    kind: 'decisions', version: 1, status: 'partial', observedAt: 42,
-    sources: {
-      approvals: { status: 'available', coverage: 'complete' },
-      needsMe: { status: 'unavailable', coverage: 'unknown' },
-    },
-    items: Array.from({ length: limit }, (_, index) => item(`variant-${index}`)),
-    page: { offset, limit, scope: 'known_rows', hasMore: true },
-  }) : ({
-    kind: 'decisions', version: 1, status: 'unavailable', observedAt: 43,
-    sources: {
-      approvals: { status: 'unavailable', coverage: 'unknown' },
-      needsMe: { status: 'unavailable', coverage: 'unknown' },
-    },
-    items: [], page: { offset, limit, scope: 'known_rows', hasMore: false },
-  }));
-  await f.controls.show('decisions'); await flush();
-  f.nodes.get('decision-more').onclick(); await flush();
-  assert.equal(f.nodes.get('decision-list').children.length, 10);
-  assert.match(f.nodes.get('decision-status').textContent, /上次读到/);
-  assert.equal(f.nodes.get('decision-more').hidden, true);
-});
-
-test('a fresh exact zero clears rows retained from an earlier independent page read', async () => {
-  const f = fixture(); await flush();
-  const sources = {
-    approvals: { status: 'available', coverage: 'complete' },
-    needsMe: { status: 'available', coverage: 'complete' },
-  };
-  f.decisions(async (offset, limit) => ({
-    kind: 'decisions', version: 1, status: 'available', observedAt: 42 + offset, sources,
-    totalCount: offset === 0 ? 11 : 0,
-    items: offset === 0
-      ? Array.from({ length: limit }, (_, index) => ({
-        variantRef: `variant-${index}`, kind: 'repair', summary: `old ${index}`, navigation: { targets: ['origin'] },
-      })) : [],
-    page: { offset, limit, scope: 'known_rows', hasMore: offset === 0 },
-  }));
-  await f.controls.show('decisions'); await flush();
-  f.nodes.get('decision-more').onclick(); await flush();
-  assert.equal(f.nodes.get('decision-list').children.length, 0);
-  assert.equal(f.nodes.get('decision-status').textContent, '暂无待办');
-  assert.equal(f.nodes.get('pending-count').textContent, '0');
-  assert.equal(f.nodes.get('decision-more').hidden, true);
-});
-
-test('an exact total change invalidates the mixed pagination view until a fresh first page', async () => {
-  const f = fixture(); await flush();
-  const sources = {
-    approvals: { status: 'available', coverage: 'complete' },
-    needsMe: { status: 'available', coverage: 'complete' },
-  };
-  f.decisions(async (offset, limit) => ({
-    kind: 'decisions', version: 1, status: 'available', observedAt: 42 + offset, sources,
-    totalCount: offset === 0 ? 11 : 10,
-    items: offset === 0
-      ? Array.from({ length: limit }, (_, index) => ({
-        variantRef: `variant-${index}`, kind: 'repair', summary: `old ${index}`, navigation: { targets: [] },
-      })) : [],
-    page: { offset, limit, scope: 'known_rows', hasMore: offset === 0 },
-  }));
-  await f.controls.show('decisions'); await flush();
-  f.nodes.get('decision-more').onclick(); await flush();
-  assert.equal(f.nodes.get('decision-list').children.length, 0);
-  assert.equal(f.nodes.get('decision-status').textContent, '待办已变化 · 请刷新查看最新列表');
-  assert.equal(f.nodes.get('decision-reload').textContent, '刷新');
-  assert.equal(f.nodes.get('decision-more').hidden, true);
-});
-
-test('a source coverage change also invalidates rows from the prior independent read', async () => {
-  const f = fixture(); await flush();
-  f.decisions(async (offset, limit) => ({
-    kind: 'decisions', version: 1, status: 'partial', observedAt: 42 + offset,
-    sources: {
-      approvals: { status: 'available', coverage: offset === 0 ? 'complete' : 'partial' },
-      needsMe: { status: 'unavailable', coverage: 'unknown' },
-    },
-    items: offset === 0
-      ? Array.from({ length: limit }, (_, index) => ({
-        variantRef: `variant-${index}`, kind: 'repair', summary: `old ${index}`, navigation: { targets: [] },
-      })) : [],
-    page: { offset, limit, scope: 'known_rows', hasMore: offset === 0 },
-  }));
-  await f.controls.show('decisions'); await flush();
-  f.nodes.get('decision-more').onclick(); await flush();
-  assert.equal(f.nodes.get('decision-list').children.length, 0);
-  assert.equal(f.nodes.get('decision-status').textContent, '待办已变化 · 请刷新查看最新列表');
-  assert.equal(f.nodes.get('decision-more').hidden, true);
 });
 
 test('unknown assistant history stays readable without becoming an unsolicited idle preview or deliverable', async () => {

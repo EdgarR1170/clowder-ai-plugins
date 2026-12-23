@@ -81,7 +81,6 @@ export function bindPetControls(client, {
         }
         if (next === 'transcript') $('call-message').focus({ preventScroll: true });
         if (next === 'settings') $('settings-back').focus({ preventScroll: true });
-        if (next === 'decisions') $('decision-reload').focus({ preventScroll: true });
         if (next === 'menu') $('menu').querySelector('button').focus({ preventScroll: true });
         changed(next);
       }

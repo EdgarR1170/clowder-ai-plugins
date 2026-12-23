@@ -35,6 +35,8 @@ Typing works with voice off. The Host uses the existing owner conversation,
 configured duty cat, ordinary message routing and idempotency. The small history
 view reads a bounded recent subset; **Full conversation** opens the canonical conversation.
 No second transcript database, credentials or selectable Host identity live here.
+The to-do panel is the Host's own mailbox, the same one as on the web, so a card can be
+edited and decided there. The Host draws it; the package reads only the count.
 When the Host supplies a valid per-message identity snapshot, each history row
 keeps its real author while separately showing the partner, Live carrier and
 deep cat saved with that message. Legacy rows omit this context instead of

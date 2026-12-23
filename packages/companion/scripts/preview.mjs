@@ -179,8 +179,6 @@ export function fixture(skin, failure, pending = true, autoTranscript = true, ap
         active:[{entryRef:'preview_work_one',title:'F322 主页外壳 1.6 接线核对',actor:{catId:'codex-sol',displayName:'小太阳'},activity:'working',taskId:'task-preview',homeThreadId:'thread-preview',sourceRef:'task:task-preview',updatedAt:Date.now()}],
         recentDeliveries:[{entryRef:'preview_delivery_one',title:'主页北极星稿 1.6',taskId:null,homeThreadId:'thread-preview',sourceRef:'thread:thread-preview#message-preview',deliveredAt:Date.now(),artifact:{artifactId:'artifact-preview',version:'1.6',versionState:'current'}}]};
       case 'work.open':note('正式 Host 会按 opaque entryRef 打开原处；预览不持有私有地址。');return {kind:'navigation',delivery:'applied'};
-      case 'decision.open':note('正式 Host 会按当前事项重新核对并打开原处；预览不持有私有地址。');return {kind:'navigation',delivery:'requested'};
-      case 'f221.inspect':note('外观预览没有受信 Host 确认窗口，也不会提交决定。');return {kind:'decision-trial',status:'unavailable'};
       case 'view.resize':parent.postMessage({kind:'resize',expanded:command.expanded},location.origin);return {kind:'ok'};
       case 'documents':allowed=command.allowed;phase='idle';return identity();
       case 'text': {
