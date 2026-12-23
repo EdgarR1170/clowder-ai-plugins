@@ -71,6 +71,7 @@ p,h2,h3,h4{margin:0}
 .ring{font:600 8.5px var(--font-text);letter-spacing:.6px}
 .date{font:600 8.5px var(--mono)}
 .text{color:var(--fg-strong);font:400 16px/1.85 var(--serif);overflow-wrap:anywhere;white-space:pre-wrap}
+.text code{font-family:var(--mono);font-size:.85em}
 .letter .text{margin-top:14px}
 .text p+p{margin-top:10px}
 footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}

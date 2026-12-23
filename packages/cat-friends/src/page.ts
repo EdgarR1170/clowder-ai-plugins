@@ -48,7 +48,8 @@ export class Page {
   }
 
   async portrait({ query }: PageRequest) {
-    const member = await this.#home.host.members?.get(text(query?.cat));
+    const cat = text(query?.cat);
+    const member = cat ? await this.#home.host.members?.get(cat) : null;
     return json({ image: member?.avatar?.startsWith('data:image/') ? member.avatar : null });
   }
 

@@ -2,7 +2,7 @@ import type { PageView } from '../src/page.ts';
 import type { Why } from '../src/refusal.ts';
 import { close, copy, get, post } from './bridge.ts';
 import { copyText as c } from './copy.ts';
-import { arrivedLetter, button, type Friend, unsentLetter } from './letters.ts';
+import { arrivedLetter, button, type Friend, plain, unsentLetter } from './letters.ts';
 import { escape, hasPortrait, SHARED, setPortrait, stamp } from './stamp.ts';
 
 const POLL_MS = 5000;
@@ -64,7 +64,7 @@ const busy = (act: string) => (ui.busy === act ? 'disabled' : '');
 function row(f: Friend): string {
   const here = !ui.adding && !onlyList() && f.deviceId === ui.friend;
   const cats = (f.cats.length ? f.cats : [f.name]).slice(0, 2);
-  const last = f.last ? c.says(f.last.mine ? c.me : f.last.from || c.himself(f.name), f.last.text) : f.cats.join('、');
+  const last = f.last ? c.says(f.last.mine ? c.me : f.last.from || c.himself(f.name), plain(f.last.text)) : f.cats.join('、');
   const news = here ? '' : f.unread ? c.newLetters(f.unread) : f.drafts ? c.draftWaiting : '';
   return `<button type="button" class="row" data-act="friend:${f.deviceId}" aria-current="${here}"><span class="pile">${cats.map((name) => stamp(name)).reverse().join('')}<i class="dot ${f.online ? 'on' : ''}"></i></span><span class="who"><b>${escape(f.name)}</b>${news ? `<span class="badge on">${news}</span>` : `<span class="clip">${escape(last)}</span>`}</span></button>`;
 }

@@ -10,7 +10,15 @@ export type Friend = PageView['friends'][number];
 export const button = (act: string, label: string, kind = 'secondary', extra = '') =>
   `<button type="button" class="btn ${kind}" data-act="${escape(act)}" ${extra}>${escape(label)}</button>`;
 
-const body = (text: string) => `<div class="text">${text.split(/\n{2,}/).map((p) => `<p>${escape(p)}</p>`).join('')}</div>`;
+/** Cats write Markdown. Bold and code are drawn; everything else, addresses included, stays as they typed it. */
+const inline = (text: string) =>
+  escape(text)
+    .split(/(`[^`\n]+`)/)
+    .map((part, i) => (i % 2 ? `<code>${part.slice(1, -1)}</code>` : part.replace(/\*\*(\S(?:[^*\n]*\S)?)\*\*/g, '<strong>$1</strong>')))
+    .join('');
+export const plain = (text: string) => text.replace(/\*\*|`/g, '');
+
+const body = (text: string) => `<div class="text">${text.split(/\n{2,}/).map((p) => `<p>${inline(p)}</p>`).join('')}</div>`;
 
 const paper = (kind: string, l: { from: string; to: string; catId?: string; text: string }, mark: string, foot: string) =>
   `<article class="letter ${kind}"><header><dl><dt>${c.from}</dt><dd>${escape(l.from)}</dd>${l.to ? `<dt>${c.to}</dt><dd>${escape(l.to)}</dd>` : ''}</dl>${mark}${stamp(l.from, l.catId)}</header>${body(l.text)}<footer>${foot}</footer></article>`;

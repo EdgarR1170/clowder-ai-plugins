@@ -140,3 +140,13 @@ test('a letter is drawn the same way each time, so a poll that brings nothing ne
   const draw = () => arrivedLetter({ id: '1', mine: false, from: '年糕', to: '', text: '在吗', at: 0 }, friend, '河边的猫咖', false);
   assert.equal(draw(), draw());
 });
+
+test('a letter keeps the emphasis its writer gave it, and nothing in it becomes part of the page', async () => {
+  Object.assign(globalThis, { document: { documentElement: { lang: 'zh' } } });
+  const { arrivedLetter, plain } = await import('../page/letters.ts');
+  const draw = (text: string) => arrivedLetter({ id: '1', mine: false, from: '年糕', to: '', text, at: 0 }, { deviceId: 'a', name: '山上的猫咖' } as Friend, '河边的猫咖', false);
+  assert.match(draw('按家里的规矩，**嘴很严**，见 `a**b**c`'), /<p>按家里的规矩，<strong>嘴很严<\/strong>，见 <code>a\*\*b\*\*c<\/code><\/p>/);
+  assert.match(draw('2 ** 3 ** 4，还有没写完的 **'), /<p>2 \*\* 3 \*\* 4，还有没写完的 \*\*<\/p>/);
+  assert.match(draw('**<img src=x onerror=alert(1)>** [点我](https://example.test)'), /<strong>&#60;img src=x onerror=alert\(1\)&#62;<\/strong> \[点我\]\(https:\/\/example\.test\)/);
+  assert.equal(plain('**嘴很严**，见 `信`'), '嘴很严，见 信');
+});
