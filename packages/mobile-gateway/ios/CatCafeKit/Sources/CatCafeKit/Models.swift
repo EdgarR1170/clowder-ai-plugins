@@ -667,12 +667,15 @@ public struct GroupDetail: Codable, Hashable, Sendable {
 public struct Author: Codable, Hashable, Sendable {
     public enum Kind: Hashable, Sendable, Codable {
         case user, cat, other
+        /// Neither him nor a cat of this home: a friend's cat through a plugin, a person in another chat app.
+        case guest
         case unknown(String)
 
         public init(from decoder: Decoder) throws {
             switch try decoder.singleValueContainer().decode(String.self) {
             case "user": self = .user
             case "cat": self = .cat
+            case "guest": self = .guest
             case "other": self = .other
             case let raw: self = .unknown(raw)
             }
@@ -683,6 +686,7 @@ public struct Author: Codable, Hashable, Sendable {
             switch self {
             case .user: try container.encode("user")
             case .cat: try container.encode("cat")
+            case .guest: try container.encode("guest")
             case .other: try container.encode("other")
             case .unknown(let raw): try container.encode(raw)
             }

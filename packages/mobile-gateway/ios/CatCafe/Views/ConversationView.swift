@@ -722,6 +722,8 @@ struct ConversationScreen: View {
             } else {
                 CatMessageView(message: message, highlighted: highlighted, onLink: app.open, onQuote: quoteHandler)
             }
+        case .guest:
+            GuestMessageView(message: message, highlighted: highlighted, onLink: app.open, onQuote: quoteHandler)
         case .other, .unknown:
             SystemNotice(text: message.text)
         }

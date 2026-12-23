@@ -408,6 +408,44 @@ struct CatMessageView: View {
     }
 }
 
+/// Words from outside this home (a friend's cat, a person in another chat app): a sheet of paper of its own under
+/// the writer's name. Replies in the plain presentation carry no name, so without an edge a letter would read on
+/// into the cat's answer.
+struct GuestMessageView: View {
+    let message: Message
+    var highlighted = false
+    var onLink: (InAppLink) -> Void
+    var onQuote: ((QuoteSelection) -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let name = message.author.name {
+                    Text(name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.body)
+                }
+                Text(TimeText.short(message.at))
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("guestName-\(message.id)")
+            if let quote = message.quote { QuoteBlock(text: quote.text) }
+            MessageContent(message: message, onLink: onLink, onQuote: onQuote)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(highlighted ? Palette.warning : Palette.hairlineStrong, lineWidth: highlighted ? 1.5 : 1)
+        }
+        .contextMenu { MessageTextActions(text: message.text, onQuote: onQuote, message: message) }
+    }
+}
+
 /// The body of a cat reply in the plain presentation: the earlier parts, then the final part,
 /// as consecutive messages, then its cards (an approval's is its To-do card).
 struct MessageContent: View {

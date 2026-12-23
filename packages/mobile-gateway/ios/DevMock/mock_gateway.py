@@ -43,6 +43,8 @@ Dev-only endpoints (no device key; for the UI test and for poking by hand):
   ({"requests": [{"seq", "method", "path", "body"}]}).
 - POST /dev/memory-receipts {"conversationId"?}: a reply that wrote memory (a written and a failed receipt of its
   turn) and a receipt with no reply to sit under; answers their ids. GET /v1/memory/matters/<id>/write-receipt reads them.
+- POST /dev/guest-letter {"conversationId"?}: a letter from a friend's cat, the reply our cat sent and what he says
+  about it, a person writing from another chat app, and a notice; answers their message ids.
 - POST /dev/dispatch-slip {"conversationId"?}: three approved open-thread cards with the slips of the conversations
   they opened (working with a saved work, waiting for the owner, quiet with a work its message carries); GET /v1/glance
   answers their last words and works. POST /dev/dispatch-slip-says {"conversationId"?, "text"?}: the cat on it says
@@ -943,6 +945,24 @@ h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F47
                 }
                 self.conversations[cid] = convo
                 self.messages.setdefault(cid, [])
+
+    def seed_guest_letter(self, cid="thread_demo_main"):
+        """Words from outside this home, as the gateway passes them on (all made up)."""
+        now = now_ms()
+        rows = {
+            "letter": ({"kind": "guest", "name": "猫猫好友 · 山上的猫"},
+                       "你们家今天下雪了吗？\n\n我们这里从昨晚下到现在，院子里只剩一串脚印：\n\n- 去的时候是四只脚\n- 回来的时候是**三只**，有一只揣在肚子底下"),
+            "sent": ({"kind": "guest", "name": "猫猫好友"},
+                     "宪宪给山上的猫咖家山上的猫的回信，已寄到：\n\n没下，我们这里晒得肚皮发烫。那只脚暖和过来了吗？"),
+            "cat": (author(XIANXIAN), "回好了，他家下雪，我们家晒太阳。"),
+            "person": ({"kind": "guest", "name": "小林"}, "周五那顿饭改到六点，可以吗？"),
+            "notice": ({"kind": "other", "name": "系统提示"}, "示例：这条是系统提示"),
+        }
+        ids = {}
+        for i, (key, (who, text)) in enumerate(rows.items()):
+            ids[key] = "msg_demo_guest_%s_%d" % (key, now)
+            self.messages.setdefault(cid, []).append(message(cid, ids[key], who, text, now - 5_000 + i * 500))
+        return ids
 
     def seed_memory_receipts(self, cid="thread_demo_main"):
         """A reply that wrote memory, as the host writes it: the reply (its turn's response), a receipt that wrote a
@@ -2675,6 +2695,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["dev", "memory-receipts"]:
             # A reply with its turn's memory receipts (one written, one failed) and a receipt with no reply to sit under.
             return self.send_json(200, STATE.seed_memory_receipts(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "guest-letter"]:
+            return self.send_json(200, STATE.seed_guest_letter(body.get("conversationId") or "thread_demo_main"))
         if parts == ["dev", "choices"]:
             return self.send_json(200, STATE.seed_choices(body.get("conversationId") or "thread_demo_main"))
         if parts == ["dev", "settled-cards"]:

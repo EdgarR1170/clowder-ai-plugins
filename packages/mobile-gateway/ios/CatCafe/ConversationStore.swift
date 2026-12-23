@@ -972,6 +972,7 @@ final class ConversationStore: TodoMentionReplySender {
         let authorName: String? = switch message.author.kind {
         case .user: "你"
         case .cat: message.author.name ?? message.author.catId
+        case .guest: message.author.name
         default: nil
         }
         setQuote(DraftQuote(

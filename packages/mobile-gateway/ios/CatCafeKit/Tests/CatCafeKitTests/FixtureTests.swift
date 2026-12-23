@@ -182,6 +182,15 @@ final class FixtureTests: XCTestCase {
         XCTAssertEqual(detail.messages[2].process?.headline, "4 次工具调用 · 42 秒")
     }
 
+    func testAGuestKeepsItsNameAndAnUnknownAuthorItsKind() throws {
+        let letter = #"{"id":"m","conversationId":"c","author":{"kind":"guest","name":"猫猫好友 · 山上的猫"},"text":"下雪了","at":1}"#
+        let m = try decoder.decode(Message.self, from: Data(letter.utf8))
+        XCTAssertEqual(m.author, Author(kind: .guest, name: "猫猫好友 · 山上的猫"))
+        XCTAssertEqual(try decoder.decode(Author.self, from: JSONEncoder().encode(m.author)), m.author)
+        let later = try decoder.decode(Author.self, from: Data(#"{"kind":"someone-new"}"#.utf8))
+        XCTAssertEqual(later.kind, .unknown("someone-new"))
+    }
+
     func testOlderEventsWithoutLeadFieldsStillDecode() throws {
         let message = #"{"id":"m","conversationId":"c","author":{"kind":"cat","catId":"x","name":"x"},"text":"第一段\n\n第二段","at":1}"#
         let m = try decoder.decode(Message.self, from: Data(message.utf8))
