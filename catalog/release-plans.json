@@ -718,6 +718,17 @@
     },
     {
       "pluginId": "official.companion",
+      "version": "0.1.0-alpha.50",
+      "integrity": "sha512-DMMgDTUUCYTtxqbMNau7qlTWyczLiZcVtnUY/o67uaMVixbsOdxHl+UbfW8XtOMB+hZRUAa6RpKXqWJ/qpiiMw==",
+      "disposition": "defer",
+      "owner": "opus56",
+      "reviewBy": "2027-01-06T08:00:00Z",
+      "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/392",
+      "reason": "The living cat becomes the only look (Opus 5.6). The owner found two cats on the desktop on 2026-12-22 and asked to retire the old looks, delete their code and keep the art. When he cannot be drawn, the panel shows one still of him with a row to call him again. Contract 0.4.0-candidate.1 and the declared bridge 1.8.0 are unchanged.",
+      "condition": "Upgrade the home instance only after a cat-cafe Host that keeps only the living cat (cat-cafe #8836) and admits this exact archive with the scene-box and body-gift grants is running. Activate after the owner has seen one cat on his desktop and opened the card on him."
+    },
+    {
+      "pluginId": "official.companion",
       "version": "0.1.0-alpha.49",
       "integrity": "sha512-RD4KDvoJn1oHVwaK6nweMChjs0/r3cGESzrovqAab8CxzDEn9fEA1JHeaHzIujzb2kf6AIN1ZahsxXGEHuzoKg==",
       "disposition": "defer",

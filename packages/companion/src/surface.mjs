@@ -7,13 +7,10 @@ import { TranscriptView } from './transcript-view.mjs';
 import { CallTranscriptView } from './call-transcript-view.mjs';
 import { SettingsView } from './settings-view.mjs';
 import { RecentBubble } from './recent-bubble.mjs';
-import { PetMotion } from './pet-motion.mjs';
-import { LivingBody } from './living-body.mjs';
-import { detectDockedEdge } from './living-edge.mjs';
+import { CatStill, LIVING_SKIN } from './cat-still.mjs';
 import { bindPetControls } from './pet-controls.mjs';
 import { DecisionPanel } from './decision-panel.mjs';
-import { nativeWorkLabel, normalizeNativeWork } from './native-work-motion.mjs';
-import { NativeWindowTravel } from './native-window-travel.mjs';
+import { nativeWorkLabel } from './native-work-label.mjs';
 import { currentCompanionIdentity } from './companion-identity.mjs';
 import { FoldedChatUnread } from './chat-unread.mjs';
 import { COMPACT_BALL_SIZE, compactSizeAction } from './compact-size.mjs';
@@ -27,7 +24,6 @@ import { AppAssistController } from './app-assist-controller.mjs';
 import { bindAppAssistCountdown } from './app-assist-countdown.mjs';
 import { DeskDeliveryController } from './desk-delivery-controller.mjs';
 import { DeskDeliveryView } from './desk-delivery-view.mjs';
-import { LIVING_BODY } from './package-line.mjs';
 const $ = id => document.getElementById(id);
 const label = (id, text) => { $(id).querySelector('.label').textContent = text; };
 const status = text => {
@@ -51,15 +47,10 @@ const foldedChatUnread = new FoldedChatUnread(count => {
   $('call-chat-unread').textContent = count ? String(count) : '';
   $('call-chat').setAttribute('aria-label', count ? `聊天，${count} 条未读` : '聊天');
 });
-const motion = new PetMotion($('pet'), { livingBody: new LivingBody({ root: $('pet'), sit: $('living-sit'),
-  video: $('living-video'), transitionVideo: $('living-video-transition') }) });
-const nativeTravel = new NativeWindowTravel({
-  readPosition: () => ({ x: window.screenX, y: window.screenY }),
-  changed: value => motion.syncTravel(value),
-});
+const catStill = new CatStill($('pet'), { changed: cat => { $('menu-recall').hidden = cat !== 'still'; } });
 let sharing = false, pendingScreen = false, transcriptLoading = false, previousPhase = 'idle';
 let appAssistOffer = null, deskPresentation = 'none';
-let didMove = false, settingsView, settingsValues, decisionPanel, workView, callControlsPresentation;
+let settingsView, settingsValues, decisionPanel, workView, callControlsPresentation;
 let previousControlPanel = 'none';
 // F229 stays quiet: a history ID change has no provenance for proactive text.
 // A desk delivery waits behind a call or an app-assist prompt; its countdown runs only while visible.
@@ -72,7 +63,6 @@ if (!window.clowderCompanion) {
   status('请从 Clowder 的聊聊入口打开猫猫球');
   document.querySelectorAll('button').forEach(button => { button.disabled = true; });
 } else {
-  nativeTravel.start();
   const client = createCompanionClient(window.clowderCompanion);
   let conversationSurface;
   const visibleText = new VisibleTextPresentation({
@@ -84,15 +74,6 @@ if (!window.clowderCompanion) {
     activate: () => { const handled = callControlsPresentation?.activate() ?? false; if (handled) void controls.show('actions'); return handled; },
     escape: panel => callControlsPresentation?.escape(panel) ?? false,
     error: (error, context) => status(context?.panel === 'settings' && error?.code === 'invalid_request' ? '这个 Host 版本还不支持猫旁设置。原来的设置入口会继续保留。' : explainError(error)),
-    moved: (dx, dy) => {
-      if (dx !== 'stop') { didMove = true; nativeTravel.setManual(true); motion.move(dx, dy); return; }
-      nativeTravel.setManual(false);
-      motion.stopMove();
-      if (!didMove) return;
-      didMove = false;
-      void conversation.refresh();
-      setTimeout(() => motion.setDockedEdge(detectDockedEdge(window, $('pet').getBoundingClientRect())), 100);
-    },
     changed: panel => {
       callControlsPresentation?.setPanel(panel);
       desk.setVisible(panel === 'desk');
@@ -132,11 +113,8 @@ if (!window.clowderCompanion) {
         setTexts(['transcript-expand-label'], expanded ? '收起' : '展开');
         void controls.show('transcript');
       }
-      if (kind === 'play' && conversation.identity?.skin === 'xianxian-codex') {
-        void controls.show('none');
-        motion.signal('play');
-      }
       if (kind === 'gift') void giveToy(button.dataset.gift);
+      if (kind === 'recall') void recallCat();
     },
   });
   // F336 名片逗宪宪: the living cat is in the Host's body window, out of this window's reach, so the Host hands him the toy.
@@ -144,18 +122,28 @@ if (!window.clowderCompanion) {
   async function giveToy(gift) {
     const reply = await window.clowderCompanion.request({ kind: 'living.gift', gift }).catch(() => undefined);
     if (reply?.kind === 'ok') { void controls.show('none'); return; }
-    // the conversation's own message outlives the state refresh each second; a few seconds later it is as before
-    const before = conversation.message, missed = '没递到他面前，请再点一次';
-    if (before === missed) return;
-    conversation.show(missed);
-    setTimeout(() => { if (conversation.message === missed) conversation.show(before); }, 4000);
+    showBriefly('没递到他面前，请再点一次');
+  }
+  // Choosing the living cat is how the Host is asked to open his window again.
+  async function recallCat() {
+    showBriefly('正在重新叫他…');
+    const asked = await client.updateSetting('skin', LIVING_SKIN).catch(() => undefined);
+    if (asked?.outcome !== 'saved') showBriefly('没叫出来，请再点一次');
+  }
+  // the conversation's own message outlives the state refresh each second; a few seconds later it is as before
+  let lasting;
+  function showBriefly(text) {
+    const before = conversation.message === lasting?.text ? lasting.before : conversation.message;
+    const shown = lasting = { text, before };
+    conversation.show(text);
+    setTimeout(() => { if (lasting === shown && conversation.message === text) conversation.show(before); }, 4000);
   }
   callControlsPresentation = new CallControlsPresentation({
     document, root: $('actions'), pet: $('pet'), input: $('lite-call-message'),
     composers: [{ form: $('call-compose'), input: $('call-message') },
       { form: $('lite-call-compose'), input: $('lite-call-message') }],
     send: text => conversation.send(text),
-    accepted: () => { motion.signal('received'); void conversationSurface.readHistory(); },
+    accepted: () => { void conversationSurface.readHistory(); },
     changed: () => controls.remeasure(),
   });
   const appAssist = new AppAssistController({
@@ -232,7 +220,6 @@ if (!window.clowderCompanion) {
     },
     render(value) {
       const showFailure = value.failed && previousPhase !== 'idle' && value.phase === 'idle';
-      const justConnected = previousPhase !== 'talking' && value.phase === 'talking';
       if (previousPhase !== 'idle' && value.phase === 'idle') {
         transcript.reset(); callTranscript.reset(); bubble.reset(); callBubble.clear(); void conversationSurface.readHistory();
         foldedChatUnread.reset();
@@ -299,25 +286,18 @@ if (!window.clowderCompanion) {
       const identity = value.identity;
       const companionIdentity = currentCompanionIdentity(identity);
       renderMeetingStatus(document, meetingStatus.update(active ? identity?.meeting : null));
-      const nativeSnapshot = normalizeNativeWork(identity?.nativeWork);
-      const workLabel = nativeWorkLabel(nativeSnapshot, identity?.nativeActivity), workState = workLabel ? `${identity.displayName}${workLabel}` : '';
+      const workLabel = nativeWorkLabel(identity?.nativeWork, identity?.nativeActivity), workState = workLabel ? `${identity.displayName}${workLabel}` : '';
       setTexts(['call-work', 'chat-call-work', 'transcript-call-work', 'menu-call-work', 'settings-call-work'], workState);
       setHidden(['call-work', 'chat-call-work', 'transcript-call-work', 'menu-call-work', 'settings-call-work'], !workState);
-      motion.setContext({ skin: identity?.skin, phase: value.phase,
-        nativeActivity: identity?.nativeActivity ?? 'none', muted: value.muted || receiveOnly });
-      motion.setBehaviorEnabled(identity?.behaviorEnabled === true);
-      motion.syncNativeSnapshot(nativeSnapshot);
-      if (justConnected) motion.signal('connected');
-      if (showFailure) motion.signal('failed');
+      catStill.setSkin(identity?.skin);
       if (identity) {
-        $('menu-play').hidden = identity.skin !== 'xianxian-codex';
-        $('menu-gifts').hidden = identity.skin !== 'xianxian-living' || identity.bodyGift !== true;
+        $('menu-gifts').hidden = identity.skin !== LIVING_SKIN || identity.bodyGift !== true;
         const companionLabel = companionIdentity
           ? `${companionIdentity.title} · ${companionIdentity.partnerLabel}` : identity.displayName;
         $('chat-name').textContent = conversationSurface?.threadTitle ?? companionLabel; $('menu-name').textContent = companionLabel;
         $('message').placeholder = `发消息给${identity.displayName}…`;
-        $('pet').setAttribute('aria-label', active ? `${companionLabel}：指向或点击显示通话控制，右键打开名片，拖动移动`
-          : `${companionLabel}：点击或右键打开名片，拖动移动`);
+        $('pet').setAttribute('aria-label', active ? `${companionLabel}：指向或点击显示通话控制，右键打开名片`
+          : `${companionLabel}：点击或右键打开名片`);
         $('documents').querySelector('.menu-status').textContent = identity.documentsAllowed ? '开启' : '暂停';
         $('documents').setAttribute('aria-pressed', String(identity.documentsAllowed));
         if (companionIdentity) {
@@ -337,7 +317,6 @@ if (!window.clowderCompanion) {
   $('app-assist-start').onclick = () => { void appAssist.settle('accept'); };
   conversationSurface = new ConversationSurface({
     document, client, controls, bubble, transcript,
-    onAccepted: () => motion.signal('received'),
     retryLegacy: text => conversation.send(text),
     status,
     scheduleInterval: setInterval,
@@ -346,7 +325,6 @@ if (!window.clowderCompanion) {
   settingsView = new SettingsView({
     document,
     client,
-    livingBody: LIVING_BODY,
     close: () => void controls.show('menu'),
     callActive: () => conversation.active,
     expectHostStop: () => conversation.expectHostStop(),
@@ -359,8 +337,7 @@ if (!window.clowderCompanion) {
       $('anchor').dataset.ballSize = String(values.ballSize);
       $('anchor').dataset.compact = String(values.ballSize <= COMPACT_BALL_SIZE);
       label('menu-size-toggle', compactSizeAction(values.ballSize).label);
-      motion.setSkin(values.skin);
-      motion.setBehaviorEnabled(values.behaviorEnabled);
+      catStill.setSkin(values.skin);
       $('documents').hidden = true;
       decisionPanel?.refreshBadge();
       if (sizeChanged) void controls.show(controls.panel);
@@ -375,7 +352,6 @@ if (!window.clowderCompanion) {
     document,
     client,
     controls,
-    motion,
     proactivePolicy: () => settingsValues?.proactivePolicy,
   });
   async function readCallTranscript() {
@@ -397,10 +373,10 @@ if (!window.clowderCompanion) {
   const unsubscribe = client.subscribe(event => {
     if (event.kind === 'media-stopped') void conversation.hostStopped(event.reason);
     if (event.kind === 'view-dismiss') controls.dismiss();
-    // livingBody: a context click on the cat in the Host's body window (body.menu) reaches this window as view-open and
-    // opens the menu exactly as a context click on #pet does; its view.layout is placed beside the body's anchor.
-    // The ball has its own context click, so any other skin ignores it.
-    if (event.kind === 'view-open' && event.panel === 'menu' && motion.bodyless()) void controls.show('menu');
+    // A click on the cat in the Host's body window (body.menu) reaches this window as view-open; the Host places what
+    // opens beside him. In a call the first click unfolds the call controls (subtitles are only there), the next the card.
+    if (event.kind === 'view-open' && event.panel === 'menu')
+      void controls.show(controls.panel === 'actions' && callControlsPresentation.unfold() ? 'actions' : 'menu');
     // bridge 1.9: saved settings changed elsewhere; read and apply them as a reopen would, the panel staying as it is.
     if (event.kind === 'settings-invalidated') void settingsView.controller.invalidate();
   });
@@ -409,6 +385,6 @@ if (!window.clowderCompanion) {
   void conversation.refresh(); conversationSurface.start(); void decisionPanel.read(); void settingsView.controller.load(); void controls.show('none');
   window.addEventListener('beforeunload', () => {
     clearInterval(statusMonitor); clearInterval(transcriptMonitor); clearInterval(decisionMonitor); clearInterval(workMonitor); conversationSurface.close(); callControlsPresentation.close(); callDuration.close();
-    unsubscribe(); settingsView.controller.close(); appAssist.close(); desk.close(); visibleText.close(); nativeTravel.close(); motion.close(); void conversation.end();
+    unsubscribe(); settingsView.controller.close(); appAssist.close(); desk.close(); visibleText.close(); catStill.close(); void conversation.end();
   });
 }

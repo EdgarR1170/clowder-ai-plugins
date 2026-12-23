@@ -82,7 +82,7 @@ async function openPreview(viewport = { width: 600, height: 800 }, {
     });
   });
   const deskQuery = desk ? `&desk=${desk}&deskMore=${deskMore}` : '';
-  await page.goto(`${origin}/index.html?skin=xianxian-codex&pending=1&autoTranscript=${autoTranscript ? '1' : '0'}&appAssist=${appAssist ? '1' : '0'}${deskQuery}`);
+  await page.goto(`${origin}/index.html?cat=absent&pending=1&autoTranscript=${autoTranscript ? '1' : '0'}&appAssist=${appAssist ? '1' : '0'}${deskQuery}`);
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => {
     window.__layoutRequests = [];
@@ -602,14 +602,6 @@ test('compact call journey keeps badge, chat, unread, card controls and work tru
     assert.equal(compact.badgeHit, true);
     assert.ok(Math.abs(compact.badgeRightInset) < .5, 'compact badge stays on the top-right corner by default');
     assert.ok(Math.abs(compact.badgeTopInset) < .5, 'compact badge stays on the top edge');
-    const dockedBadgeOffset = await page.evaluate(() => {
-      document.getElementById('pet').dataset.dockEdge = 'right';
-      const anchor = document.getElementById('anchor').getBoundingClientRect();
-      const badge = document.getElementById('pending-badge').getBoundingClientRect();
-      return Math.abs(badge.left - anchor.left);
-    });
-    assert.ok(dockedBadgeOffset < .5, 'right-edge docking flips the complete badge to the left corner');
-
     await page.click('#begin');
     await page.waitForFunction(() => document.getElementById('call-state')?.textContent.includes('通话中'));
     await revealCallControls(page);
@@ -1284,12 +1276,11 @@ test('settings-invalidated: a read that fails once is read again after its backo
   }
 });
 
-/** Opens 外观 and returns where a size value sits on the slider (Chromium's thumb is 16 px; values span the rest). */
+/** Opens 设置 and returns where a size value sits on the slider (Chromium's thumb is 16 px; values span the rest). */
 async function openSizeSlider(page) {
   await page.click('#pet');
   await page.click('#menu-settings');
-  await page.click('#settings-look-open');
-  await page.waitForFunction(() => !document.getElementById('settings-page-look').hidden);
+  await page.waitForFunction(() => !document.getElementById('settings-page-main').hidden);
   const rect = await page.evaluate(() => {
     const box = document.getElementById('settings-size').getBoundingClientRect();
     return { left: box.left, width: box.width, y: box.top + box.height / 2 };
@@ -1431,8 +1422,7 @@ for (const [label, close] of [
 
       await page.click('#pet');
       await page.click('#menu-settings');
-      await page.click('#settings-look-open');
-      await page.waitForFunction(() => !document.getElementById('settings-page-look').hidden);
+      await page.waitForFunction(() => !document.getElementById('settings-page-main').hidden);
       assert.equal(await sliderValue(page), '110', 'a reopen shows the newest saved size');
       assert.deepEqual(await sizeWrites(page), []);
     } finally {

@@ -39,14 +39,3 @@ export function decisionBadge(page) {
   if (hasKnownRows) return { visible: true, label: '有待办', title: '有待办', state: 'available' };
   return { visible: false, label: '0', title: '现在没有待办', state: 'empty' };
 }
-
-/** Whether something waits for the owner; null when the read does not say. */
-export function decisionPending(page) {
-  if (unified(page)) {
-    if (page.status === 'unavailable') return null;
-    if (page.items.length > 0) return true;
-    return page.status !== 'partial' && Number.isInteger(page.totalCount) ? page.totalCount > 0 : null;
-  }
-  if (page?.status !== 'available') return null;
-  return decisionBadge(page).visible;
-}

@@ -7,9 +7,9 @@ import { TranscriptView } from '../src/transcript-view.mjs';
 import { CallTranscriptView } from '../src/call-transcript-view.mjs';
 import { SettingsView } from '../src/settings-view.mjs';
 import { RecentBubble } from '../src/recent-bubble.mjs';
-import { decisionBadge, decisionPending } from '../src/decision-view.mjs';
 import { DecisionPanel } from '../src/decision-panel.mjs';
-import { nativeWorkLabel, normalizeNativeWork } from '../src/native-work-motion.mjs';
+import { nativeWorkLabel } from '../src/native-work-label.mjs';
+import { CatStill, LIVING_SKIN } from '../src/cat-still.mjs';
 import { currentCompanionIdentity } from '../src/companion-identity.mjs';
 import { FoldedChatUnread } from '../src/chat-unread.mjs';
 import { COMPACT_BALL_SIZE, compactSizeAction } from '../src/compact-size.mjs';
@@ -41,7 +41,7 @@ const historyPage = (messages = [], { status = 'available', hasMoreOlder = false
     ? { kind: 'conversation', v: 2, status, threadTitle: '猫猫球 · 伴随对话', messages, hasMoreOlder, olderCursor }
     : { kind: 'conversation', v: 2, status };
 function fixture() {
-  const nodes = new Map(), calls = [], motionCalls = [], historyReads = [];
+  const nodes = new Map(), calls = [], historyReads = [];
   const document = { activeElement: null, getElementById: id => nodes.get(id) ?? node(id), querySelectorAll: () => [],
     createElement: () => node(), addEventListener() {} };
   function node(id) {
@@ -67,7 +67,7 @@ function fixture() {
     desk: { scopeRef: 'fixture-desk-a', revision: 1, status: 'off', delivery: null },
     nativeWork: { scopeId: '0123456789abcdef', revision: 0, active: [], recent: [] },
     duty: { catId: 'cat', displayName: '宪宪' }, carrier: { catId: 'cat', displayName: '宪宪' } };
-  let onControls, onVoice, receive, shareState, travelObserver, history = async () => ({ threadTitle: '猫猫球 · 伴随对话', messages: [{ id: 'old', role: 'user', text: '之前的对话', name: '你' }] });
+  let onControls, onVoice, receive, shareState, history = async () => ({ threadTitle: '猫猫球 · 伴随对话', messages: [{ id: 'old', role: 'user', text: '之前的对话', name: '你' }] });
   let callTranscript = async () => ({ kind: 'transcript', scope: { callId: CALL_A, realtimeSessionId: 'rtc-a' }, hasMore: false, rows: [
     { messageId: 'voice-1', role: 'user', text: 'It is like an assistant.', source: {
       kind: 'voice', nativeThreadId: 'thread-native', realtimeSessionId: 'rtc-a', nativeItemId: 'input-1',
@@ -186,7 +186,6 @@ function fixture() {
       calls.push(['desk-thumbnail', scopeRef, deliveryRef, itemRef]);
       return { kind: 'desk-thumbnail', scopeRef, deliveryRef, itemRef, image: null };
     },
-    resetPosition: async () => { calls.push('position-reset'); return { kind: 'ok' }; },
     observePresentation: async observation => { calls.push(['presentation-observe', observation]); return { kind: 'ok' }; },
     disableCompanion: async () => { calls.push('companion-disable'); return { kind: 'companion-lifecycle', action: 'disable', outcome: 'disabled' }; } };
   class VoicePeer { constructor(callback) { onVoice = callback; }
@@ -194,15 +193,6 @@ function fixture() {
     muteMic(value) { calls.push(['microphone', value]); } muteSpeaker() {} async close() { calls.push('close'); } }
   class ScreenShare { constructor(_api, changed) { shareState = changed; }
     async stop() {} async start() { calls.push('screen-pick'); } }
-  class PetMotion { setContext(value) { motionCalls.push(value); } syncSnapshot(value) { motionCalls.push({ snapshot: value }); }
-    syncNativeSnapshot(value) { motionCalls.push({ snapshot: value }); }
-    syncTravel(value) { motionCalls.push({ travel: value }); }
-    setPendingDecision(value) { motionCalls.push({ pendingDecision: value }); } signal(value) { motionCalls.push(value); }
-    setBehaviorEnabled(value) { motionCalls.push({ behaviorEnabled: value }); }
-    setSkin(value) { motionCalls.push({ skin: value }); }
-    move() {} stopMove() {} close() {} }
-  class NativeWindowTravel { constructor(options) { travelObserver = options; } start() {} setManual() {} close() {} }
-  class LivingBody {}
   node('message');
   node('call-message');
   node('lite-call-message');
@@ -210,18 +200,17 @@ function fixture() {
   node('decisions');
   runInNewContext(source.replace(/^import .*;\n/gm, ''), { document, window: { clowderCompanion: {}, addEventListener() {} },
     createCompanionClient: () => client, bindPetControls: (_client, callbacks) => { onControls = callbacks; return controls; },
-    CompanionConversation, TranscriptView, CallTranscriptView, SettingsView, RecentBubble, PetMotion, LivingBody, NativeWindowTravel, VoicePeer, ScreenShare,
-    DecisionPanel, decisionBadge, decisionPending, normalizeNativeWork, nativeWorkLabel, currentCompanionIdentity,
+    CompanionConversation, TranscriptView, CallTranscriptView, SettingsView, RecentBubble, CatStill, LIVING_SKIN, VoicePeer, ScreenShare,
+    DecisionPanel, nativeWorkLabel, currentCompanionIdentity,
     FoldedChatUnread, COMPACT_BALL_SIZE, compactSizeAction, WorkOverviewView, MeetingStatus, meetingPresentation, renderMeetingStatus,
     VisibleTextPresentation, CallControlsPresentation, CallDuration, AppAssistController, bindAppAssistCountdown,
-    DeskDeliveryController, DeskDeliveryView, LIVING_BODY: true,
+    DeskDeliveryController, DeskDeliveryView,
     ConversationHistory, ReplyLetterController, ReplyLetterView, HostConversationDraft, ConversationSurface,
     explainError: () => '未更新',
     setInterval: callback => { monitors.push(callback); }, clearInterval() {}, queueMicrotask,
     setTimeout, clearTimeout, crypto: { randomUUID: () => 'fixture' } });
-  return { calls, historyReads, motionCalls, nodes, controls, action: kind => onControls.action(kind), start: () => onControls.action('begin'), voice: event => onVoice(event),
+  return { calls, historyReads, nodes, controls, action: kind => onControls.action(kind), start: () => onControls.action('begin'), voice: event => onVoice(event),
     tick: () => monitors.forEach(callback => callback()), receive: event => receive(event), share: value => shareState(value),
-    travel: value => travelObserver.changed(value),
     history: callback => { history = callback; }, transcript: callback => { callTranscript = callback; }, decisions: callback => { decisions = callback; },
     work: callback => { work = callback; },
     text: callback => { textSender = callback; }, body: callback => { bodyReader = callback; },
@@ -230,11 +219,39 @@ function fixture() {
     identity: value => { identity = value; } };
 }
 
-test('actual native travel is delivered separately from the Host work snapshot', async () => {
-  const f = fixture();
-  await flush();
-  f.travel({ eventId: 'native-1', status: 'active', dx: -12, dy: 0, expiresAt: Date.now() + 500 });
-  assert.ok(f.motionCalls.some(value => value.travel?.eventId === 'native-1'));
+test('he is never drawn twice: the panel keeps out while the Host has him, and offers to call him when it has not', async () => {
+  const f = fixture(); await flush();
+  const pet = f.nodes.get('pet'), recall = f.nodes.get('menu-recall');
+  assert.equal(pet.dataset.cat, 'waiting', 'his window is still opening');
+  assert.equal(recall.hidden, true);
+  f.identity({ phase: 'idle', displayName: '宪宪', skin: 'xianxian-living', nativeActivity: 'none',
+    liveTransport: { kind: 'gpt_live_v3', verifiedModel: null },
+    duty: { catId: 'cat', displayName: '宪宪' }, carrier: { catId: 'cat', displayName: '宪宪' } });
+  f.tick(); await flush();
+  assert.equal(pet.dataset.cat, 'living');
+
+  f.action('recall'); await flush();
+  assert.deepEqual(f.calls.filter(call => call[0] === 'settings-update'), [['settings-update', 'skin', 'xianxian-living']],
+    'calling him is the choice the Host already retries on');
+  assert.equal(f.nodes.get('status').textContent, '正在重新叫他…');
+  f.settingsUpdate(async field => ({ kind: 'settings-update', field, outcome: 'rejected', callStatus: 'unchanged', reason: 'unsupported' }));
+  f.action('recall'); await flush();
+  assert.equal(f.nodes.get('status').textContent, '没叫出来，请再点一次');
+});
+
+test('a click on him in a call unfolds the call controls, the next one opens his card', async () => {
+  const f = fixture(); await flush();
+  f.receive({ kind: 'view-open', panel: 'menu' }); await flush();
+  assert.equal(f.controls.panel, 'menu', 'without a call it is his card');
+  await f.controls.show('none');
+  f.start(); await flush();
+  assert.equal(f.controls.panel, 'actions');
+  assert.equal(f.nodes.get('actions').dataset.presentation, 'lite');
+  f.receive({ kind: 'view-open', panel: 'menu' }); await flush();
+  assert.equal(f.controls.panel, 'actions');
+  assert.equal(f.nodes.get('actions').dataset.presentation, 'controls', 'subtitles are only here');
+  f.receive({ kind: 'view-open', panel: 'menu' }); await flush();
+  assert.equal(f.controls.panel, 'menu');
 });
 
 test('opening history during voice and refreshing it preserves speech without closing audio', async () => {
@@ -751,7 +768,7 @@ test('settings-invalidated re-reads saved settings and applies them where the pa
   const f = fixture(); await flush(); f.start(); await flush();
   const panel = f.controls.panel;
   const saved = { kind: 'settings', status: 'available', values: {
-    dutyCatProfileId: 'fable-5', skin: 'yanyan-codex', ballSize: 96, behaviorEnabled: false, appAssistEnabled: false,
+    dutyCatProfileId: 'fable-5', skin: 'xianxian-living', ballSize: 96, behaviorEnabled: false, appAssistEnabled: false,
     proactivePolicy: 'quiet-badge', personaTone: '温暖、简短、不啰嗦', householdReadsAllowed: true,
   }, companions: [{ catProfileId: 'fable-5', displayName: '宪宪', available: true }], selectedCompanionStatus: 'available' };
   f.settingsRead(async () => saved);
@@ -761,20 +778,19 @@ test('settings-invalidated re-reads saved settings and applies them where the pa
   assert.equal(f.controls.panel, panel, 'the panel stays closed');
   assert.equal(f.nodes.get('anchor').dataset.ballSize, '96');
   assert.equal(f.nodes.get('menu-size-toggle.label').textContent, '缩小');
-  assert.deepEqual(f.motionCalls.filter(call => typeof call === 'object' && 'skin' in call).at(-1), { skin: 'yanyan-codex' });
-  assert.deepEqual(f.motionCalls.filter(call => typeof call === 'object' && 'behaviorEnabled' in call).at(-1), { behaviorEnabled: false });
+  assert.equal(f.nodes.get('pet').dataset.cat, 'living', 'the settings already say that he is on screen');
 
   await f.controls.show('settings'); await flush();
-  f.nodes.get('settings-look-open').onclick();
-  f.nodes.get('settings-skin-xianxian-codex').onclick(); await flush();
-  assert.equal(f.nodes.get('settings-notice').textContent, '外观已保存');
+  f.nodes.get('settings-proactive').onclick(); await flush();
+  f.nodes.get('settings-partner-open').onclick();
+  assert.equal(f.nodes.get('settings-notice').textContent, '主动提示已保存');
   f.settingsRead(async () => ({ ...saved, values: { ...saved.values, skin: 'xianxian-codex', ballSize: 43 } }));
   const open = f.calls.length;
   f.receive({ kind: 'settings-invalidated' }); await flush();
   assert.deepEqual(f.calls.slice(open), ['settings-read']);
   assert.equal(f.controls.panel, 'settings', 'an open panel stays open');
-  assert.equal(f.nodes.get('settings-page-look').hidden, false, 'on the same page');
-  assert.equal(f.nodes.get('settings-notice').textContent, '外观已保存', 'the save notice stays');
+  assert.equal(f.nodes.get('settings-page-partner').hidden, false, 'on the same page');
+  assert.equal(f.nodes.get('settings-notice').textContent, '主动提示已保存', 'the save notice stays');
   assert.equal(f.nodes.get('anchor').dataset.ballSize, '43');
   assert.equal(f.nodes.get('settings-size').value, '43');
   assert.equal(f.nodes.get('settings-loading').hidden, true, 'no loading line for the automatic read');
@@ -782,9 +798,9 @@ test('settings-invalidated re-reads saved settings and applies them where the pa
   f.settingsRead(async () => { throw new Error('read failed'); });
   f.receive({ kind: 'settings-invalidated' }); await flush();
   assert.equal(f.controls.panel, 'settings');
-  assert.equal(f.nodes.get('settings-page-look').hidden, false, 'a failed automatic read keeps the page');
+  assert.equal(f.nodes.get('settings-page-partner').hidden, false, 'a failed automatic read keeps the page');
   assert.equal(f.nodes.get('settings-page-unavailable').hidden, true, 'not 设置暂时读不到');
-  assert.equal(f.nodes.get('settings-notice').textContent, '外观已保存');
+  assert.equal(f.nodes.get('settings-notice').textContent, '主动提示已保存');
   assert.equal(f.nodes.get('anchor').dataset.ballSize, '43', 'the last values stay');
   // The Host recovers; with no second notice the pending read comes back after its 1 s backoff.
   const recovered = f.calls.length;
@@ -792,8 +808,8 @@ test('settings-invalidated re-reads saved settings and applies them where the pa
   await new Promise(resolve => setTimeout(resolve, 1100)); await flush();
   assert.deepEqual(f.calls.slice(recovered), ['settings-read']);
   assert.equal(f.nodes.get('anchor').dataset.ballSize, '120');
-  assert.equal(f.nodes.get('settings-page-look').hidden, false);
-  assert.equal(f.nodes.get('settings-notice').textContent, '外观已保存');
+  assert.equal(f.nodes.get('settings-page-partner').hidden, false);
+  assert.equal(f.nodes.get('settings-notice').textContent, '主动提示已保存');
 });
 
 test('settings-invalidated keeps a persona tone being typed and still applies every other new value', async () => {
@@ -819,7 +835,6 @@ test('settings-invalidated keeps a persona tone being typed and still applies ev
     && call[1] === 'personaTone' && call[2] === '想保留这段还没写完的话'), 'their own commit decides');
 
   // A size slider in the hand keeps its thumb; the cat still takes the newest saved size.
-  f.nodes.get('settings-look-open').onclick();
   const size = f.nodes.get('settings-size');
   size.setPointerCapture = () => {};
   const tick = () => new Promise(resolve => setTimeout(resolve, 0)).then(flush);
@@ -976,10 +991,8 @@ test('settings distinguish stop-then-save failure from an unknown settlement', a
   assert.equal(stopped.nodes.get('settings-retry').hidden, false);
   assert.equal(stopped.controls.panel, 'settings');
   assert.equal(stopped.nodes.get('begin.label').textContent, '语音通话');
-  assert.equal(stopped.motionCalls.includes('failed'), false);
   stopped.receive({ kind: 'media-stopped', reason: 'revoked' }); await flush();
   assert.equal(stopped.controls.panel, 'settings');
-  assert.equal(stopped.motionCalls.includes('failed'), false);
 
   const uncertain = fixture(); await flush();
   await uncertain.controls.show('settings'); await flush();
@@ -1009,7 +1022,6 @@ test('a call-sensitive retry uses confirmation and the authorised stop handshake
   f.receive({ kind: 'media-stopped', reason: 'revoked' }); await flush();
   await confirming; await flush();
   assert.equal(f.controls.panel, 'settings');
-  assert.equal(f.motionCalls.includes('failed'), false);
   assert.match(f.nodes.get('settings-notice').textContent, /通话已结束，资料查询已保存/u);
 });
 
@@ -1029,7 +1041,6 @@ test('settings keep one-line tone input and mark uncertain subpage values in pla
 
   f.settingsUpdate(async () => { throw new Error('reply lost'); });
   f.settingsRead(async () => { throw new Error('readback unavailable'); });
-  f.nodes.get('settings-look-open').onclick();
   const size = f.nodes.get('settings-size');
   size.value = '120';
   size.onchange({ target: size }); await flush();
@@ -1139,24 +1150,13 @@ test('the count follows what he decides in the mailbox, during a call too', asyn
 
 test('unknown assistant history stays readable without becoming an unsolicited idle preview or deliverable', async () => {
   const f = fixture(); await flush();
-  assert.ok(!f.motionCalls.includes('answered'));
   f.history(async () => ({ threadTitle: '猫猫球 · 伴随对话', messages: [
     { id: 'old', role: 'user', text: '之前的对话', name: '你' },
     { id: 'new-answer', role: 'assistant', text: '查询完成', name: '宪宪' },
   ], hasMore: false }));
   f.tick(); await flush();
-  assert.equal(f.motionCalls.filter(value => value === 'answered').length, 0);
   assert.equal(f.controls.panel, 'none', 'an assistant id change alone cannot authorize proactive text');
   assert.equal(f.nodes.get('chat-transcript').children.at(-1).textContent, '查询完成');
-  f.identity({ phase: 'idle', displayName: '宪宪', skin: 'xianxian-codex',
-    nativeActivity: 'none', liveTransport: { kind: 'gpt_live_v3', verifiedModel: null },
-    duty: { catId: 'cat', displayName: '宪宪' }, carrier: { catId: 'cat', displayName: '宪宪' },
-    nativeWork: { scopeId: '0123456789abcdef', revision: 1, active: [], recent: [{
-      eventId: 'scope:1', taskId: 'scope/turn', kind: 'result', phase: 'result_handed_to_voice',
-      occurredAt: Date.now(), expiresAt: Date.now() + 10_000, resultId: 'result-1', nativeCarrierCatId: 'cat',
-    }] } });
-  f.tick(); await flush();
-  assert.ok(f.motionCalls.some(value => value.snapshot?.delivery?.resultId === 'result-1'));
 });
 
 test('unknown assistant history never enters the active call glance', async () => {

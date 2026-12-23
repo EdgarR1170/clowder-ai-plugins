@@ -1,6 +1,6 @@
-/** Transient controls. The Host owns native placement, movement and hiding. */
+/** Transient controls. The Host owns native placement and hiding. */
 export function bindPetControls(client, {
-  action, error, changed, moved = () => {}, activate = () => false, escape = () => false,
+  action, error, changed, activate = () => false, escape = () => false,
 }) {
   const $ = id => document.getElementById(id);
   const body = $('pet');
@@ -9,7 +9,7 @@ export function bindPetControls(client, {
   const managedIds = [...panelIds, 'call-bubble'];
   const desiredSizes = new WeakMap();
   // panel is the latest request; appliedPanel is the last one the Host actually placed.
-  let panel = 'none', appliedPanel = 'none', ambientPanel = 'none', layoutRevision = 0, layoutScheduled = false, drag, suppressClick = false;
+  let panel = 'none', appliedPanel = 'none', ambientPanel = 'none', layoutRevision = 0, layoutScheduled = false;
   const measure = node => {
     if (!node) return { width: 120, height: 130 };
     // Host placement is an applied cap, not the panel's desired geometry.
@@ -108,7 +108,6 @@ export function bindPetControls(client, {
     });
   }
   body.onclick = event => {
-    if (suppressClick) { suppressClick = false; return; }
     if (event.detail > 1) return;
     if (activate('click')) return;
     void show(panel === 'menu' ? 'none' : 'menu');
@@ -117,24 +116,6 @@ export function bindPetControls(client, {
   body.onkeydown = event => {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); void show('menu'); }
   };
-  body.onpointerdown = event => {
-    if (event.button !== 0) return;
-    const current = { id: event.pointerId, x: event.screenX, y: event.screenY, armed: false };
-    drag = current;
-    body.setPointerCapture(event.pointerId);
-    void client.drag('start').then(() => { if (drag === current) current.armed = true; }).catch(error);
-  };
-  body.onpointermove = event => {
-    if (!drag) return;
-    const dx = event.screenX - drag.x, dy = event.screenY - drag.y;
-    if (Math.hypot(dx, dy) < 6) return;
-    suppressClick = true;
-    if (drag.armed) moved(dx, dy);
-    drag.x = event.screenX; drag.y = event.screenY;
-  };
-  for (const name of ['pointerup', 'pointercancel']) body.addEventListener(name, () => {
-    drag = undefined; moved('stop'); void client.drag('end').catch(error);
-  });
   document.addEventListener('pointerdown', event => {
     if (!event.target.closest('#anchor, .floating')) void show('none');
   });
@@ -178,6 +159,6 @@ export function bindPetControls(client, {
       ambientPanel = next;
       return ambientPanels.includes(panel) ? show('none') : Promise.resolve();
     },
-    dismiss() { if (drag) suppressClick = true; void show('none'); },
+    dismiss() { void show('none'); },
   };
 }

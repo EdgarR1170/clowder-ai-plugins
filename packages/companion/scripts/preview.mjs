@@ -6,16 +6,17 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('../renderer/', import.meta.url)));
 const spikeRoot = resolve(fileURLToPath(new URL('../preview/', import.meta.url)));
-const skins = ['ragdoll-v1', 'yarn-ball', 'yanyan-codex', 'xianxian-codex'];
+// living: the Host has him on screen in his own window. absent: it has not, so after a while the panel shows a still of him.
+const cats = { living: 'xianxian-living', absent: 'xianxian-codex' };
 export const previewMime = { '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.webm': 'video/webm' };
 const page = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>猫猫球 · 外观核对</title>
 <style>body{margin:0;color:#34343a;background:#f4f1ed;font:14px system-ui}header{padding:24px 32px}h1{font-size:24px;margin:0 0 8px}p{line-height:1.6}label{margin-right:16px}select,button{font:inherit;padding:6px;border-radius:8px;border:1px solid #c9c4c0}main{margin:0 32px 32px;border:1px solid #d5d0ca;border-radius:20px;min-height:620px;display:grid;place-items:end center;background:linear-gradient(125deg,#e4e1dc,#fffaf3);padding:24px}main.dark{background:linear-gradient(125deg,#252b35,#171a22)}iframe{border:0;width:300px;height:270px;max-width:100%;transition:height .15s}small{color:#69636c}</style>
-<header><h1>猫猫球 · 外观核对</h1><p>同一份正式 renderer 构建：平时只有猫身，点猫展开、右键菜单、文字按需展开。<br><small>这里仅模拟连接状态，不连接家里、不采集麦克风或屏幕；尚未替换已安装版本。</small></p>
-<label>外观 <select id="skin"><option value="ragdoll-v1">旧布偶皮肤 · 修正</option><option value="yarn-ball">旧猫猫球皮肤 · 修正</option><option value="yanyan-codex">砚砚</option><option value="xianxian-codex">宪宪</option></select></label>
+<header><h1>猫猫球 · 外观核对</h1><p>同一份正式 renderer 构建：活猫由宿主另开窗口画；这里是他旁边的菜单、聊天和通话。<br><small>这里仅模拟连接状态，不连接家里、不采集麦克风或屏幕；尚未替换已安装版本。</small></p>
+<label>活猫 <select id="cat"><option value="absent">没打开（8 秒后显示静态图）</option><option value="living">在自己的窗里</option></select></label>
 <label>情境 <select id="scenario"><option value="normal">正常连接</option><option value="failure">连接失败</option></select></label><button id="background">切换深色桌面</button><button id="disconnect">模拟语音断开</button><p id="note" role="status"></p></header>
-<main><iframe title="实际猫猫球界面" src="/index.html?skin=ragdoll-v1"></iframe></main>
-<script>const frame=document.querySelector('iframe');document.querySelector('#disconnect').onclick=()=>frame.contentWindow.postMessage('preview-disconnect',location.origin);function refresh(){frame.style.width='300px';frame.style.height='270px';frame.src='/index.html?skin='+document.querySelector('#skin').value+'&scenario='+document.querySelector('#scenario').value;}document.querySelectorAll('select').forEach(e=>e.onchange=refresh);document.querySelector('#background').onclick=()=>document.querySelector('main').classList.toggle('dark');window.addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin)return;if(e.data.kind==='geometry'){frame.style.width=e.data.width+'px';frame.style.height=e.data.height+'px';}if(e.data.kind==='resize'){frame.style.width=e.data.expanded?'380px':'300px';frame.style.height=e.data.expanded?'590px':'270px';}if(e.data.kind==='note')document.querySelector('#note').textContent=e.data.text;});</script></html>`;
+<main><iframe title="实际猫猫球界面" src="/index.html?cat=absent"></iframe></main>
+<script>const frame=document.querySelector('iframe');document.querySelector('#disconnect').onclick=()=>frame.contentWindow.postMessage('preview-disconnect',location.origin);function refresh(){frame.style.width='300px';frame.style.height='270px';frame.src='/index.html?cat='+document.querySelector('#cat').value+'&scenario='+document.querySelector('#scenario').value;}document.querySelectorAll('select').forEach(e=>e.onchange=refresh);document.querySelector('#background').onclick=()=>document.querySelector('main').classList.toggle('dark');window.addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==location.origin)return;if(e.data.kind==='geometry'){frame.style.width=e.data.width+'px';frame.style.height=e.data.height+'px';}if(e.data.kind==='resize'){frame.style.width=e.data.expanded?'380px':'300px';frame.style.height=e.data.expanded?'590px':'270px';}if(e.data.kind==='note')document.querySelector('#note').textContent=e.data.text;});</script></html>`;
 
 export const DESK_SCENARIOS = ['single', 'bundle', 'saved'];
 
@@ -128,8 +129,6 @@ export function fixture(skin, failure, pending = true, autoTranscript = true, ap
         parent.postMessage({kind:'geometry',width,height},location.origin);
         return {kind:'layout',width,height,pet:{x:(width-petWidth)/2,y:height-petHeight-8},panel:{x:8,y:8,width:command.width,height:command.height}};
       }
-      case 'view.drag':return {kind:'ok'};
-      case 'view.reset':note('正式窗口会回到 Host 计算的默认桌面位置。');return {kind:'ok'};
       case 'view.hide':note('正式窗口会隐藏；可从 Clowder 的聊聊入口叫回。');return {kind:'ok'};
       case 'settings.read':return {kind:'settings',status:'available',values:companionSettings,companions:[
         {catProfileId:'fable-5',displayName:'宪宪',available:true},{catProfileId:'codex-sol',displayName:'砚砚',available:true},{catProfileId:'gemini38',displayName:'烁烁',available:false}],selectedCompanionStatus:'available'};
@@ -229,8 +228,8 @@ export function createPreviewServer() {
       if (!file.startsWith(directory + sep) || !previewMime[extname(file)]) { res.writeHead(404); res.end(); return; }
       let content = await readFile(file);
       if (url.pathname === '/index.html') {
-        const skin = url.searchParams.get('skin');
-        if (!skins.includes(skin)) { res.writeHead(400); res.end('unknown skin'); return; }
+        const skin = cats[url.searchParams.get('cat')];
+        if (!skin) { res.writeHead(400); res.end('unknown cat'); return; }
         const deskScenario = DESK_SCENARIOS.includes(url.searchParams.get('desk')) ? url.searchParams.get('desk') : null;
         const desk = { scenario: deskScenario, more: Number.parseInt(url.searchParams.get('deskMore') ?? '0', 10) || 0,
           thumbnail: deskScenario ? await previewDeskThumbnail() : null, avatar: deskScenario ? await previewDeskAvatar() : null };

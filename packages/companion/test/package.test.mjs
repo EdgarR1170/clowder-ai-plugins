@@ -74,10 +74,10 @@ test('the installable package declares one companion body and contains a closed 
     entrypoint: 'renderer/body.html', integrity: `sha256-${createHash('sha256').update(bodyHtml).digest('base64')}`,
   }, 'the living body entry sits beside the surface and is pinned by its own bytes');
   assert.doesNotMatch(bodyHtml.toString(), /<script(?![^>]*\bsrc=)/u, 'the static-surface policy admits no inline script');
-  const { LIVING_BODY } = await import(new URL('renderer/package-line.mjs', root));
-  assert.equal(LIVING_BODY, true, 'the panel learns its line from its own declaration: a body entry is admitted only on the livingBody line');
-  assert.match(markup, /<button id="settings-skin-xianxian-living" type="button" data-setting-control hidden>宪宪（活猫）<\/button>/u,
-    'the living option sits with the other skins and stays hidden until the panel knows its line');
+  assert.equal(manifest.configuration.some(field => field.key === 'skin'), false, 'he has one look: nothing to choose');
+  assert.doesNotMatch(markup, /外观|settings-skin/u);
+  assert.deepEqual((await readdir(new URL('renderer/skins/', root))).sort(), ['xianxian-director', 'xianxian-still.png'],
+    'the archived looks stay out of the package');
   const names = [...await readdir(new URL('renderer/', root)),
     ...(await readdir(new URL('renderer/living-world/', root))).map(name => `living-world/${name}`),
     ...(await readdir(new URL('renderer/skins/xianxian-director/', root))).map(name => `skins/xianxian-director/${name}`)];
@@ -92,7 +92,7 @@ test('the installable package declares one companion body and contains a closed 
     for (const [, ref] of refs) { if (ref.startsWith('#')) continue; assert.ok(ref.startsWith('./'), `${name}: ${ref}`); await readFile(new URL(ref, file)); }
   }
 });
-test('livingBody needs the new contract line: an older Host refuses the package and the living skin', async () => {
+test('livingBody needs the new contract line: an older Host refuses the package and the command that calls him', async () => {
   const manifest = JSON.parse(await readFile(new URL('plugin.yaml', root), 'utf8'));
   const pkg = JSON.parse(await readFile(new URL('package.json', root)));
   assert.equal(pkg.devDependencies['@clowder-ai/plugin-contract'], '0.4.0-candidate.1', 'the contract line that carries livingBody (bridge 1.9: the box field)');
@@ -140,13 +140,13 @@ test('public imagery provenance pins only distributable assets, without private 
     const packed = await readFile(new URL(file.destination.replace(/^assets\//u, 'renderer/'), root));
     assert.deepEqual(packed, content, `${file.destination} must reach the installable renderer`);
   }
-  assert.match(lock.livingSkin.manifestSha256, /^[a-f0-9]{64}$/u);
-  assert.equal(lock.livingSkin.files.length, 22, '12 layers, nine clips and layer geometry travel together');
-  assert.doesNotMatch(JSON.stringify(lock.livingSkin), /\/Users\/|\/api\/workspace\/file\/raw/u);
-  for (const file of lock.livingSkin.files) {
-    const content = await readFile(new URL(file.destination, root));
-    assert.equal(createHash('sha256').update(content).digest('hex'), file.sha256, file.destination);
-    const packed = await readFile(new URL(file.destination.replace(/^assets\//u, 'renderer/'), root));
-    assert.deepEqual(packed, content, `${file.destination} must reach the installable renderer`);
-  }
+  const still = await readFile(new URL(lock.still.destination, root));
+  assert.equal(createHash('sha256').update(still).digest('hex'), lock.still.sha256);
+
+  const archive = new URL('archive/looks-before-the-living-cat/', root);
+  const kept = JSON.parse(await readFile(new URL('source-lock.json', archive)));
+  assert.equal(kept.files.length + kept.livingSkin.files.length, 7 + 22, 'every retired image is kept');
+  for (const file of [...kept.files, ...kept.livingSkin.files])
+    assert.equal(createHash('sha256').update(await readFile(new URL(file.destination, archive))).digest('hex'), file.sha256, file.destination);
+  assert.doesNotMatch(JSON.stringify(kept), /\/Users\/|\/api\/workspace\/file\/raw/u);
 });

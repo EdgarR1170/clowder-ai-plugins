@@ -4,7 +4,7 @@ import { bindPetControls } from '../src/pet-controls.mjs';
 
 function fixture({ layout, changed = () => {} } = {}) {
   const nodes = new Map();
-  const calls = [], moves = [];
+  const calls = [];
   const node = id => ({
     id, hidden: false, style: {}, offsetWidth: id === 'bubble' ? 240 : id === 'call-bubble' ? 320 : 120,
     naturalHeight: id === 'bubble' ? 80 : id === 'call-bubble' ? 62 : 130,
@@ -35,14 +35,14 @@ function fixture({ layout, changed = () => {} } = {}) {
     observe() {}
     disconnect() {}
   };
-  const client = { drag: async () => ({ kind: 'ok' }), layout: layout ?? (async (panel, width, height, call) => {
+  const client = { layout: layout ?? (async (panel, width, height, call) => {
     calls.push({ panel, width, height, ...(call ? { call } : {}) });
     return { pet: { x: 0, y: 0 }, panel: { x: 120, y: 0, height },
       ...(call?.bubble ? { bubble: { x: 16, y: 20, ...call.bubble } } : {}), width: 360 };
   }) };
   const errors = [];
-  const controls = bindPetControls(client, { action() {}, error: (...args) => errors.push(args), changed, moved: (...args) => moves.push(args) });
-  return { controls, calls, errors, moves, nodes,
+  const controls = bindPetControls(client, { action() {}, error: (...args) => errors.push(args), changed });
+  return { controls, calls, errors, nodes,
     mutate(target) { for (const observer of mutationObservers) observer.callback([{ type: 'childList', target }]); },
     restore() {
     for (const [key, value] of Object.entries(previous)) globalThis[key] = value;
@@ -95,19 +95,6 @@ test('left click, context click, and keyboard all open the same name card', asyn
     await f.controls.show('none');
     pet.onkeydown({ key: 'ContextMenu', shiftKey: false, preventDefault() {} }); await Promise.resolve();
     assert.equal(f.controls.panel, 'menu');
-  } finally { f.restore(); }
-});
-
-test('accepted drag direction reaches the pet motion and stops on release', async () => {
-  const f = fixture();
-  try {
-    const pet = f.nodes.get('pet');
-    pet.onpointerdown({ button: 0, pointerId: 1, screenX: 20, screenY: 20 });
-    await Promise.resolve();
-    pet.onpointermove({ screenX: 8, screenY: 20 });
-    assert.deepEqual(f.moves[0], [-12, 0]);
-    pet.handlers.pointerup();
-    assert.deepEqual(f.moves.at(-1), ['stop']);
   } finally { f.restore(); }
 });
 

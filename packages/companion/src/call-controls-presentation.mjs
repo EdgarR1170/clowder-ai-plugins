@@ -113,6 +113,11 @@ export class CallControlsPresentation {
     return true;
   }
 
+  /** Unfold the folded call bar; false when there is nothing to unfold. */
+  unfold() {
+    return this.presentation === 'lite' && this.activate();
+  }
+
   escape(panel) {
     if (!this.active || panel !== 'actions') return false;
     this.clearTimer();

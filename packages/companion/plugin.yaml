@@ -1,11 +1,11 @@
 {
   "pluginId": "official.companion",
-  "version": "0.1.0-alpha.49",
+  "version": "0.1.0-alpha.50",
   "contractVersion": "0.1.0",
   "name": "猫猫球",
   "icon": {
     "type": "png",
-    "src": "renderer/skins/ragdoll-v1.png"
+    "src": "renderer/skins/xianxian-still.png"
   },
   "description": {
     "default": "Talk, think and find your shared history with your companion.",
@@ -20,7 +20,7 @@
     {
       "key": "dutyCatProfileId",
       "label": "回复的成员",
-      "description": "猫猫球的对话由这位成员回复；头像随这项选择改变，单独换皮肤不会换成员。",
+      "description": "猫猫球的对话由这位成员回复；头像随这项选择改变，桌面上的猫不变。",
       "kind": "member",
       "required": false
     },
@@ -61,40 +61,10 @@
     {
       "key": "behaviorEnabled",
       "label": "猫猫自主活动",
-      "description": "允许猫猫在空闲时跳跃、招手和溜达。",
+      "description": "允许猫猫在空闲时自己走动、玩耍。",
       "kind": "boolean",
       "required": false,
       "default": true
-    },
-    {
-      "key": "skin",
-      "label": "皮肤",
-      "description": "只改变动画外观；回复的成员和头像保持不变。",
-      "kind": "select",
-      "required": false,
-      "default": "xianxian-codex",
-      "options": [
-        {
-          "value": "xianxian-codex",
-          "label": "宪宪 v1"
-        },
-        {
-          "value": "yanyan-codex",
-          "label": "砚砚 v1"
-        },
-        {
-          "value": "ragdoll-v1",
-          "label": "布偶猫"
-        },
-        {
-          "value": "yarn-ball",
-          "label": "毛线球"
-        },
-        {
-          "value": "xianxian-living",
-          "label": "宪宪（活猫）"
-        }
-      ]
     },
     {
       "key": "ballSize",
@@ -126,7 +96,7 @@
       "bridgeVersion": "1.8.0",
       "surface": {
         "entrypoint": "renderer/index.html",
-        "integrity": "sha256-l/nm9dyu+YMaOY53SqxfCRNVeeiTM3sGaPw91I+jWa8="
+        "integrity": "sha256-8TEA/fgVuTymx1nNR5wXw7bhj5N+z2p8SdzURkSnCk4="
       },
       "body": {
         "entrypoint": "renderer/body.html",

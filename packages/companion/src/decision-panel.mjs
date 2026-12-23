@@ -1,10 +1,9 @@
-import { decisionBadge, decisionPending } from './decision-view.mjs';
+import { decisionBadge } from './decision-view.mjs';
 
 /** The cat's count of what waits for the owner. Reading and deciding happen in the mailbox the Host puts here. */
 export class DecisionPanel {
-  constructor({ document, client, controls, motion, proactivePolicy = () => undefined }) {
+  constructor({ document, client, controls, proactivePolicy = () => undefined }) {
     this.client = client;
-    this.motion = motion;
     this.proactivePolicy = proactivePolicy;
     this.$ = id => document.getElementById(id);
     this.loading = false;
@@ -40,12 +39,9 @@ export class DecisionPanel {
     if (this.loading) return;
     this.loading = true;
     try {
-      const page = await this.client.readDecisions(0, 10);
-      this.showBadge(page);
-      this.motion.setPendingDecision(decisionPending(page));
+      this.showBadge(await this.client.readDecisions(0, 10));
     } catch {
       this.showBadge(undefined);
-      this.motion.setPendingDecision(null);
     } finally { this.loading = false; }
   }
 }
