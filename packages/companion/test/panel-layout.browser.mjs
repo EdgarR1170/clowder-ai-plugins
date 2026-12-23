@@ -1185,7 +1185,7 @@ test('settings-invalidated applies the owner\'s newly saved size with the panel 
     const closed = () => page.evaluate(ids => ids.filter(id => !document.getElementById(id).hidden), panels);
     assert.deepEqual(await closed(), []);
     assert.equal(await page.evaluate(() => document.getElementById('anchor').getBoundingClientRect().width), 120);
-    // Landy saves a new size on the Cat Café settings page: the Host's saved settings change and the page is not told
+    // the owner saves a new size on the Cat Café settings page: the Host's saved settings change and the page is not told
     // the value, only that it changed.
     await page.evaluate(async () => {
       await window.clowderCompanion.request({ kind: 'settings.update', field: 'ballSize', value: 96 });

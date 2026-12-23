@@ -1,4 +1,4 @@
-// He walks, climbs and swings along as smoothly as he does everything else (Landy 12-22, alpha.46: 「往左走往右走是一个 GIF
+// He walks, climbs and swings along as smoothly as he does everything else (the owner 12-22, alpha.46: 「往左走往右走是一个 GIF
 // 的那种感觉」 beside his other movements). The walk had four drawings a cycle, each held 200 ms, and his body stood still
 // between them and then jumped 18 px; the climb and the bar were made the same way. Two things are held here for every
 // movement that carries him along on his paws: how many drawings a second, and how far his body goes in one step on screen.

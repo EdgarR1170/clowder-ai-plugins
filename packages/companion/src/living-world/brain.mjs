@@ -1,5 +1,5 @@
 // F336 Phase C, 小导演 (12-15): the living body's brain. This is the 12-06 page-stage director (page-stage-director.js;
-// Landy 12-08 「挺可爱的」, and 「直接迁移成我们的猫猫球」) moved onto the desktop. His rules are the page's, kept as
+// the owner 12-08 「挺可爱的」, and 「直接迁移成我们的猫猫球」) moved onto the desktop. His rules are the page's, kept as
 // they were: hubs, whole idle loops, one-way transitions, walks fitted to the spot, jumps carried along a parabola, the
 // wall and the bar, the draft, the hat, the ball and the lure, your pointer as the hand. What changed is the ground under
 // him: no page components, only the work area. The floor is its bottom edge, the walls its left and right edges, the bar
@@ -18,7 +18,7 @@ const REFX = WD.refx, GROUND = WD.ground, STAND_H = WD.standH;
 // each outfit fills its own 480 canvas; heightRatio (signed lineup, 小导演 = 1) sets how tall he is next to the others
 const HR = WD.heightRatio || 1, kOf = size => size * HR / STAND_H;
 const C = WD.clips;
-// ---- the walk (奶盖 12-22, one whole cycle drawn in one go: Landy, alpha.46: 「往左走往右走是一个 GIF 的那种感觉」; it had four
+// ---- the walk (奶盖 12-22, one whole cycle drawn in one go: the owner, alpha.46: 「往左走往右走是一个 GIF 的那种感觉」; it had four
 // drawings a cycle). All his paws are down twice a cycle, and there he can stop (walk.stops: { drawing: the clip that stops
 // him there }): the pair that is due to swing next steps up beside the other. walk-start lifts the first paws out of the stand
 // and leads into the cycle at walk.enterFromStart. dx[i]: how far the planted paws moved back from the drawing before (canvas
@@ -44,7 +44,7 @@ const FADE_MS = 200, CHAIN = 2.2;   // CHAIN: the settle and wind-up between cha
 // walking end, the second at the standing one
 const WALK_SPEED = 0.34, EDGE_MS = [12, 36];
 // the wall and the bar (batch 3, 小导演 12-05): packs with the climb set go up and down the sidebar's right edge, hang from
-// the top line and go hand over hand along it (Landy 12-05: 「沿着那个边框往上爬…握着像杠杆那个样子游荡过去」)
+// the top line and go hand over hand along it (the owner 12-05: 「沿着那个边框往上爬…握着像杠杆那个样子游荡过去」)
 const CLIMB = !!(WSET && JUMP && C['ws-to-climb'] && C['climb-to-hang'] && C['hang-drop'] && C.climb && C.shimmy);
 // head first down the wall (小导演 12-06): packs with ws-to-climb-down, the climb-down loop and climb-down-to-ws. Going down
 // the wall from a line he tips over its edge head first onto the wall below it, climbs down head first, and steps off onto
@@ -73,9 +73,9 @@ const CLIMB_DOWN_MS = 80;
 // snap from the bar into the fall with no letting go). C2H_HOLD: climb-to-hang v2 (奶盖 12-05) sits near its half-turn
 // pose from frame 2 to 29 (each frame 74-82 off frame 0, jittering) and turns after; that stretch runs C2H_HOLD_X faster
 // (hydrogen: about 1 s frozen at the top before the turn)
-// TRIP_EVERY: 3 on the page; on the desktop, beside your work, one relocation in 4 (Landy tries it; tune by his word)
+// TRIP_EVERY: 3 on the page; on the desktop, beside your work, one relocation in 4 (the owner tries it; tune by his word)
 const TRIP_EVERY = 4, DROP_G = 30, DROP_V0 = 0.25, DROP_PRE = 1.0, C2H_HOLD = [2, 29], C2H_HOLD_X = 1.75;
-// the research draft (batch 6, 小导演 12-05; the old demo's 研究草稿, Landy's pick): packs with fs-draft and its prop
+// the research draft (batch 6, 小导演 12-05; the old demo's 研究草稿, the owner's pick): packs with fs-draft and its prop
 const DRAFT = !!(C['fs-draft'] && C['fs-draft'].pawX && WD.props && WD.props['draft-paper']);
 
 // ---------------------------------------------------------------- seeded randomness
@@ -282,7 +282,7 @@ function catHit(px, py) {
 }
 
 // ---- playback
-// ---- joins (Landy 12-15, the fifth time: 「太端着了……一板一眼的去执行某一些很优雅的礼仪」). Every clip was drawn from one
+// ---- joins (the owner 12-15, the fifth time: 「太端着了……一板一眼的去执行某一些很优雅的礼仪」). Every clip was drawn from one
 // standing pose to the next, so it eases out of the first and into the second; played end to end he comes to a full stop at
 // each, and playing them faster only makes a quicker ceremony. A join leaves a clip while it still moves and enters the next
 // one past its own start, at frames whose drawings lie as close as neighbours in one clip do. Skin data, measured on the
@@ -353,7 +353,7 @@ function show() {
 }
 // ---- along on his paws (walking, climbing, hand over hand along the bar): a drawing stands for the ground around where it was
 // measured, half a step before it and half a step after, and his body goes on through it evenly. (Moved only as the drawing
-// changed, he stood and jumped: Landy 12-22, a GIF.) A planted paw is never out by more than that half step.
+// changed, he stood and jumped: the owner 12-22, a GIF.) A planted paw is never out by more than that half step.
 // cat.glide: { ax: 'fx' | 'fy', at: where this drawing belongs, a, b: from and to, off it }
 function glide(ax, from, to) { cat.glide = { ax, at: cat[ax], a: -from / 2, b: to / 2 }; }
 function onDrawing() { const G = cat.glide; if (G) { cat[G.ax] = G.at; cat.glide = null; } }   // exactly where the drawing belongs
@@ -380,7 +380,7 @@ function ended() {
   return decide(c.to, name);
 }
 // 逗他的时候 (a play: the ball, the plane, your hand's lure) he is quick about it: getting up, turning round, crouching and
-// walking up to it at PLAY_X (Landy 12-15: 「太刻意、太端着……一板一眼」, every step a whole deliberate clip); the pounce,
+// walking up to it at PLAY_X (the owner 12-15: 「太刻意、太端着……一板一眼」, every step a whole deliberate clip); the pounce,
 // the pin and calming down afterwards keep their own pace
 const PLAY_X = 1.6, PLAY_FAST = new Set(['fs-to-ws', 'ss-to-ws', 'loaf-to-ss', 'nap-to-ss', 'ws-turn', 'ws-to-crouch', ...WALKCLIPS]);
 // fetching his ball from up top is play too: to the wall, up it and along under the top edge
@@ -403,7 +403,7 @@ function clipFrameMs() {
     // as 1.2 s frozen low before he rose (hydrogen 12-06): that half at STANDUP_X
     if (cat.back && cat.clip === 'ws-to-crouch') return 1000 / c.fps / c.speed / (cat.i > STANDUP_FROM ? STANDUP_X : 1);
     if (cat.clip === 'pounce-to-ss' && cat.goalVer !== S.goalVer) return 1000 / c.fps / c.speed * 0.6;
-    // it got away and he goes after it once more: up off the pin at once, no settling (Landy 12-15 「太端着」)
+    // it got away and he goes after it once more: up off the pin at once, no settling (the owner 12-15 「太端着」)
     if (cat.clip === 'pounce-to-ss' && cat.play && cat.play.again) return 1000 / c.fps / c.speed * MISSED_UP;
     const D = cat.wall && cat.wall.drop;
     // in the air each frame gets its share of the fall (airW: by how much the drawn pose changes); before the release, quicker
@@ -935,7 +935,7 @@ function startDraftExit() {
   if (e === i) { cat.draft = null; return decide('FS', 'exit'); }
   cat.exitRun = { e, dir: Math.sign(e - i), from: i };
 }
-// ---- what he leaves behind (Landy 12-22, alpha.46 on his desktop: he had walked off and the sheet lay over the window
+// ---- what he leaves behind (the owner 12-22, alpha.46 on his desktop: he had walked off and the sheet lay over the window
 // behind for good, 「散落在这里有点碍事了」). A thing of his lies where it is while he is by it (within BESIDE of his heights,
 // on the floor) or still has to do with it; AWAY_MS after he has gone it fades out. The sheet: he took it along, unless a
 // draft cut short waits for him there. The plane: once it is caught or missed he is done with it. The ball: you can still
@@ -1079,7 +1079,7 @@ const CROUCH_X = 1.5, CROUCH_TOY_X = 3, POUNCE_H = 0.14, PIN_SLOW = 1.5, LURE_SP
 const LURE_SETTLE = 200, LURE_ON = 0.25;
 // WINDUP_X: the pounce's wind-up (up to its take-off) quicker for the lure, so he answers the swipe (0.7 s read as a lag)
 const WINDUP_X = 1.6;
-// ---- a play is a chase, not a list of steps (12-21; Landy 12-15). He joins one movement into the next (joinStep), runs at
+// ---- a play is a chase, not a list of steps (12-21; the owner 12-15). He joins one movement into the next (joinStep), runs at
 // what is out of reach and springs out of the run (PLAY_SPRING of the times; else he drops into his crouch first), leads a
 // toy that still moves, and the ball mostly squirts out from under his paws (ballBeat), up to PLAY_CHASES more times, so no
 // two plays go the same way. What stays still does so on purpose: the beat low before a spring (AIM_MS), the wiggle
@@ -1225,7 +1225,7 @@ function updateBall(dt) {
   ball.rot += (nx - ball.x) / r; ball.x = nx;
   if (!ball.v) { const R = S.rolls[S.rolls.length - 1]; if (R && R.to == null) R.to = Math.round(ball.x); }
 }
-// ---------------------------------------------------------------- the ball in your hand and in the air (Landy 12-15:
+// ---------------------------------------------------------------- the ball in your hand and in the air (the owner 12-15:
 // 「原来的纸团是允许让我丢的，我可以比如丢到天花板上，猫猫去拿」, the 11-16 card's throw brought back). A press on it takes
 // it; it follows your hand; let go, it flies on with your hand's speed: gravity, a bounce off the screen's sides, the top
 // edge, the box and the floor, and once it is down it rolls out (updateBall's roll). Set against the top edge slowly, it
@@ -1477,7 +1477,7 @@ function lureSwipe(x, y, vx, vy) {
 // ---------------------------------------------------------------- the paper plane (逗宪宪; 奶盖's art 12-15)
 // You throw it from the menu: it glides in from the screen's edge behind him, passes over his head and touches down within
 // one leap in front of him, nose away from him, and slides a little before it stops. He is up at once and after it while
-// it is still in the air (Landy 12-15: 「纸飞机在天上的时候，猫就会扑」; it used to land first, and he stood and watched,
+// it is still in the air (the owner 12-15: 「纸飞机在天上的时候，猫就会扑」; it used to land first, and he stood and watched,
 // which played just like the ball): faces it, walks closer if he must, crouches, and times his leap from its glide so his
 // paws come down on it as it touches down. While he is not down and ready yet it floats a little longer on its last glide.
 // The catch (小星星 and 宪宪 12-15): from the pounce's plant frame his paw tip is down; the first time it lies within the
@@ -1499,7 +1499,7 @@ const PLANE_L = 165, PLANE_GIFT = [1.9, 2.35], PLANE_SLIDE = [0.3, 0.55], PLANE_
 // PLANE_FAR: that share of them comes down further off (PLANE_FAR_GIFT), so he runs after it under it and springs out of the run
 // PLANE_CLEAR: so far ahead of him it has to be (his heights: his head and half its length) before he sets off
 const PLANE_CLEAR = 1.1, PLANE_FAR = 0.55, PLANE_FAR_GIFT = [3.2, 4.6];
-// in the air (Landy 12-15: 「纸飞机在天上的时候，猫就会扑」): he leaps while it still glides and his paws come down on it as
+// in the air (the owner 12-15: 「纸飞机在天上的时候，猫就会扑」): he leaps while it still glides and his paws come down on it as
 // it touches down. PLANE_FLY_MS: the flight's bounds; while he is not down and ready yet it floats on its last glide at
 // PLANE_FLOAT of its pace, for PLANE_FLOAT_MAX at most; his leap at it may reach PLANE_REACH of a pounce at the ball
 const PLANE_FLY_MS = [1750, 2700], PLANE_FLOAT = 0.6, PLANE_FLOAT_MAX = 1200, PLANE_REACH = 1.25, PLANE_PIN_H = 0.25;
@@ -2023,7 +2023,7 @@ function stepCat() {
   }
   show();
 }
-// ---------------------------------------------------------------- your pointer is the hand (Landy 11-18: 「用你的鼠标当那只手」)
+// ---------------------------------------------------------------- your pointer is the hand (the owner 11-18: 「用你的鼠标当那只手」)
 // Packs with the batch-2 reactions (奶盖 12-05). The old demo's rules, kept:
 //   stroke him with the pointer (back and forth over him, no button), or hold the button down on him, while he sits
 //   facing you, sits sideways or naps = petting: he leans
@@ -2093,7 +2093,7 @@ function handNearFace() {
   const r = catRect(), fx = r.x + r.w / 2, fy = r.y + r.h * 0.3;
   return !catHit(p.x, p.y) && Math.hypot(p.x - fx, p.y - fy) < 0.9 * r.h;
 }
-// stroking him with the pointer, no button (12-05 Landy: 「好像没触发啊？」 the press-and-hold was not what a hand on a
+// stroking him with the pointer, no button (12-05 the owner: 「好像没触发啊？」 the press-and-hold was not what a hand on a
 // trackpad does): two turns back and forth within 1.4 s over his frame box = petting; it lasts while the pointer keeps
 // moving on him, and ends when it leaves him or rests 0.9 s
 const STROKE_TURNS = 2, STROKE_WINDOW = 1400, STROKE_REST = 900;
@@ -2121,7 +2121,7 @@ const petting = () => (S.ptr.down && S.ptr.down.pet && S.ptr.down.why !== 'hat')
 // mirrored to face the hand would pop (its mirror overlaps 0.81), so he sniffs a hand on his side or in front of him
 function handOnHisSide() { const r = catRect(); return (S.ptr.x - (r.x + r.w / 2)) * cat.facing >= -0.15 * r.w; }
 // ---- the hat (HAT packs: fs-hat, batch 7, 小导演 12-05). Your hand on the top of his head while he sits facing you rubs
-// his beret askew (the old 11-18 demo's rule; Landy then: 「现在怎么摸歪他的帽子？」); lower down it is petting, as before.
+// his beret askew (the old 11-18 demo's rule; the owner then: 「现在怎么摸歪他的帽子？」); lower down it is petting, as before.
 // The hat zone: clip.hatZone, measured on the front sit by build_director.py (the beret and the ears beside it, the top
 // ~24% of him), a little above it too (a stroke runs over his head). Pressed there, or stroking there (strokeActive):
 //   in     to rubLoop's first frame, quick (he answers the hand at once)
@@ -2372,7 +2372,7 @@ function restHub() {
 }
 
 // ---------------------------------------------------------------- gifts: what you give him from the companion menu (逗宪宪)
-// Landy 12-08: 「点击猫猫……唤出 纸片也好 飞机也好 纸团也好 纸箱也好 和你互动」. Each gift starts his own play with it
+// The owner 12-08: 「点击猫猫……唤出 纸片也好 飞机也好 纸团也好 纸箱也好 和你互动」. Each gift starts his own play with it
 // at once, from whatever he is doing (an idle loop leaves through its exits, as for a new goal):
 //   ball   a paper ball rolls in from the far edge of the screen and stops BALL_GIFT of his heights in front of him; once it
 //          has stopped he gets up, faces it, walks closer if he must, crouches, wiggles and pounces on it (the ball play)
@@ -2451,7 +2451,7 @@ function giftStep() {
   }
   if (k === 'ball') {
     if (!ball || ball.held || ball.ceil) { gift = null; return; }
-    gift = null; cat.goalVer = S.goalVer; cat.path = null;   // up at once, while it still rolls in (it used to wait for it to stop: Landy 12-15 「太端着」)
+    gift = null; cat.goalVer = S.goalVer; cat.path = null;   // up at once, while it still rolls in (it used to wait for it to stop: the owner 12-15 「太端着」)
     cat.play = ballPlay({ phase: 'start', kick: true, gift: true });
     S.plays.push({ mode: 'ball', gift: true, t: Math.round(S.simT), ball: Math.round(ball.x) }); if (S.plays.length > 100) S.plays.shift();
     return;

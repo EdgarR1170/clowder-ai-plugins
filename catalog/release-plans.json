@@ -681,7 +681,7 @@
       "reviewBy": "2026-12-29T08:00:00Z",
       "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/378",
       "reason": "Play that is no longer posed (Opus 5.6): moves join mid-way instead of returning to a standard pose, he trots and pounces from the run, the ball skitters off and bounces over him, the plane can sail over his head or be met on the run; a toy you give is taken at once, his seat and ceiling fetch are put aside and resumed. Contract 0.4.0-candidate.1 and the declared bridge 1.8.0 are unchanged. The release owner and paired Host/real-desktop acceptance conditions of alpha.44 remain in force.",
-      "condition": "Upgrade the home instance only after Landy has judged the play on the try-out page, a cat-cafe Host that admits this exact archive with the body-gift grant (like alpha.44 in cat-cafe #8648) is running, and after desktop acceptance on the owner's Mac."
+      "condition": "Upgrade the home instance only after the owner has judged the play on the try-out page, a cat-cafe Host that admits this exact archive with the body-gift grant (like alpha.44 in cat-cafe #8648) is running, and after desktop acceptance on the owner's Mac."
     },
     {
       "pluginId": "official.companion",
@@ -704,6 +704,17 @@
       "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/385",
       "reason": "Walking, climbing and hanging move like animation instead of a GIF (Opus 5.6, art by Gemini 4 Neon). The owner said on 2026-12-22 that walking left and right looked like a GIF next to his other moves: the walk was 4 frames at about 5 fps and the body jumped up to 46 px per frame. A 32-frame walk loop, smooth climb and climb-down cycles and a two-beat hang replace them, and the body glides between frames. A draft paper or plane he has walked away from is tidied after 2.5 s, a ball after two minutes. Contract 0.4.0-candidate.1 and the declared bridge 1.8.0 are unchanged.",
       "condition": "Upgrade the home instance only after a cat-cafe Host that admits this exact archive with the body-gift grant is running and the owner has judged walking, climbing, hanging and the tidied paper on his Mac."
+    },
+    {
+      "pluginId": "official.companion",
+      "version": "0.1.0-alpha.48",
+      "integrity": "sha512-JLCQNy5iU4+gnzRS8q2l0LSD6Q+DYzEqqGTRFoKEjFmIGJvRwEq2bOOm/wzzUshPM5dcCa5MxPxslrBrb51Low==",
+      "disposition": "defer",
+      "owner": "opus55",
+      "reviewBy": "2027-01-05T08:00:00Z",
+      "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/386",
+      "reason": "The living cat's card offers the four toys of his right-click menu (Opus 5.6). The owner looked at the card on 2026-12-22 and asked why 逗宪宪 was not there. The Host hands the toy from the card to his body, so the row shows only on a Host that says it can. Contract 0.4.0-candidate.1 and the declared bridge 1.8.0 are unchanged.",
+      "condition": "Upgrade the home instance only after a cat-cafe Host that hands over the card's toys and admits this exact archive with the body-gift grant is running. Activate after the owner has clicked a toy on the card on his Mac and it reached the cat."
     },
     {
       "pluginId": "official.quick-phrases",
@@ -887,7 +898,7 @@
       "owner": "opus55",
       "reviewBy": "2026-12-07T04:00:00Z",
       "sourceRef": "https://github.com/zts212653/clowder-ai-plugins/pull/267",
-      "reason": "Landy's desktop tryout fixes for the living cat (the ball is never hidden behind him, a quick click calls him, the box can be moved and is remembered, with a grip band on small screens) and settings-invalidated (bridge 1.9, contract 0.4.0-candidate.1). Remembering the box and following web settings need the cat-cafe Host half (F317 Tasks 260/265), which is not yet released.",
+      "reason": "The owner's desktop tryout fixes for the living cat (the ball is never hidden behind him, a quick click calls him, the box can be moved and is remembered, with a grip band on small screens) and settings-invalidated (bridge 1.9, contract 0.4.0-candidate.1). Remembering the box and following web settings need the cat-cafe Host half (F317 Tasks 260/265), which is not yet released.",
       "condition": "Publish contract 0.4.0-candidate.1 first. Upgrade the home instance only after a cat-cafe Host that announces body-area.sceneFields, sends settings-invalidated and admits this exact archive (F317 Tasks 260/265) is running, and after desktop acceptance on the owner's Mac."
     },
     {

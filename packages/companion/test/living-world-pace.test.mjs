@@ -1,4 +1,4 @@
-// The road (F336, 12-21; Landy, twice: 11-17 of 小牛马's even chase, 12-21 of ours: 「真的猫会比如有十米全是一个姿势……跳吗」).
+// The road (F336, 12-21; the owner, twice: 11-17 of 小牛马's even chase, 12-21 of ours: 「真的猫会比如有十米全是一个姿势……跳吗」).
 // On the way to a toy he may not go along in one pose at one speed. Measured from outside, on what is drawn and where he is,
 // so any way of running has to pass it: thrown balls (they go far) on a wide desktop, at the sizes the setting offers.
 import assert from 'node:assert/strict';

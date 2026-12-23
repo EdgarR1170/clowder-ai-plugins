@@ -185,3 +185,86 @@ test('with a ball skin the panel ignores view-open: the ball has its own context
     await page.close();
   }
 });
+
+// F336 名片逗宪宪 (the owner 12-22: 「以及这里咋没有逗宪宪啊！」). The Host says in its state reply that the living cat on
+// screen takes toys (`bodyGift: true`); then the card offers the four toys of his right-click menu, and a click asks the
+// Host to hand that toy to his body (`living.gift`), which this window cannot reach itself.
+/** Opens the card. `skin` is what the Host says it draws; `bodyGift` whether it says he takes toys. */
+async function openCard({ skin, bodyGift, giftReply = { kind: 'ok' } }) {
+  const { page, errors } = await openPanel();
+  await page.evaluate(({ skin, bodyGift, giftReply }) => {
+    const bridge = window.clowderCompanion;
+    const request = bridge.request.bind(bridge);
+    window.__giftReply = giftReply;
+    bridge.request = async command => {
+      const reply = await request(command);
+      if (command.kind === 'living.gift') return window.__giftReply;
+      return command.kind === 'state' ? { ...reply, skin, ...(bodyGift === undefined ? {} : { bodyGift }) } : reply;
+    };
+  }, { skin, bodyGift, giftReply });
+  await page.waitForTimeout(1200);   // the next state refresh carries it
+  await page.evaluate(() => window.__previewEmit({ kind: 'view-open', panel: 'menu' }));
+  if (skin !== 'xianxian-living') await page.click('#pet');
+  await page.waitForFunction(() => !document.getElementById('menu').hidden);
+  return { page, errors };
+}
+const giftsSent = page => page.evaluate(() => window.__requests.filter(command => command.kind === 'living.gift'));
+
+test('the living cat\'s card offers the four toys of his right-click menu; each goes to the Host and the card folds away', async () => {
+  const { page, errors } = await openCard({ skin: 'xianxian-living', bodyGift: true });
+  try {
+    assert.equal(await page.locator('#menu-play').isHidden(), true, 'the ball skin\'s own play would move nothing here');
+    assert.equal(await page.getByRole('group', { name: '逗宪宪' }).isVisible(), true);
+    assert.deepEqual(await page.locator('#menu-gifts button').allTextContents(), ['草稿纸', '纸飞机', '纸团', '纸箱']);
+    for (const [name, gift] of [['草稿纸', 'draft'], ['纸飞机', 'plane'], ['纸团', 'ball'], ['纸箱', 'box']]) {
+      await page.evaluate(() => { window.__requests = []; });
+      await page.getByRole('button', { name, exact: true }).click();
+      await page.waitForFunction(() => document.getElementById('menu').hidden);
+      assert.deepEqual(await giftsSent(page), [{ kind: 'living.gift', gift }]);
+      await hostOpensMenu(page);
+      await page.waitForFunction(() => !document.getElementById('menu').hidden);
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a toy he cannot take leaves the card open and says so', async () => {
+  const { page, errors } = await openCard({ skin: 'xianxian-living', bodyGift: true, giftReply: { kind: 'error', code: 'unavailable' } });
+  try {
+    await page.getByRole('button', { name: '纸团', exact: true }).click();
+    await page.waitForFunction(() => !document.getElementById('menu-status').hidden);
+    assert.equal(await page.locator('#menu-status').textContent(), '没递到他面前，请再点一次');
+    await page.waitForTimeout(1500);   // the state refresh each second does not wipe it
+    assert.equal(await page.locator('#menu-status').textContent(), '没递到他面前，请再点一次');
+    assert.equal(await page.locator('#menu').isVisible(), true);
+    await page.waitForFunction(() => !document.getElementById('menu-status').textContent.includes('没递到'));
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('no toys on the card without the Host\'s word or for another skin; the ball skin keeps its own play', async () => {
+  for (const [host, play] of [
+    [{ skin: 'xianxian-living' }, false],
+    [{ skin: 'xianxian-living', bodyGift: 'true' }, false],
+    [{ skin: 'xianxian-codex', bodyGift: true }, true],
+    [{ skin: 'yanyan-codex', bodyGift: true }, false],
+  ]) {
+    const { page, errors } = await openCard(host);
+    try {
+      assert.equal(await page.locator('#menu-gifts').isHidden(), true, JSON.stringify(host));
+      assert.equal(await page.locator('#menu-play').isVisible(), play, JSON.stringify(host));
+      if (play) {
+        await page.click('#menu-play');
+        await page.waitForFunction(() => document.getElementById('menu').hidden);
+        assert.deepEqual(await giftsSent(page), [], 'it plays in this window, as before');
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await page.close();
+    }
+  }
+});

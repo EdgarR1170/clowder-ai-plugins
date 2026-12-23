@@ -108,7 +108,7 @@ if (!window.clowderCompanion) {
       if (panel === 'settings') void settingsView?.open();
       if (panel === 'menu') void workView?.load();
     },
-    action(kind) {
+    action(kind, button) {
       if (kind === 'write') {
         conversationSurface.openWrite(conversation.active);
       }
@@ -136,8 +136,20 @@ if (!window.clowderCompanion) {
         void controls.show('none');
         motion.signal('play');
       }
+      if (kind === 'gift') void giveToy(button.dataset.gift);
     },
   });
+  // F336 名片逗宪宪: the living cat is in the Host's body window, out of this window's reach, so the Host hands him the toy.
+  // `living.gift` and the state's `bodyGift` are private to a Host that grants them (like body-gift), not in the contract.
+  async function giveToy(gift) {
+    const reply = await window.clowderCompanion.request({ kind: 'living.gift', gift }).catch(() => undefined);
+    if (reply?.kind === 'ok') { void controls.show('none'); return; }
+    // the conversation's own message outlives the state refresh each second; a few seconds later it is as before
+    const before = conversation.message, missed = '没递到他面前，请再点一次';
+    if (before === missed) return;
+    conversation.show(missed);
+    setTimeout(() => { if (conversation.message === missed) conversation.show(before); }, 4000);
+  }
   callControlsPresentation = new CallControlsPresentation({
     document, root: $('actions'), pet: $('pet'), input: $('lite-call-message'),
     composers: [{ form: $('call-compose'), input: $('call-message') },
@@ -299,6 +311,7 @@ if (!window.clowderCompanion) {
       if (showFailure) motion.signal('failed');
       if (identity) {
         $('menu-play').hidden = identity.skin !== 'xianxian-codex';
+        $('menu-gifts').hidden = identity.skin !== 'xianxian-living' || identity.bodyGift !== true;
         const companionLabel = companionIdentity
           ? `${companionIdentity.title} · ${companionIdentity.partnerLabel}` : identity.displayName;
         $('chat-name').textContent = conversationSurface?.threadTitle ?? companionLabel; $('menu-name').textContent = companionLabel;

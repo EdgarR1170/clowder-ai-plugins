@@ -1,4 +1,4 @@
-// 逗宪宪 (F336, Landy 12-08 「唤出 纸片也好 飞机也好 纸团也好 纸箱也好 和你互动」): what the companion menu gives him.
+// 逗宪宪 (F336, the owner 12-08 「唤出 纸片也好 飞机也好 纸团也好 纸箱也好 和你互动」): what the companion menu gives him.
 // Each gift starts his own play with it from whatever he is doing. The paper plane's catch is 小星星's 12-15 rule: from the
 // pounce's plant frame the paw tip is down; the first time it lies on the plane the plane stops where it is (never pulled
 // to the paw); at pinLandingFrame it is caught, crumpled; one that slid on past the paw by then is a miss, and he goes
@@ -78,7 +78,7 @@ test('纸箱: it fades in beside him and he jumps up onto it; a ball given then 
 });
 
 test('纸飞机: from the edge behind him, over his head, gliding down in front of him; he leaps while it is still in the air and his paws bring it down as it touches down', () => {
-  // Landy 12-15: 「纸飞机在天上的时候，猫就会扑」 (it used to land first; he stood and watched, then pounced as at the ball)
+  // the owner 12-15: 「纸飞机在天上的时候，猫就会扑」 (it used to land first; he stood and watched, then pounced as at the ball)
   let air = 0, caught = 0;
   for (const seed of [7, 8, 9, 10, 11, 12]) {
     const w = sitting(0.3, 'right', { seed });

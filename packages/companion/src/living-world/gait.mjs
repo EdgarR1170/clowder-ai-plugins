@@ -1,4 +1,4 @@
-// How he runs (F336, 12-21; Landy 11-17 of 小牛马's chase and again of ours: 「真的猫会比如有十米全是一个姿势……跳吗」). A stretch
+// How he runs (F336, 12-21; the owner 11-17 of 小牛马's chase and again of ours: 「真的猫会比如有十米全是一个姿势……跳吗」). A stretch
 // of road is never one pose at one speed: he bursts away with short strides, opens up as he gains speed, and gathers himself
 // before he springs or brakes. A cat goes faster by covering more ground a stride, at nearly the same beat (cats on a
 // treadmill, 1977: doi 10.1016/S0091-6773(77)92279-9), so the length does most of the work here too. The beat is let vary

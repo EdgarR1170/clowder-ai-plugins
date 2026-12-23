@@ -67,7 +67,7 @@ export function createDirectorEngine({ data, now = () => performance.now(), stan
     whole.height = Math.min(whole.height, Math.floor(spare / whole.width));
     return whole.height >= GRIP_MIN ? whole : null;
   }
-  /** His paper ball, to take and throw (Landy 12-15): a little more than its size. */
+  /** His paper ball, to take and throw (the owner 12-15): a little more than its size. */
   function ballWindowRect() { return brain.ready() ? windowRect(brain.ballRect()) : null; }
   /** Where a press is his: his frame's box (the press itself is tested on his drawn pixels), the box's grip and his ball. */
   function hitRects() { return [catWindowRect(), boxGrip(), ballWindowRect()].filter(Boolean); }

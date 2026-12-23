@@ -1,4 +1,4 @@
-// What he leaves lying about (Landy 12-22, alpha.46 on his desktop: 「就是这张纸散落在这里有点碍事了」: he had walked off and
+// What he leaves lying about (the owner 12-22, alpha.46 on his desktop: 「就是这张纸散落在这里有点碍事了」: he had walked off and
 // his sheet lay over the window behind for good). While he is by it, or means to come back to it, a thing of his lies
 // where it is; once he has gone it goes too. The ball lasts longer: you can still pick it up and throw it.
 import assert from 'node:assert/strict';

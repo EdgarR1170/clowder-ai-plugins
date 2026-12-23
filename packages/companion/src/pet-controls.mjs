@@ -153,7 +153,7 @@ export function bindPetControls(client, {
     if (kind === 'settings') { void show('settings'); return; }
     if (kind === 'decisions') { void show('decisions'); return; }
     if (kind === 'dismiss') { void show('none'); return; }
-    action(kind);
+    action(kind, button);
   });
   const observer = new MutationObserver(records => {
     const current = $(panel);
