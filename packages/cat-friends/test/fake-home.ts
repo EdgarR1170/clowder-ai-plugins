@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Caller, CatFriendsHost } from '../src/host.ts';
 import { createCatFriendsPlugin } from '../src/index.ts';
+import type { PageView } from '../src/page.ts';
 
 type Letter = Parameters<CatFriendsHost['messaging']['send']>[0] & { messageId: string };
 type Message = NonNullable<Awaited<ReturnType<CatFriendsHost['messaging']['get']>>>;
@@ -120,6 +121,13 @@ export async function openHome(homeName: string, receptionCat: string, relayUrl:
     away,
     actions: asSeenByACat(running.actions),
     settings: definition.settings(host).actions,
+    /** What the page shows, and what the owner presses on it. */
+    page: {
+      view: async (query: { friend?: string; show?: string } = {}) => (await running.actions['catFriends.page.view']({ query })).body as PageView,
+      badge: async () => ((await running.actions['catFriends.page.badge']()).body as { count: number }).count,
+      press: async (act: string, id = '', value = '') =>
+        (await running.actions['catFriends.page.act']({ body: { act, id, value } })).body as { ok: boolean; result?: { result?: string }; reason?: string; why?: string },
+    },
     stop: () => running.stop(),
     refresh: () => running.configRefresh(),
     /** The owner types something; the cat's turn starts from it. */

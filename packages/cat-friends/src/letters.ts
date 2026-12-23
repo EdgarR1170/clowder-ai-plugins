@@ -29,9 +29,11 @@ export function isAnswered(received: Received, letters: Letter[]): boolean {
   return received.answered || letters.some((l) => l.answers === received.messageId);
 }
 
+export const shorten = (text: string, max: number) => (max < text.length ? `${cut(text, max)}…` : text);
+
 export function describe(letter: Letter, friends: Friend[], max = Number.POSITIVE_INFINITY) {
   const { id: draftId, to, deviceId, toCat, at } = letter;
-  const text = max < letter.text.length ? `${cut(letter.text, max)}…` : letter.text;
+  const text = shorten(letter.text, max);
   return { draftId, state: statusOf(letter, friends), to, deviceId, toCat, text, at };
 }
 

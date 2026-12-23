@@ -8,7 +8,7 @@ export interface CatFriendsHost {
     set(key: string, value: unknown): Promise<unknown>;
     delete(key: string): Promise<unknown>;
   };
-  readonly members?: { get(catId: string): Promise<{ readonly nickname?: string; readonly displayName?: string } | null> };
+  readonly members?: { get(catId: string): Promise<{ readonly nickname?: string; readonly displayName?: string; readonly avatar?: string } | null> };
   readonly threads: {
     get(threadId: string): Promise<{ readonly id: string; readonly createdBy?: string } | null>;
     create(input: { title: string; participants?: readonly string[] }): Promise<{ readonly id: string }>;
@@ -35,6 +35,13 @@ export interface CatFriendsHost {
     }): Promise<{ readonly messageId: string }>;
   };
   log(level: 'debug' | 'info' | 'warn' | 'error', message: string, fields?: Readonly<Record<string, unknown>>): void;
+}
+
+/** A request from our own page. The Host lets only the owner make one. */
+export interface PageRequest {
+  readonly query?: Readonly<Record<string, unknown>>;
+  readonly body?: unknown;
+  readonly headers?: Readonly<Record<string, unknown>>;
 }
 
 /** Host-supplied facts about the calling turn; tool input never contributes to them. */

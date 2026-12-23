@@ -1,6 +1,7 @@
 import { openConversation } from './conversation.ts';
 import type { CatFriendsHost } from './host.ts';
 import { keepExchange, MAX_HOPS } from './letters.ts';
+import type { Mailbox } from './mail.ts';
 import { clean } from './names.ts';
 import { NOT_A_FRIEND, PacketError } from './protocol/packet.ts';
 import type { Friend, Link, StateStore } from './state.ts';
@@ -15,6 +16,8 @@ export interface Incoming {
   /** Empty when the friend himself wrote. */
   fromCat: string;
   fromHuman: boolean;
+  /** Our cat it is meant for, if it says so. */
+  toCat: string;
 }
 
 export function readLetter(body: Record<string, unknown>): Incoming {
@@ -22,7 +25,7 @@ export function readLetter(body: Record<string, unknown>): Incoming {
   const id = String(body.reqId ?? '');
   const exchange = { id: String(body.threadId ?? ''), hop: Number(body.hop) };
   if (!text || !id || !/^[A-Za-z0-9_-]{1,64}$/.test(exchange.id) || !(exchange.hop >= 1 && exchange.hop <= MAX_HOPS)) throw new PacketError('invalid letter');
-  return { id, text, exchange, fromCat: clean(body.fromCatName, 48), fromHuman: body.fromHuman === true };
+  return { id, text, exchange, fromCat: clean(body.fromCatName, 48), fromHuman: body.fromHuman === true, toCat: clean(body.toCatName, 48) };
 }
 
 /** The Host takes 64 KiB per element and shows one under the other, so a long text is best parted where a line ends. */
@@ -44,11 +47,13 @@ export function elementsOf(id: string, text: string) {
 export class Inbox {
   readonly #host: CatFriendsHost;
   readonly #state: StateStore;
+  readonly #mail: Mailbox;
   #tail: Promise<unknown> = Promise.resolve();
 
-  constructor(host: CatFriendsHost, state: StateStore) {
+  constructor(host: CatFriendsHost, state: StateStore, mail: Mailbox) {
     this.#host = host;
     this.#state = state;
+    this.#mail = mail;
   }
 
   /** Letters are placed one at a time, so a retry never races its first copy. */
@@ -58,7 +63,7 @@ export class Inbox {
     return placed;
   }
 
-  async #place(deviceId: string, { id, text, exchange, fromCat, fromHuman }: Incoming, receptionCat: string): Promise<void> {
+  async #place(deviceId: string, { id, text, exchange, fromCat, fromHuman, toCat }: Incoming, receptionCat: string): Promise<void> {
     const state = await this.#state.read();
     const friend = state.friends.find((f) => f.deviceId === deviceId);
     if (!friend) throw new PacketError(NOT_A_FRIEND);
@@ -90,6 +95,9 @@ export class Inbox {
         if (exchange.room) throw error;
         this.#host.log('error', 'cat friends: could not note a letter that arrived', { error: String(error) });
       });
+    await this.#mail
+      .keep(deviceId, { id, mine: false, from: fromHuman ? '' : fromCat, to: toCat, text, at: Date.now(), ...(exchange.room ? { room: true } : {}) })
+      .catch((error) => this.#host.log('error', 'cat friends: a letter is missing from the page', { error: String(error) }));
   }
 
   async #existing(threadId: string | undefined): Promise<string | undefined> {

@@ -16,6 +16,10 @@ export interface Friend {
   addedAt: number;
   /** The conversation that receives this friend's unprompted letters. */
   threadId?: string;
+  /** What the owner wants our cats to keep in mind with this friend. It never leaves this home. */
+  note?: string;
+  /** The owner has seen, on the page, what arrived until then. */
+  seenAt?: number;
 }
 
 /** Where the next letter goes: an exchange of letters, or the room with this ID, which has no last hop. */

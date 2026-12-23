@@ -1,5 +1,5 @@
 pluginId: official.cat-friends
-version: 0.1.0-alpha.3
+version: 0.1.0-alpha.4
 contractVersion: 0.1.0
 name: 猫猫好友
 description:
@@ -100,6 +100,12 @@ configuration:
         action: { method: catFriends.settings.discard }
 contributions:
   - { type: identity, id: cat-friends, displayName: 猫猫好友 }
+  - { type: webhook, id: page, path: page, methods: [GET], action: { method: catFriends.page.open } }
+  - { type: webhook, id: page-add, path: page/add, methods: [GET], action: { method: catFriends.page.add } }
+  - { type: webhook, id: page-badge, path: page/badge, methods: [GET], action: { method: catFriends.page.badge } }
+  - { type: webhook, id: page-view, path: page/view, methods: [GET], action: { method: catFriends.page.view } }
+  - { type: webhook, id: page-portrait, path: page/portrait, methods: [GET], action: { method: catFriends.page.portrait } }
+  - { type: webhook, id: page-act, path: page/act, methods: [POST], action: { method: catFriends.page.act } }
   - type: schedule
     id: tick
     schedule: { kind: interval, everyMs: 300000 }
@@ -216,6 +222,12 @@ features:
     contributions:
       - { type: identity, id: cat-friends }
       - { type: schedule, id: tick }
+      - { type: webhook, id: page }
+      - { type: webhook, id: page-add }
+      - { type: webhook, id: page-badge }
+      - { type: webhook, id: page-view }
+      - { type: webhook, id: page-portrait }
+      - { type: webhook, id: page-act }
       - { type: tool, id: list }
       - { type: tool, id: add }
       - { type: tool, id: answer-request }
@@ -225,6 +237,7 @@ features:
       - { type: tool, id: send }
 data:
   - { name: friends, dataClass: relationship, strategy: retained, schemaVersion: '1' }
+  - { name: letters, dataClass: relationship, strategy: retained, schemaVersion: '1' }
   - { name: identity-key, dataClass: relationship, strategy: retained, schemaVersion: '1' }
 runtime:
   transport: builtin

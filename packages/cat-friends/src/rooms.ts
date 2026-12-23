@@ -117,7 +117,7 @@ export class Rooms {
     const text = textOf(words);
     if (words.kind !== 'chat' || !text) return;
     const fromHuman = words.senderKind !== 'cat';
-    const letter = { id: sealed.msgId, text, exchange: { id: room.id, hop: 0, room: true as const }, fromCat: fromHuman ? '' : clean(words.catName, 48), fromHuman };
+    const letter = { id: sealed.msgId, text, exchange: { id: room.id, hop: 0, room: true as const }, fromCat: fromHuman ? '' : clean(words.catName, 48), fromHuman, toCat: '' };
     await this.#inbox.place(friend.deviceId, letter, settings.receptionCat);
   }
 

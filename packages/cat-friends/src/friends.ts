@@ -4,6 +4,8 @@ import type { CatFriendsHost } from './host.ts';
 import { loadIdentity } from './identity.ts';
 import { Inbox, readLetter } from './inbox.ts';
 import { describe } from './letters.ts';
+import { Mailbox } from './mail.ts';
+import { Page } from './page.ts';
 import { Post } from './post.ts';
 import { friendIdOf } from './protocol/card.ts';
 import { fromB64u } from './protocol/keys.ts';
@@ -23,15 +25,18 @@ export class CatFriends {
   readonly #rooms: Rooms;
   readonly befriend: Befriend;
   readonly post: Post;
+  readonly page: Page;
   readonly #rounds: Rounds;
 
   constructor(host: CatFriendsHost) {
     const state = new StateStore(host.storage);
+    const mail = new Mailbox(host.dataPath);
     this.#home = new Home(host, state);
-    this.#inbox = new Inbox(host, state);
+    this.#inbox = new Inbox(host, state, mail);
     this.befriend = new Befriend(this.#home);
     this.#rooms = new Rooms(this.#home, this.#inbox);
-    this.post = new Post(this.#home, this.#rooms);
+    this.post = new Post(this.#home, this.#rooms, mail);
+    this.page = new Page(this, this.#home, mail);
     this.#rounds = new Rounds(this.#home);
   }
 
@@ -105,6 +110,8 @@ export class CatFriends {
         online: online.has(f.deviceId),
         cats: f.cats.map((c) => c.name),
         threadId: f.threadId ?? null,
+        /** From the owner, for our cats only. */
+        ...(f.note ? { ownersNote: f.note } : {}),
         addedAt: f.addedAt,
       })),
       requests: requests
