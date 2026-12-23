@@ -70,6 +70,20 @@ export async function readProposal(upstream: UpstreamClient, proposalId: string)
   }
 }
 
+/**
+ * What these conversations are up to (`GET /api/threads/glance?ids=`, cat-cafe e0b8780a1bb): per conversation the last
+ * thing a cat said and the newest work among its last few messages. Conversations the owner may not see are left out.
+ * A host without the read (404) answers nothing, so the phone shows the slips without their words.
+ */
+export async function readThreadGlance(upstream: UpstreamClient, ids: readonly string[]): Promise<unknown> {
+  try {
+    return await upstream.json<unknown>('GET', `/api/threads/glance${query({ ids: ids.join(',') })}`);
+  } catch (error) {
+    if (error instanceof UpstreamError && error.status === 404) return { items: [] };
+    throw error;
+  }
+}
+
 /** The owner's thread labels: a bare array `[{id, name, color, sortOrder, createdBy, createdAt}]` (about 2 KB). */
 export async function readLabels(upstream: UpstreamClient): Promise<OwnerLabel[]> {
   const labels = await upstream.json<unknown>('GET', '/api/labels');

@@ -837,6 +837,11 @@ struct CardView: View {
                 }
                 Spacer(minLength: 0)
             }
+            if resolution.status == .approved, let threadId = resolution.threadId, !threadId.isEmpty {
+                // The slip of the conversation this card opened (F124 b+d②), as the desktop hangs it under the result.
+                DispatchSlipView(conversationId: threadId, fallbackTitle: resolution.threadTitle, onLink: onLink)
+                    .padding(.top, 4)
+            }
             if resolution.status == .rejected, let reason = resolution.reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
                 Text(app.todo.t("proposalResultCopy.reason") + reason)
                     .font(.system(size: 13))

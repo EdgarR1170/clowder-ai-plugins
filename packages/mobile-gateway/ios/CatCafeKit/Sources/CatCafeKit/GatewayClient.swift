@@ -302,6 +302,14 @@ public final class GatewayClient: @unchecked Sendable {
         return try decode(MessagesPage.self, data)
     }
 
+    /// What these conversations are up to, for the slips under approved open-thread cards (1 to 24 ids per read).
+    /// Conversations the owner may not see, or that are gone, are left out.
+    public func glance(_ ids: [String]) async throws -> [ConversationGlance] {
+        let query = [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]
+        let (data, _) = try await perform("GET", path: ["v1", "glance"], query: query)
+        return try decode(GlanceResponse.self, data).items
+    }
+
     /// `draftRevision` is the host draft revision the composer showed; the gateway clears that draft.
     /// The host decides whom it goes to from the text; an @ it cannot route answers 409 `target_unavailable`.
     /// `expectTo`: the cats the composer showed; sent to exactly them, or 409 `recipients_changed` and nothing sent.

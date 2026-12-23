@@ -43,6 +43,10 @@ Dev-only endpoints (no device key; for the UI test and for poking by hand):
   ({"requests": [{"seq", "method", "path", "body"}]}).
 - POST /dev/memory-receipts {"conversationId"?}: a reply that wrote memory (a written and a failed receipt of its
   turn) and a receipt with no reply to sit under; answers their ids. GET /v1/memory/matters/<id>/write-receipt reads them.
+- POST /dev/dispatch-slip {"conversationId"?}: three approved open-thread cards with the slips of the conversations
+  they opened (working with a saved work, waiting for the owner, quiet with a work its message carries); GET /v1/glance
+  answers their last words and works. POST /dev/dispatch-slip-says {"conversationId"?, "text"?}: the cat on it says
+  something new (its line and its time as a moon on home move; who runs it stays).
 - POST /dev/choices {"conversationId"?}: choices a cat asks (alone, a pair answered together, a whisper, a card grid,
   one bound to a runtime decision); answers their message ids. PATCH …/messages/<id>/block-state saves an answer.
 - POST /dev/widgets {"conversationId"?, "set"?}: HTML widgets a cat made (a short one with a button, a tall one past
@@ -342,6 +346,8 @@ class State:
     def __init__(self):
         # Matter write receipts the phone reads for memory receipt rows: (matterId, actorKey, requestId) -> snapshot.
         self.matter_writes = {}
+        # GET /v1/glance: what each dispatched conversation is up to (seeded by /dev/dispatch-slip).
+        self.glances = {}
         # HTML widget pages the phone reads when it shows a widget: (conversationId, messageId, blockId) -> host block.
         self.widget_pages = {}
         self.height_widgets = {}
@@ -993,6 +999,84 @@ h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F47
         for msg in (reply, written, failed, alone):
             self.add_message(msg)
         return {"reply": reply["id"], "written": written["id"], "failed": failed["id"], "alone": alone["id"]}
+
+    def seed_dispatch_slip(self, cid="thread_demo_main"):
+        """Three approved open-thread cards in `cid`, each with the slip of the conversation it opened: one a cat is
+        working in (it delivered a saved work), one waiting for the owner, one quiet whose last work came in its
+        message. Home says which runs and which waits; GET /v1/glance says their last words and works."""
+        now = now_ms()
+        kids = [
+            ("thread_demo_slip_run", "示例：派活条子施工", XIAOXINGXING),
+            ("thread_demo_slip_wait", "示例：手机同款", NAIGAI),
+            ("thread_demo_slip_quiet", "示例：大窗收尾", XIANXIAN),
+        ]
+        work_ref = "work:" + "b" * 64
+        glances = {
+            kids[0][0]: {"conversationId": kids[0][0],
+                         "line": {"cat": XIAOXINGXING, "text": "示例：条子接上了，等你和在做都跟侧栏同一处判断。",
+                                  "at": now - 180_000, "messageId": "msg_demo_slip_run_1"},
+                         "work": {"title": "示例：派活条子稿", "messageId": "msg_demo_slip_run_2", "at": now - 120_000,
+                                  "block": {"kind": "work", "contentRef": work_ref, "ownerRevision": 1,
+                                            "title": "示例：派活条子稿", "mediaKind": "html", "mime": "text/html"}}},
+            kids[1][0]: {"conversationId": kids[1][0],
+                         "line": {"cat": NAIGAI, "text": "示例：两种做法我都试了，选哪种要你定。",
+                                  "at": now - 900_000, "messageId": "msg_demo_slip_wait_1"},
+                         "work": None},
+            kids[2][0]: {"conversationId": kids[2][0],
+                         "line": {"cat": XIANXIAN, "text": "示例：大窗收好了，截图在下面。",
+                                  "at": now - 7_200_000, "messageId": "msg_demo_slip_quiet_1"},
+                         "work": {"title": "示例截图.png", "messageId": "msg_demo_slip_quiet_1", "at": now - 7_200_000}},
+        }
+        cards = []
+        for i, (kid, title, c) in enumerate(kids):
+            self._make(kid, title, c, "idle", "安静")
+            self.add_message(message(kid, glances[kid]["line"]["messageId"], author(c), glances[kid]["line"]["text"],
+                                     glances[kid]["line"]["at"]))
+            cards.append(message(cid, "msg_demo_slip_card_%d_%d" % (i, now), author(XIANXIAN), "示例：这件我派出去了。",
+                                 now - 3_600_000 + i * 1_000, blocks=[{
+                                     "kind": "card", "title": "新对话：" + title, "tone": "decision",
+                                     "body": "示例：派一只猫去做这件。",
+                                     "meta": {"approval": {"producerId": "F128", "canonicalProposalId": "prop_demo_slip_%d" % i}},
+                                     "resolution": {"status": "approved", "threadId": kid, "threadTitle": title,
+                                                    "decidedAt": now - 3_500_000}}]))
+        with self.lock:
+            self.glances.update(glances)
+            # The three are moons of `cid`'s star, as the host lists a conversation's children; their times move home.
+            star = next((x for x in self.home["stars"] if x["id"] == cid), None)
+            if star is not None:
+                ids = {k for k, _, _ in kids}
+                star["kids"] = [{"id": k, "title": t, "lastActiveAt": glances[k]["line"]["at"], "running": i == 0,
+                                 "waiting": i == 1} for i, (k, t, _) in enumerate(kids)] + \
+                               [k for k in star.get("kids", []) if k["id"] not in ids]
+            self.home["working"] = [w for w in self.home["working"] if w["id"] != kids[0][0]] + [{
+                "id": kids[0][0], "title": kids[0][1], "parentId": cid, "cat": XIAOXINGXING, "startedAt": now - 60_000}]
+            self.home["waiting"] = [w for w in self.home["waiting"] if w["conversationId"] != kids[1][0]] + [{
+                "id": "wait_demo_slip", "kind": "mention", "conversationId": kids[1][0], "conversationName": kids[1][1],
+                "cat": NAIGAI, "line": "示例：选哪种？", "text": glances[kids[1][0]]["line"]["text"],
+                "messageId": "msg_demo_slip_wait_1", "at": now - 900_000}]
+        for card in cards:
+            self.add_message(card)
+        self.emit("home", self.home_body())
+        return {"cards": [c["id"] for c in cards], "conversations": [k for k, _, _ in kids], "work": work_ref}
+
+    def dispatch_slip_says(self, kid, text):
+        """The cat on `kid` says something new: its last line moves and so does its time as a moon on home (the
+        gateway reads home again when a moon speaks); the state (who runs it, whether it waits) stays as it was."""
+        now = now_ms()
+        with self.lock:
+            glance = self.glances.get(kid)
+            if glance is None or glance.get("line") is None:
+                return None
+            mid = "msg_demo_slip_more_%d" % now
+            glance["line"] = dict(glance["line"], text=text, at=now, messageId=mid)
+            who = glance["line"]["cat"]
+            for star in self.home["stars"]:
+                for moon in star.get("kids", []):
+                    if moon["id"] == kid:
+                        moon["lastActiveAt"] = now
+        self.add_message(message(kid, mid, author(who), text, now))
+        self.emit("home", self.home_body())
+        return {"messageId": mid}
 
     def seed_choices(self, cid="thread_demo_main"):
         """Choices a cat asks, as the gateway passes the host's interactive blocks: one alone (with a custom answer), two
@@ -2401,6 +2485,13 @@ class Handler(BaseHTTPRequestHandler):
                                         "sessionId": "example-session"})
         if parts == ["v1", "cats"]:
             return self.send_json(200, {"cats": MENTION_CATS})
+        if parts == ["v1", "glance"]:
+            # What the conversations of the slips on screen are up to; ids it does not know are left out.
+            ids = [i for i in (query.get("ids") or "").split(",") if i]
+            if not ids or len(ids) > 24:
+                return self.send_json(400, {"code": "bad_request", "message": "ids must be 1–24 conversation ids"})
+            with STATE.lock:
+                return self.send_json(200, {"items": [copy.deepcopy(STATE.glances[i]) for i in ids if i in STATE.glances]})
         if parts == ["v1", "routes"]:
             # No relay line here: the mock is one address (protocol "Relay line").
             return self.send_json(200, {"relay": None})
@@ -2684,6 +2775,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, STATE.seed_choices(body.get("conversationId") or "thread_demo_main"))
         if parts == ["dev", "settled-cards"]:
             return self.send_json(200, STATE.seed_settled_cards(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "dispatch-slip"]:
+            return self.send_json(200, STATE.seed_dispatch_slip(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "dispatch-slip-says"]:
+            said = STATE.dispatch_slip_says(body.get("conversationId") or "thread_demo_slip_run", body.get("text") or "示例：又说了一句。")
+            return self.send_json(200, said) if said else self.send_json(404, {"code": "not_found", "message": "No such slip"})
         if parts == ["dev", "widgets"]:
             return self.send_json(200, STATE.seed_widgets(body.get("conversationId") or "thread_demo_main", body.get("set")))
         if parts == ["dev", "long-thread"]:

@@ -440,8 +440,10 @@ export class Sync {
       // `message` goes out for the open conversation and, always, for the home rows (stars not folded).
       if (focusedNow || homeRow) this.#o.hub.publish('message', { conversationId: threadId, message, replacesStreamId, phoneFocused });
     }
-    // Anyone spoke in a conversation on home (the owner too, from another device): unread and order move with it.
-    if (messages.length && this.#o.store.homeData?.stars.some((star) => star.threadId === threadId)) this.homeData.soon();
+    // Anyone spoke in a conversation on home (the owner too, from another device): unread and order move with it. A moon
+    // too (a conversation opened from a star): its time moves, and with it the slip under the card that opened it.
+    if (messages.length && this.#o.store.homeData?.stars.some((star) => star.threadId === threadId || star.kids.some((k) => k.threadId === threadId)))
+      this.homeData.soon();
     this.changed();
   }
 

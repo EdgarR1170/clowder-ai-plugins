@@ -28,6 +28,7 @@ import { serveMedia } from './media.js';
 import { createTasksRoutes } from './tasks-routes.js';
 import { serveSpeech } from './speech.js';
 import { createChoiceRoutes } from './choice-routes.js';
+import { createGlanceRoutes } from './glance-routes.js';
 import { createMemoryRoutes } from './memory-routes.js';
 import { createTodoRoutes } from './todo-routes.js';
 import { createWidgetRoutes } from './widget-routes.js';
@@ -697,6 +698,7 @@ export function createRoutes(s: RouteServices) {
   const tasks = createTasksRoutes(s, { requireNotRevoked, requireConversation });
   const todo = createTodoRoutes(s, { requireNotRevoked });
   const memory = createMemoryRoutes(s);
+  const glance = createGlanceRoutes(s);
   const choice = createChoiceRoutes(s, requireConversation);
   const widget = createWidgetRoutes(s, requireConversation);
 
@@ -792,6 +794,7 @@ export function createRoutes(s: RouteServices) {
     await ready();
     if (method === 'GET' && path === '/v1/home') return sendJson(res, 200, s.sync.presenter().home());
     if (method === 'GET' && path === '/v1/cats') return sendJson(res, 200, { cats: s.sync.presenter().mentionCats() });
+    if (method === 'GET' && path === '/v1/glance') return glance.glance(url, res);
     const matterWrite = path.match(/^\/v1\/memory\/matters\/([^/]+)\/write-receipt$/);
     if (method === 'GET' && matterWrite) return memory.matterWriteReceipt(decodeSegment(matterWrite[1]!), url, res);
     if (method === 'GET' && path === '/v1/cats/metadata') return todo.catsMetadata(res);

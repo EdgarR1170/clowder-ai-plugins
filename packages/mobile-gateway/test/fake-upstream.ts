@@ -694,7 +694,8 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
       await state.holdBeforeThreads?.();
       return json(res, 200, { threads: state.threads });
     }
-    const single = path.match(/^\/api\/threads\/([^/]+)$/);
+    // As on the host, the static `/api/threads/glance` read is not a thread id.
+    const single = path === '/api/threads/glance' ? null : path.match(/^\/api\/threads\/([^/]+)$/);
     if (req.method === 'GET' && single) {
       threadReads.push(decodeURIComponent(single[1]!));
       await state.holdBeforeThread?.(decodeURIComponent(single[1]!));

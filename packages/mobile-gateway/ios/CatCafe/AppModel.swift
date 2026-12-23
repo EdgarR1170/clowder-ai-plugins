@@ -93,6 +93,8 @@ final class AppModel {
     var showWorkInbox = false
     var inboxTarget: String?
     let todo = TodoStore()
+    /// The words of the slips under approved open-thread cards on screen (`GET /v1/glance`).
+    let glance = GlanceStore()
     let listening = ListeningPlayer()
     /// Screen 8 full-screen work viewer; closing returns to the exact screen that opened it.
     var presentedWork: PresentedWork? {
@@ -586,6 +588,8 @@ final class AppModel {
         held.retry()
         retryHeldNewConversationCopies()
         refreshEarlier()
+        // What the slips on screen say may have changed while the app was away.
+        glance.cameBack()
         guard client != nil else { return }
         watchLink.offer()
         updateFocus()
