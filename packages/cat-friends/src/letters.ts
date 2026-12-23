@@ -2,18 +2,24 @@ import type { Caller } from './host.ts';
 import { cut } from './names.ts';
 import { newId } from './protocol/keys.ts';
 import { Refusal } from './refusal.ts';
-import type { Exchange, Friend, Letter, State } from './state.ts';
+import type { Exchange, Friend, Letter, Received, State } from './state.ts';
 
-/** Both homes refuse a longer exchange, so two cats cannot keep waking each other. */
+/** Both homes refuse a longer exchange. */
 export const MAX_HOPS = 6;
 
-export type LetterStatus = 'draft' | 'unknown' | 'archived';
+export type LetterStatus = 'draft' | 'queued' | 'unknown' | 'archived';
 
 /** A draft written before its friend was removed can be read, not sent, even if they become friends again. */
 export function statusOf(letter: Letter, friends: Friend[]): LetterStatus {
   if (letter.state === 'unknown') return 'unknown';
   const friend = friends.find((f) => f.deviceId === letter.deviceId);
-  return friend && letter.at >= friend.addedAt ? 'draft' : 'archived';
+  if (!friend || letter.at < friend.addedAt) return 'archived';
+  return letter.queued ? 'queued' : 'draft';
+}
+
+/** The cat on duty answers a letter once: its answer has left, or is still kept here. */
+export function isAnswered(received: Received, letters: Letter[]): boolean {
+  return received.answered || letters.some((l) => l.answers === received.messageId);
 }
 
 export function describe(letter: Letter, friends: Friend[], max = Number.POSITIVE_INFINITY) {
@@ -50,7 +56,7 @@ export function chooseExchange(
   throw new Refusal(`这个对话里和${friend.name}家有 ${heard.length} 段往来。用 replyTo 写明回哪封来信，另起一封就填 new。来信：${choices.join('；') || '还没有'}`);
 }
 
-/** One hop on in the exchange it continues. A used-up exchange starts afresh: the owner approved this letter. */
+/** One hop on in the exchange it continues. A used-up exchange starts afresh, at hop 1. */
 export function nextHop(state: State, letter: Letter): { id: string; hop: number } {
   const from = letter.exchange;
   const live = state.exchanges.find((e) => e.id === from?.id && e.deviceId === letter.deviceId);
@@ -60,6 +66,7 @@ export function nextHop(state: State, letter: Letter): { id: string; hop: number
 
 /** Records a letter that left, or may have. The friend's answer can already be in, so this only ever moves forward. */
 export function noteSent(state: State, letter: Letter, sentAs: { id: string; hop: number }): void {
+  for (const r of state.received) if (r.messageId === letter.answers) Object.assign(r, { answered: true, waiting: false });
   const same = (e: Exchange, id: string | undefined) => e.id === id && e.deviceId === letter.deviceId;
   for (const e of state.exchanges) if (letter.exchange?.id !== sentAs.id && same(e, letter.exchange?.id)) e.spent = true;
   const live = state.exchanges.find((e) => same(e, sentAs.id));
@@ -69,6 +76,7 @@ export function noteSent(state: State, letter: Letter, sentAs: { id: string; hop
     ...sentAs,
     deviceId: letter.deviceId,
     threadId: letter.threadId,
+    catId: letter.catId,
     at: Date.now(),
     spent: sentAs.hop === MAX_HOPS,
   });

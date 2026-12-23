@@ -1,4 +1,5 @@
 import { b64u, type Identity, newId } from './keys.ts';
+import { NOT_A_FRIEND } from './packet.ts';
 
 interface Envelope {
   op: string;
@@ -164,7 +165,7 @@ export class RelayClient {
       this.#write({ op: 'peer_ack', ...back, payload: await this.#options.receive(message.payload) });
     } catch (error) {
       this.#options.log('warn', 'cat friends: refused a packet', { from: message.fromDeviceId, error: String(error) });
-      this.#write({ op: 'peer_err', ...back, error: 'refused' });
+      this.#write({ op: 'peer_err', ...back, error: (error as Error).message === NOT_A_FRIEND ? NOT_A_FRIEND : 'refused' });
     }
   }
 

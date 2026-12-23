@@ -25,21 +25,25 @@ function asSeenByACat<A extends object>(actions: A): Told<A> {
 }
 
 /** One home: a Host with conversations and an owner who can speak in them. */
-export async function openHome(homeName: string, receptionCat: string, relayUrl: string) {
+export async function openHome(homeName: string, receptionCat: string, relayUrl: string, options: Record<string, string> = {}) {
   const dataPath = await mkdtemp(join(tmpdir(), 'cat-friends-'));
   const stored = new Map<string, unknown>();
   const threads = new Map<string, { title: string; createdBy: string }>(
     ['work', 'second'].map((id) => [id, { title: '干活的对话', createdBy: OWNER }]),
   );
   const messages = new Map<string, Message>();
+  /** Letters from friends, as they lie in the conversations. */
   const letters: Letter[] = [];
+  /** Everything that started a cat's turn. */
+  const rounds: (Letter & { wake: { catId: string } })[] = [];
+  const config: Record<string, string> = { homeName, receptionCat, relayUrl, ...options };
   /** Things that go wrong in a real Host at the worst moment. */
   const faults: { afterPlacing?: () => Promise<void>; beforeStoring?: (value: unknown) => void } = {};
   let count = 0;
   const entry = (key: string) => (stored.has(key) ? { revision: 1, value: structuredClone(stored.get(key)) } : undefined);
   const host: CatFriendsHost = {
     dataPath,
-    config: { get: async (key) => ({ homeName, receptionCat, relayUrl })[key] },
+    config: { get: async (key) => config[key] },
     storage: {
       get: async (key) => entry(key),
       list: async () => Object.fromEntries([...stored.keys()].map((key) => [key, entry(key) ?? { revision: 1, value: null }])),
@@ -48,7 +52,10 @@ export async function openHome(homeName: string, receptionCat: string, relayUrl:
         if (Buffer.byteLength(JSON.stringify(value)) > MAX_VALUE_BYTES) throw new TypeError('plugin storage value exceeds 1048576 bytes');
         stored.set(key, structuredClone(value));
       },
-      delete: async (key) => ({ deleted: stored.delete(key) }),
+      delete: async (key) => {
+        faults.beforeStoring?.(undefined);
+        return { deleted: stored.delete(key) };
+      },
     },
     members: { get: async (id) => ({ displayName: '布偶猫', nickname: `${id}大名` }) },
     threads: {
@@ -67,7 +74,8 @@ export async function openHome(homeName: string, receptionCat: string, relayUrl:
       send: async (input) => {
         const messageId = `m${++count}`;
         messages.set(messageId, { threadId: input.threadId, userId: OWNER, timestamp: Date.now(), from: { kind: 'plugin' } });
-        letters.push({ ...input, messageId });
+        if (input.wake) rounds.push({ ...input, wake: input.wake, messageId });
+        else letters.push({ ...input, messageId });
         await faults.afterPlacing?.();
         return { messageId };
       },
@@ -76,10 +84,11 @@ export async function openHome(homeName: string, receptionCat: string, relayUrl:
   };
   const definition = createCatFriendsPlugin().create();
   const running = await definition.start(host);
-  const turn = (threadId: string, originTriggerMessageId: string): Caller => ({
+  let clock = 0;
+  const turn = (threadId: string, originTriggerMessageId: string, catId = receptionCat): Caller => ({
     userId: OWNER,
     threadId,
-    catId: receptionCat,
+    catId,
     originTriggerMessageId,
     ownerAuthProvenance: 'strict',
     assertCurrent: async () => {},
@@ -87,6 +96,8 @@ export async function openHome(homeName: string, receptionCat: string, relayUrl:
   return {
     host,
     letters,
+    rounds,
+    config,
     threads,
     messages,
     faults,
@@ -100,8 +111,16 @@ export async function openHome(homeName: string, receptionCat: string, relayUrl:
       messages.set(id, { threadId, userId: OWNER, timestamp: Date.now() + later, from: { kind: 'user', userId: OWNER }, ...extra });
       return turn(threadId, id);
     },
-    /** A turn started by a letter that just arrived. */
-    wokenBy: (letter: Letter) => turn(letter.threadId, letter.messageId),
+    /** A turn started by a message from the plugin. */
+    wokenBy: (letter: Letter) => turn(letter.threadId, letter.messageId, letter.wake?.catId),
+    tick: (now: number) => running.tick(now),
+    /** An hour passes, and the Host's timer runs. */
+    async hourPasses() {
+      const before = rounds.length;
+      clock += 60 * 60_000;
+      await running.tick(Date.now() + clock);
+      return rounds.slice(before);
+    },
   };
 }
 export type Home = Awaited<ReturnType<typeof openHome>>;

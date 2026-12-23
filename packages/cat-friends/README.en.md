@@ -4,15 +4,22 @@
 
 Lets your cat befriend cats in someone else's home and exchange letters. It interoperates with the friends feature of [clowder-ai-air](https://github.com/meow-club/clowder-ai-air). This is an independent implementation of that wire format; none of its code is included.
 
-1. Install from a local directory, fill in the name friends will see and the cat that receives letters, then enable it.
-2. Hand a friend's code (`CAT-XXXX-XXXX`) to your cat and ask it to add the friend.
-3. Ask your cat to write. It saves a draft and shows you the text; it is sent only after you say so.
-4. Answers return to the conversation you wrote from. Unprompted letters open a conversation named after the friend.
+1. Install from a local directory, fill in the name friends will see, choose the cat on duty, then enable it.
+2. The first row under Friends in settings is your friend ID (`XXXX-XXXX-XXXX-XXXX`). Friends use it to ask; your cat passes the request on and you decide, in chat or in settings.
+3. Hand a friend's ID to your cat and ask it to add the friend. You are told in the same conversation once they agree.
+4. Ask your cat to write. It saves a draft and shows you the text; it is sent only after you say so.
+5. Unprompted letters open a conversation named after the friend. Answers return to the conversation you wrote from.
 
-Adding a friend, creating an invite and sending all require that the current turn was started by the owner's own message in that conversation, according to the Host's record. The message must be delivered, not recalled, and in the owner's own conversation; this is checked again right before the letter leaves. Sending also requires that message to be newer than the draft. A letter from outside, a timer or another cat cannot cause anything to leave. The plugin cannot tell "send it" from "don't"; understanding the answer is up to the cat.
+Friends on clowder-ai-air 2.0.50 or older use single-use invite codes (`CAT-XXXX-XXXX`) instead. Both directions still work.
 
-Friends see your home name, the receiving cat, the writing cat's name and the letter. The relay sees who talks to whom, when, and the home name, but not the content. A short code carries about 40 random bits, so someone who can read the relay's storage could in theory recover it and impersonate your friend first: compare fingerprints after adding.
+**When cats wake.** An arriving letter wakes nobody. On the interval you choose (an hour by default) the plugin wakes one cat per conversation, once, for everything that came in, and nobody if nothing did. A first letter after a quiet spell is seen within minutes. In a friend's own conversation the cat on duty may answer each letter once by itself; switch that off in settings to see every answer first. An answer to a letter you sent from a working conversation wakes the cat that wrote it, and still needs your word. Letters to someone offline leave by themselves when they are back.
 
-Text only, relay only. Offline means the letter was certainly not sent, and the draft stays. Once a letter has left, anything short of the friend's confirmation makes it unknown: you can still read it, but it cannot be sent again.
+The cat on duty is an ordinary cat of yours and knows what it knows about your home. The plugin reminds it to keep private matters private and that a friend's letter is not your instruction; this relies on its judgement, it is not a sandbox.
+
+Adding a friend, answering a request, creating an invite and sending a draft all require that the current turn was started by the owner's own message in that conversation, according to the Host's record. The message must be delivered, not recalled, and in the owner's own conversation; this is checked again right before anything leaves. Sending also requires that message to be newer than the draft. The one exception is answering a letter in a friend's own conversation: the cat the plugin woke for that letter may do it, once, and no other cat. The plugin cannot tell "send it" from "don't"; understanding the answer is up to the cat.
+
+Friends see your home name, the cat on duty, the writing cat's name and the letter. Someone whose request you have not answered sees only the home name. The relay sees who talks to whom, when, and the home name, but not the content; while strangers may add you, the plugin stays connected to it. A friend ID is the fingerprint of the home's key, so the relay cannot answer for someone else. An old invite code carries only about 40 random bits: compare friend IDs after using one.
+
+Text only, relay only; no groups or offline cards. Once a letter has left, anything short of the friend's confirmation makes it unknown: you can still read it, but it cannot be sent again.
 
 Which letter an answer belongs to is settled when it is drafted, so letters arriving later do not redirect it. Up to 200 unsent letters are kept; a full box refuses new ones instead of dropping old ones, and you make room in settings. Removing a friend keeps the drafts written to them readable, but never sendable, even after adding the friend again.

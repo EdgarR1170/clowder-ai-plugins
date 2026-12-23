@@ -8,6 +8,12 @@ import type { WirePacket } from '../src/protocol/packet.ts';
 /** Stateless relay with the same wire behaviour the plugin meets in production. */
 export async function startRelay() {
   const homes = new Map<string, WebSocket>();
+  const watching = new Map<string, string[]>();
+  const say = (to: WebSocket, message: object) => to.send(JSON.stringify(message));
+  const status = (to: WebSocket, deviceId: string) => say(to, { op: 'peer_status', deviceId, online: homes.has(deviceId) });
+  const announce = (deviceId: string) => {
+    for (const [watcher, ids] of watching) if (ids.includes(deviceId) && homes.has(watcher)) status(homes.get(watcher) as WebSocket, deviceId);
+  };
   const invites = new Map<string, string>();
   const packets: { to: string; payload: WirePacket }[] = [];
   /** Lets a test act while a packet is on its way. */
@@ -27,9 +33,12 @@ export async function startRelay() {
   new WebSocketServer({ server: http }).on('connection', (socket) => {
     const nonce = b64u(randomBytes(24));
     let self = '';
-    const say = (to: WebSocket, message: object) => to.send(JSON.stringify(message));
     say(socket, { op: 'challenge', nonce });
-    socket.on('close', () => homes.get(self) === socket && homes.delete(self));
+    socket.on('close', () => {
+      if (homes.get(self) !== socket) return;
+      homes.delete(self);
+      announce(self);
+    });
     socket.on('message', async (raw) => {
       const m = JSON.parse(String(raw));
       if (m.op === 'register') {
@@ -38,7 +47,13 @@ export async function startRelay() {
           return say(socket, { op: 'error', error: 'invalid registration signature' });
         self = m.deviceId;
         homes.set(self, socket);
-        return say(socket, { op: 'registered', deviceId: self });
+        say(socket, { op: 'registered', deviceId: self });
+        return announce(self);
+      }
+      if (m.op === 'peer_watch') {
+        watching.set(self, m.deviceIds ?? []);
+        for (const id of m.deviceIds ?? []) status(socket, id);
+        return;
       }
       if (m.op === 'peer_send') {
         packets.push({ to: m.deviceId, payload: m.payload });

@@ -2,13 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Home } from './fake-home.ts';
 import { textOf } from './fake-home.ts';
-import { befriend, twoFriends, write } from './two-friends.ts';
+import { befriend, twoFriends, until, write } from './two-friends.ts';
 
 const saved = async (home: Home) => (await home.actions['catFriends.list']({})).drafts;
-const until = async (ready: () => boolean) => {
-  for (let i = 0; i < 400 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.ok(ready());
-};
 
 test('saving another letter never drops an older one, even when they are long', async (t) => {
   const { ours } = await twoFriends(t);
@@ -34,7 +30,7 @@ test('removing a friend keeps unsent letters readable but never sendable', async
   const letter = await write(ours, '山上的猫咖', `没寄出去的话${'。'.repeat(200)}尾巴`);
   const deviceId = (await ours.actions['catFriends.list']({})).friends[0]?.deviceId;
   const before = await ours.settings['catFriends.settings.list']();
-  assert.match(JSON.stringify(before), /1 封没发出的信会留着/);
+  assert.match(JSON.stringify(before), /1 封没寄出的信会留着/);
   await ours.settings['catFriends.settings.remove']({ input: { deviceId } });
   assert.equal((await saved(ours))[0]?.state, 'archived');
   const { draftId } = letter.draft;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCatFriendsPlugin } from '../src/index.ts';
-import { online, twoFriends, write } from './two-friends.ts';
+import { online, twoFriends, until, write } from './two-friends.ts';
 
 const US = '河边的猫咖';
 const THEM = '山上的猫咖';
@@ -14,7 +14,9 @@ test('an attempt that never left does not use up the exchange', async (t) => {
   const answer = await write(theirs, US, '回第五封', fifth.threadId, theirs.wokenBy(fifth));
   await theirs.stop();
   await online(relay, 1);
-  assert.equal((await (await write(ours, THEM, '第 6 封')).send()).result, 'offline');
+  const sixth = await write(ours, THEM, '第 6 封');
+  assert.equal((await sixth.send()).result, 'offline');
+  await ours.settings['catFriends.settings.discard']({ input: { draftId: sixth.draft.draftId } });
   await theirs.refresh();
   await online(relay, 2);
   await answer.send();
@@ -28,8 +30,7 @@ test('a first letter that needed a second try is followed up in one exchange', a
   const first = await write(ours, THEM, '在吗');
   assert.equal((await first.send()).result, 'offline');
   await theirs.refresh();
-  await online(relay, 2);
-  assert.equal((await first.send()).result, 'delivered');
+  await until(async () => (await ours.actions['catFriends.list']({})).drafts.length === 0);
   await (await write(ours, THEM, '补一句')).send();
   assert.equal(theirs.letters.length, 2);
   const [one, two] = theirs.letters;

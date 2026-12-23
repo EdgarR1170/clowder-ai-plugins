@@ -10,9 +10,6 @@ export const newId = (prefix: string): string => prefix + b64u(randomBytes(12));
 /** First 8 bytes of SHA-256 over the uncompressed public key, as hex. */
 export const deviceIdOf = (publicKey: Uint8Array): string => sha256(publicKey).subarray(0, 8).toString('hex');
 
-/** Eight hex pairs the two owners can read to each other to confirm they reached the right home. */
-export const fingerprint = (deviceId: string): string => (deviceId.toUpperCase().match(/.{4}/g) ?? []).join(' · ');
-
 export const compressKey = (raw: Uint8Array): Buffer =>
   ECDH.convertKey(raw, CURVE, undefined, undefined, 'compressed') as Buffer;
 export const expandKey = (raw: Uint8Array): Buffer =>

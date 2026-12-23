@@ -26,6 +26,8 @@ export interface Exchange {
   at: number;
   /** The friend has written in it, so there may be something to answer. */
   heard?: boolean;
+  /** Our cat that last wrote in it, so an answer goes to the one who asked. */
+  catId?: string;
   /** We had the last word it allows. It only remains to place letters that were still on their way. */
   spent?: boolean;
 }
@@ -40,6 +42,30 @@ export interface Received {
   hop: number;
   fromCat: string;
   at: number;
+  /** No cat has been told about it yet; the next round does. */
+  waiting?: boolean;
+  /** The cat to tell, when it is not simply whoever is on duty. */
+  catId?: string;
+  /** The cat a round gave it to, noted before that cat is woken. It may answer without asking the owner. */
+  givenTo?: string;
+  /** The cat on duty answered it on its own and the answer left. Until then the answer itself says so: `Letter.answers`. */
+  answered?: boolean;
+}
+
+/** Someone who asked to be our friend, or whom we asked. */
+export interface Request {
+  deviceId: string;
+  publicKey: string;
+  name: string;
+  note: string;
+  cats: RemoteCat[];
+  at: number;
+  by: 'them' | 'us';
+  /** Ours only: where the owner asked for it. The outcome is reported there. */
+  askedIn?: { threadId: string; catId: string };
+  outcome?: 'accepted' | 'rejected';
+  /** Theirs only: a cat has already passed it on to the owner. */
+  told?: boolean;
 }
 
 /**
@@ -58,6 +84,10 @@ export interface Letter {
   at: number;
   /** The exchange it continues, settled when it was written. Null starts a new one. */
   exchange: { id: string; hop: number } | null;
+  /** Cleared to leave, but it has not: the friend was offline, or this home stopped. It goes out by itself. */
+  queued?: boolean;
+  /** The message ID of the letter it answers without the owner. While it is kept, nobody answers that one again. */
+  answers?: string;
   /** Where an `unknown` letter went. An answer can arrive before we hear that the letter did. */
   sentAs?: { id: string; hop: number };
 }
@@ -67,13 +97,17 @@ export interface State {
   exchanges: Exchange[];
   received: Received[];
   invite: { ticket: string; expiresAt: number } | null;
+  requests: Request[];
+  lastRoundAt: number;
+  /** The conversation where new requests are announced. */
+  doorThreadId?: string;
 }
 
 const KEY = 'cat-friends.state.v1';
 /** Letters have a key each: a Host value holds at most 1 MiB, and saving one must never rewrite another. */
 const LETTER = 'cat-friends.letter.v1.';
-const LIMITS = { exchanges: 200, received: 500, letters: 200 };
-const EMPTY: State = { friends: [], exchanges: [], received: [], invite: null };
+const LIMITS = { exchanges: 200, received: 500, letters: 200, requests: 50 };
+const EMPTY: State = { friends: [], exchanges: [], received: [], invite: null, requests: [], lastRoundAt: 0 };
 
 /** Serializes every read-change-write; the plugin has one running instance. */
 export class StateStore {
@@ -110,11 +144,15 @@ export class StateStore {
     return structuredClone(((await this.#storage.get(LETTER + id))?.value as Letter | undefined) ?? null);
   }
 
-  addLetter(letter: Letter): Promise<void> {
+  /** Whatever decides about the new letter sees everything stored before it, and nothing else gets in between. */
+  addLetter(write: (state: State, letters: Letter[]) => Letter | Promise<Letter>): Promise<Letter> {
     return this.#exclusive(async () => {
-      if ((await this.letters()).length >= LIMITS.letters)
+      const letters = await this.letters();
+      const letter = await write(await this.read(), letters);
+      if (letters.length >= LIMITS.letters)
         throw new Refusal(`没发出的信已经满了 ${LIMITS.letters} 封，这封没有存。请主人到「猫猫好友」设置页删掉不要的`);
       await this.#storage.set(LETTER + letter.id, letter);
+      return letter;
     });
   }
 
@@ -133,11 +171,14 @@ export class StateStore {
     });
   }
 
-  /** Only for a letter that certainly never left this home. False if the owner deleted it in the meantime. */
-  release(letter: Letter): Promise<boolean> {
+  /**
+   * Only for a letter that certainly never left this home. `queued` lets it go by itself once the friend is online.
+   * False if the owner deleted it in the meantime.
+   */
+  release(letter: Letter, queued: boolean): Promise<boolean> {
     return this.#exclusive(async () => {
       if ((await this.letter(letter.id))?.state !== 'unknown') return false;
-      await this.#storage.set(LETTER + letter.id, letter);
+      await this.#storage.set(LETTER + letter.id, queued ? { ...letter, queued } : letter);
       return true;
     });
   }
@@ -149,6 +190,7 @@ export class StateStore {
   async #write(state: State): Promise<void> {
     state.exchanges = state.exchanges.slice(-LIMITS.exchanges);
     state.received = state.received.slice(-LIMITS.received);
+    state.requests = state.requests.slice(-LIMITS.requests);
     await this.#storage.set(KEY, state);
   }
 

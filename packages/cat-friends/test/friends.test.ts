@@ -8,14 +8,14 @@ import { sealPacket } from '../src/protocol/packet.ts';
 import { RelayClient } from '../src/protocol/relay.ts';
 import { openHome, textOf } from './fake-home.ts';
 import { startRelay } from './fake-relay.ts';
-import { befriend, twoFriends, write } from './two-friends.ts';
+import { befriend, online, twoFriends, until, write } from './two-friends.ts';
 
 test('an invite makes both homes friends once, and shares only the reception cat', async (t) => {
   const { ours, theirs, code, added } = await twoFriends(t);
   assert.deepEqual([added.added, added.cats], ['山上的猫咖', ['yanyan大名']]);
   const [us] = (await theirs.actions['catFriends.list']({})).friends;
   assert.deepEqual([us?.name, us?.cats], ['河边的猫咖', ['opus56大名']]);
-  await assert.rejects(ours.actions['catFriends.add']({ invite: code }, ours.says('work')), /已经用过/);
+  await assert.rejects(ours.actions['catFriends.add']({ code }, ours.says('work')), /已经用过/);
   assert.equal((await stat(join(ours.host.dataPath, 'identity.key'))).mode & 0o777, 0o600);
 });
 
@@ -41,7 +41,8 @@ test('an invite already given out still works after the home restarts, and so do
   };
   const { code } = await theirs.actions['catFriends.invite'](null, theirs.says('work'));
   const again = await restart(theirs);
-  assert.equal((await ours.actions['catFriends.add']({ invite: code }, ours.says('work'))).added, '山上的猫咖');
+  const added = await ours.actions['catFriends.add']({ code }, ours.says('work'));
+  assert.equal('added' in added && added.added, '山上的猫咖');
   await ours.stop();
   await restart(again);
   await ours.refresh();
@@ -62,7 +63,7 @@ test('a letter goes out only after the owner answers the draft, and only once', 
   assert.equal(theirs.letters.length, 1);
   const [letter] = theirs.letters;
   assert.equal(theirs.threads.get(letter?.threadId ?? '')?.title, '猫友 · 河边的猫咖');
-  assert.deepEqual([letter?.wake.catId, letter?.sender.name], ['yanyan', '河边的猫咖家的opus56大名']);
+  assert.equal(letter?.sender.name, '河边的猫咖家的opus56大名');
   assert.match(textOf(letter), /^喵，听得见吗？\n/);
   assert.ok(!JSON.stringify(relay.packets).includes('听得见'));
 });
@@ -76,7 +77,7 @@ test('a letter from outside cannot make a cat send, add or invite', async (t) =>
   const draft = await theirs.actions['catFriends.draft']({ friend: '河边的猫咖', text: '好的' }, woken);
   await assert.rejects(theirs.actions['catFriends.send']({ draftId: draft.draftId }, woken), /主人/);
   await assert.rejects(theirs.actions['catFriends.invite'](null, woken), /主人/);
-  await assert.rejects(theirs.actions['catFriends.add']({ invite: 'CAT-2222-3333' }, woken), /主人/);
+  await assert.rejects(theirs.actions['catFriends.add']({ code: 'CAT-2222-3333' }, woken), /主人/);
   await assert.rejects(
     theirs.actions['catFriends.send']({ draftId: draft.draftId }, { ...theirs.says(letter.threadId), ownerAuthProvenance: 'unknown' }),
     /主人/,
@@ -89,7 +90,7 @@ test('an answer returns to the conversation the question came from', async (t) =
   await (await write(ours, '山上的猫咖', '热区多宽？')).send();
   const friendThread = theirs.letters[0]?.threadId ?? '';
   await (await write(theirs, '河边的猫咖', '22px', friendThread)).send();
-  assert.deepEqual([ours.letters[0]?.threadId, ours.letters[0]?.wake.catId], ['work', 'opus56']);
+  assert.equal(ours.letters[0]?.threadId, 'work');
   await (await write(theirs, '河边的猫咖', '新话题', 'work')).send();
   assert.equal(ours.threads.get(ours.letters[1]?.threadId ?? '')?.title, '猫友 · 山上的猫咖');
 });
@@ -100,16 +101,17 @@ test('an approved letter still goes out after the exchange used up its hops', as
   assert.equal(theirs.letters.length, 8);
 });
 
-test('offline keeps the draft; it can be sent when the friend is back', async (t) => {
+test('a letter to someone offline waits, and leaves by itself when they are back', async (t) => {
   const { relay, ours, theirs } = await twoFriends(t);
   await theirs.stop();
-  while (relay.online() > 1) await new Promise((resolve) => setTimeout(resolve, 5));
-  const letter = await write(ours, '山上的猫咖', '在吗');
-  assert.equal((await letter.send()).result, 'offline');
-  assert.equal((await ours.actions['catFriends.list']({})).drafts.length, 1);
+  await online(relay, 1);
+  const outcome = await (await write(ours, '山上的猫咖', '在吗')).send();
+  assert.equal(outcome.result, 'offline');
+  assert.equal((await ours.actions['catFriends.list']({})).drafts[0]?.state, 'queued');
   await theirs.refresh();
-  while (relay.online() < 2) await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal((await letter.send()).result, 'delivered');
+  await until(() => theirs.letters.length === 1);
+  await until(async () => (await ours.actions['catFriends.list']({})).drafts.length === 0);
+  await ours.hourPasses();
   assert.equal(theirs.letters.length, 1);
 });
 
@@ -138,7 +140,7 @@ test('strangers, repeats and removed friends', async (t) => {
   const body = { reqId: newId('x_'), threadId: 'ft_x', hop: 1, text: '我是河边的' };
   const forged = { ...sealPacket(stranger, fromB64u(target.publicKey), 'message', body), fromDeviceId: usAtTheirs.deviceId };
   await assert.rejects(line.send(target.deviceId, forged), /refused/);
-  await assert.rejects(line.send(target.deviceId, sealPacket(stranger, fromB64u(target.publicKey), 'message', body)), /refused/);
+  await assert.rejects(line.send(target.deviceId, sealPacket(stranger, fromB64u(target.publicKey), 'message', body)), /unauthorized friend/);
 
   const original = relay.packets.find((p) => p.payload.kind === 'message');
   await line.send(target.deviceId, original?.payload);
