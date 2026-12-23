@@ -25,8 +25,8 @@ export interface CatFriendsHost {
       threadId: string;
       idempotencyKey: string;
       identity: string;
-      /** Without it the message lies in the conversation and no cat's turn starts. */
-      wake?: { catId: string };
+      /** Without it the message lies in the conversation and no cat's turn starts. Without `exact` another cat stands in when this one is away. */
+      wake?: { catId: string; exact: true };
       sender: { id: string; name: string };
       payload: {
         provenance: { epistemicStatus: 'observation' };

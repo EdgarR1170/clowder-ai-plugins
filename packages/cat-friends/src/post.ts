@@ -147,6 +147,7 @@ export class Post {
     const left = (arrived: boolean) =>
       this.#state
         .change((s) => noteSent(s, letter, sentAs))
+        .then(() => (letter.answers ? this.#show(letter, fromCatName, arrived) : undefined))
         .then(() => (arrived ? this.#state.deleteLetter(draftId) : undefined))
         .catch((error) => this.#home.host.log('error', 'cat friends: a letter that left stays listed as unknown', { error: String(error) }));
     const unknown = async (why: string) => {
@@ -180,6 +181,18 @@ export class Post {
       const next = kept ? '信留着，等他上线会自动寄出；不想寄了，请主人在设置页删掉' : '信也已经被主人在设置页删掉了';
       return { result: 'offline', to: friend.name, draftId, note: `对方不在线，或者我们没连上中继。${next}` };
     }
+  }
+
+  /** An answer the cat gave by itself is otherwise only in its tool call, where the owner would not look. */
+  async #show(letter: Letter, fromCatName: string | undefined, arrived: boolean): Promise<void> {
+    const head = `${fromCatName || '猫'}给${letter.to}家${letter.toCat}的回信，${arrived ? '已寄到' : '没等到对方确认，可能已经寄到'}：`;
+    await this.#home.host.messaging.send({
+      threadId: letter.threadId,
+      idempotencyKey: `cat-friends:sent:${letter.id}`,
+      identity: 'cat-friends',
+      sender: { id: 'cat-friends', name: '猫猫好友' },
+      payload: { provenance: { epistemicStatus: 'observation' }, elements: [{ elementId: letter.id, kind: 'text', payload: { text: `${head}\n\n${letter.text}` } }] },
+    });
   }
 }
 

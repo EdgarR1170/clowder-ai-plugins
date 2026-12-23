@@ -28,17 +28,21 @@ function asSeenByACat<A extends object>(actions: A): Told<A> {
 export async function openHome(homeName: string, receptionCat: string, relayUrl: string, options: Record<string, string> = {}) {
   const dataPath = await mkdtemp(join(tmpdir(), 'cat-friends-'));
   const stored = new Map<string, unknown>();
+  /** Cats the Host cannot reach right now. */
+  const away = new Set<string>();
   const threads = new Map<string, { title: string; createdBy: string }>(
     ['work', 'second'].map((id) => [id, { title: '干活的对话', createdBy: OWNER }]),
   );
   const messages = new Map<string, Message>();
   /** Letters from friends, as they lie in the conversations. */
   const letters: Letter[] = [];
+  /** What the plugin itself lays in a conversation for the owner to read. */
+  const shown: Letter[] = [];
   /** Everything that started a cat's turn. */
-  const rounds: (Letter & { wake: { catId: string } })[] = [];
+  const rounds: (Letter & { wake: { catId: string; exact: true } })[] = [];
   const config: Record<string, string> = { homeName, receptionCat, relayUrl, ...options };
   /** Things that go wrong in a real Host at the worst moment. */
-  const faults: { afterPlacing?: () => Promise<void>; beforeStoring?: (value: unknown) => void } = {};
+  const faults: { afterPlacing?: () => Promise<void>; beforeStoring?: (value: unknown) => void; afterOpening?: () => void } = {};
   let count = 0;
   const entry = (key: string) => (stored.has(key) ? { revision: 1, value: structuredClone(stored.get(key)) } : undefined);
   const host: CatFriendsHost = {
@@ -63,19 +67,22 @@ export async function openHome(homeName: string, receptionCat: string, relayUrl:
         const thread = threads.get(id);
         return thread ? { id, createdBy: thread.createdBy } : null;
       },
-      create: async ({ title }) => {
+      create: async ({ title, participants }) => {
+        if (participants?.some((id) => away.has(id))) throw new TypeError('preferredCats contains an unknown or unavailable cat');
         const id = `thread-${threads.size}`;
         threads.set(id, { title, createdBy: OWNER });
+        faults.afterOpening?.();
         return { id };
       },
     },
     messaging: {
       get: async (id) => messages.get(id) ?? null,
       send: async (input) => {
+        if (input.wake && away.has(input.wake.catId)) throw new Error('explicit plugin recipient is unavailable');
         const messageId = `m${++count}`;
         messages.set(messageId, { threadId: input.threadId, userId: OWNER, timestamp: Date.now(), from: { kind: 'plugin' } });
         if (input.wake) rounds.push({ ...input, wake: input.wake, messageId });
-        else letters.push({ ...input, messageId });
+        else (input.sender.id === 'cat-friends' ? shown : letters).push({ ...input, messageId });
         await faults.afterPlacing?.();
         return { messageId };
       },
@@ -96,11 +103,13 @@ export async function openHome(homeName: string, receptionCat: string, relayUrl:
   return {
     host,
     letters,
+    shown,
     rounds,
     config,
     threads,
     messages,
     faults,
+    away,
     actions: asSeenByACat(running.actions),
     settings: definition.settings(host).actions,
     stop: () => running.stop(),

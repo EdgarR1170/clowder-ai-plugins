@@ -1,3 +1,4 @@
+import { openConversation } from './conversation.ts';
 import type { CatFriendsHost } from './host.ts';
 import { keepExchange, MAX_HOPS } from './letters.ts';
 import { clean } from './names.ts';
@@ -65,7 +66,7 @@ export class Inbox {
   async #friendThread(friend: Friend, receptionCat: string): Promise<string> {
     const current = await this.#existing(friend.threadId);
     if (current) return current;
-    const { id } = await this.#host.threads.create({ title: `猫友 · ${friend.name}`, participants: [receptionCat] });
+    const id = await openConversation(this.#host, `猫友 · ${friend.name}`, receptionCat);
     await this.#state.change((s) => {
       for (const f of s.friends) if (f.deviceId === friend.deviceId) f.threadId = id;
     });
