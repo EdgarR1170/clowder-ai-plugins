@@ -206,15 +206,22 @@ private struct WidgetWebView: UIViewRepresentable {
         view.uiDelegate = context.coordinator
         context.coordinator.watch(view)
         context.coordinator.loaded = html
-        view.loadHTMLString(html, baseURL: nil)
+        let pages = PlainHTTPBlock.pages(on: view.configuration.userContentController) { [weak view] page in
+            view?.loadHTMLString(page, baseURL: nil)
+        }
+        context.coordinator.pages = pages
+        pages.show(html)
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.parent = self
-        guard context.coordinator.loaded != html else { return }
+        guard context.coordinator.loaded != html else {
+            context.coordinator.pages?.retry()
+            return
+        }
         context.coordinator.loaded = html
-        view.loadHTMLString(html, baseURL: nil)
+        context.coordinator.pages?.show(html)
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
@@ -224,6 +231,8 @@ private struct WidgetWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var parent: WidgetWebView
         var loaded: String?
+        /// Loads behind the plain-http rule (`PlainHTTPBlock`): nothing before it is on.
+        var pages: RuledPageLoader<WKContentRuleList>?
         var sizeWatch: NSKeyValueObservation?
 
         init(_ parent: WidgetWebView) { self.parent = parent }

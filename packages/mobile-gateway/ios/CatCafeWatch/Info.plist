@@ -5,14 +5,14 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Cat Café connects to the Cat Café on your Mac, the one your iPhone paired with.</string>
 	<!--
-	Same as the iPhone app: the gateway serves HTTPS with a self-signed certificate on the LAN,
-	reached by IP or its .local name, and the app accepts only the certificate whose SHA-256 the
-	phone handed over (PinnedTrustDelegate). NSAllowsLocalNetworking lifts ATS only for .local
-	names, unqualified names and IP addresses; NSAllowsArbitraryLoads is deliberately not set.
+	Same as the iPhone app: the gateway's certificates are pinned by SHA-256 (PinnedTrustDelegate), on the
+	LAN and on the relay line (a public address), and ATS would refuse the relay line's whatever the
+	delegate decides. NSAllowsArbitraryLoads turns ATS off; NSAllowsLocalNetworking must stay out, since
+	it makes watchOS ignore NSAllowsArbitraryLoads. The watch shows no web content.
 	-->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsLocalNetworking</key>
+		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
 </dict>
