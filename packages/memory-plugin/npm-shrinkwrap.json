@@ -1,15 +1,15 @@
 {
   "name": "@clowder-ai/memory-plugin",
-  "version": "0.1.0-candidate.66",
+  "version": "0.1.0-candidate.67",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "@clowder-ai/memory-plugin",
-      "version": "0.1.0-candidate.66",
+      "version": "0.1.0-candidate.67",
       "license": "MIT",
       "dependencies": {
-        "@clowder-ai/plugin-sdk": "0.3.0-beta.2-candidate.27",
+        "@clowder-ai/plugin-sdk": "0.3.0-beta.2-candidate.28",
         "better-sqlite3": "12.8.0"
       }
     },
@@ -27,9 +27,9 @@
       }
     },
     "node_modules/@clowder-ai/plugin-sdk": {
-      "version": "0.3.0-beta.2-candidate.27",
-      "resolved": "https://registry.npmjs.org/@clowder-ai/plugin-sdk/-/plugin-sdk-0.3.0-beta.2-candidate.27.tgz",
-      "integrity": "sha512-6wErRtOCUR1pPrrTklqW9vCnvthQ+F+MgKMVxSOYDKeBQlX7erFe9XH4l0dCPza5jtKgw6PDp+ZnpmIP59WCeQ==",
+      "version": "0.3.0-beta.2-candidate.28",
+      "resolved": "https://registry.npmjs.org/@clowder-ai/plugin-sdk/-/plugin-sdk-0.3.0-beta.2-candidate.28.tgz",
+      "integrity": "sha512-wwVv1l82TjLzdW8NpYI0omOIhG/Ja3sgNnZD/BwWal/dhVaUdToWWjVw/AAPEdiGFGw36xKtxOqAayzF0QIjWg==",
       "license": "MIT",
       "dependencies": {
         "@clowder-ai/plugin-contract": "0.4.0-candidate.0"

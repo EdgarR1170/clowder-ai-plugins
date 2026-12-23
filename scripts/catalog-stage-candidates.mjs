@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { validateManifest } from '../packages/plugin-contract/dist/index.js';
 import { assertPublishedArchive } from './catalog-activation.mjs';
+import { readHostContractCatalogs } from './catalog-host-contracts.mjs';
 import { assertReleasePlans } from './catalog-release.mjs';
 import { OFFICIAL_NPM_REGISTRY } from './registry-publish-compatibility.mjs';
 
@@ -26,7 +27,7 @@ function packedRepository(bytes) {
 export async function stageCatalogCandidates({ root = repoRoot, request, receiptDirectory = process.cwd(), now = Date.now() }) {
   assert.ok(Array.isArray(request?.packReceipts) && request.packReceipts.length > 0
     && request.packReceipts.every(path => typeof path === 'string' && path.length > 0), 'Pack receipts are required');
-  const { owner, reviewBy, sourceRef, reason, condition, packReceipts } = request;
+  const { owner, reviewBy, sourceRef, hostContract, reason, condition, packReceipts } = request;
   const candidatePath = join(root, 'catalog/candidate.json');
   const plansPath = join(root, 'catalog/release-plans.json');
   const [candidate, live, plans] = await Promise.all(
@@ -82,13 +83,15 @@ export async function stageCatalogCandidates({ root = repoRoot, request, receipt
     else entry.versions.unshift(row);
     Object.assign(entry, { name, description, icon });
 
-    const plan = { pluginId, version, integrity: artifact.integrity, disposition: 'defer', owner, reviewBy, sourceRef, reason, condition };
+    const plan = { pluginId, version, integrity: artifact.integrity, disposition: 'defer', owner, reviewBy, sourceRef,
+      ...(hostContract === undefined ? {} : { hostContract }), reason, condition };
     const existing = nextPlans.releases.find(release => release.pluginId === pluginId && release.version === version);
     if (existing) assert.deepEqual(existing, plan, `${pluginId}: existing release plan differs`);
     else nextPlans.releases.unshift(plan);
     staged.push(`${pluginId}@${version}`);
   }
-  assertReleasePlans(next, live, nextPlans, { now, baseCandidate: candidate, basePlans: plans });
+  assertReleasePlans(next, live, nextPlans, { now, baseCandidate: candidate, basePlans: plans,
+    hostCatalogs: await readHostContractCatalogs(root) });
   await writeFile(candidatePath, `${JSON.stringify(next, null, 2)}\n`);
   await writeFile(plansPath, `${JSON.stringify(nextPlans, null, 2)}\n`);
   return staged;

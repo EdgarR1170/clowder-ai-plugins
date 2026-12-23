@@ -259,6 +259,33 @@ test('stage candidate and defer from a verified pack without touching live disco
   assert.deepEqual(await Promise.all(['candidate', 'release-plans'].map(read)), staged);
 });
 
+test('staging works while another release waits for an exact Host contract, and can keep that destination', async t => {
+  const f = await fixture(t);
+  const pluginId = 'official.example', hostContract = '0.4.0-candidate.3';
+  const waiting = await f.release(pluginId, '0.1.0-alpha.2');
+  waiting.contractVersion = hostContract;
+  f.candidate.plugins[0].versions.unshift(waiting);
+  f.plans.releases.push({ ...f.plan(pluginId, waiting, 'defer'), hostContract });
+  await f.save();
+  await mkdir(join(f.root, 'catalog/host-contracts'));
+  await writeFile(join(f.root, `catalog/host-contracts/${hostContract}.json`), JSON.stringify({ schemaVersion: '1', plugins: [] }));
+  const version = '0.1.0-alpha.3';
+  await writeFile(join(f.root, 'package/plugin.yaml'), JSON.stringify({
+    pluginId, version, contractVersion: hostContract, name: 'Example', description: 'Same plugin',
+    features: [{ id: 'example', name: 'Example', resources: [] }],
+  }));
+  const { artifact } = await f.release(pluginId, version);
+  const bytes = f.archives.get(artifact.tarballUrl);
+  await writeFile(join(f.root, 'next.tgz'), bytes);
+  await writeFile(join(f.root, 'next.json'), JSON.stringify([{ name: artifact.packageName, version, filename: 'next.tgz',
+    size: bytes.length, integrity: artifact.integrity, shasum: artifact.shasum }]));
+  const request = { owner: 'codex', reviewBy: '2026-11-05T08:00:00Z', sourceRef: 'https://github.com/example/plugins/issues/1',
+    reason: 'Same wait.', condition: 'The matching Host is released.', hostContract, packReceipts: [join(f.root, 'next.json')] };
+  assert.deepEqual(await stageCatalogCandidates({ root: f.root, request, now }), [`${pluginId}@${version}`]);
+  const [plan] = JSON.parse(await readFile(join(f.root, 'catalog/release-plans.json'), 'utf8')).releases;
+  assert.equal(plan.version, version); assert.equal(plan.hostContract, hostContract);
+});
+
 
 test('PR base uses exact Git objects and rejects shell/option injection', async t => {
   const f = await fixture(t);

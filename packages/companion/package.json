@@ -1,6 +1,6 @@
 {
   "name": "@clowder-ai/companion",
-  "version": "0.1.0-alpha.50",
+  "version": "0.1.0-alpha.51",
   "description": "The desktop voice body for your Clowder companion",
   "license": "MIT",
   "type": "module",
@@ -35,7 +35,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/zts212653/clowder-ai-plugins.git",
+    "url": "https://github.com/zts212653/cat-cafe-plugins.git",
     "directory": "packages/companion"
   }
 }

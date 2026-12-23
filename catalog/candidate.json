@@ -26,6 +26,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.12",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/genoffice-docx",
+            "version": "0.1.0-alpha.12",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/genoffice-docx/-/genoffice-docx-0.1.0-alpha.12.tgz",
+            "integrity": "sha512-oOczzqziJaBzSkDWAKHa9cy8QG/sJvjIEQBvcLN+dsJfOzTq24GBja4lh+bkj6JM7OzgnMXr9Mmo44okN/SiQw==",
+            "shasum": "dcce221c10c10421aa97ae78e29ff1b8d1d3a534",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/genoffice-docx"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.11",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -188,6 +205,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.5",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/video-analysis",
+            "version": "0.1.0-alpha.5",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/video-analysis/-/video-analysis-0.1.0-alpha.5.tgz",
+            "integrity": "sha512-iSww4nSR5BERLbIopALs84wLoDpopa8HQELYTEW4nGC+t6o+bwOd5NVdhKOBIWdz+jkEkXzQ9zSFZ9xMlgPUaA==",
+            "shasum": "9d9f18204199b9ff0feac2dbbaa0a578d028b5db",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/video-analysis"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.4",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -298,6 +332,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.4",
+          "contractVersion": "0.2.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/video-generation",
+            "version": "0.1.0-alpha.4",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/video-generation/-/video-generation-0.1.0-alpha.4.tgz",
+            "integrity": "sha512-iwENgMnR8Sy9DKbkD0aH7LJhAoRE81uPETJspNIShVeOILxVHstw70OwZXkv52r1CwJhurSbdIhWBHTkli6XpQ==",
+            "shasum": "d06dda2208ac798154e2fbd235122fa84cff8818",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/video-generation"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.3",
           "contractVersion": "0.2.0",
           "manifestPath": "plugin.yaml",
@@ -392,6 +443,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.4",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/xiangqi",
+            "version": "0.1.0-alpha.4",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/xiangqi/-/xiangqi-0.1.0-alpha.4.tgz",
+            "integrity": "sha512-vQsXXVRKaP9BfO6yHfQCoGHmGVuELGa5TAwWQddVCHkyU43EEWwh7SlO+5VmbGJqLKBH2M2+/QkuaVnKvzUXFg==",
+            "shasum": "3e9ce446d75836cb5050b92386209e1e51d3dc5a",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/xiangqi"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.3",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -460,6 +528,23 @@
       },
       "versions": [
         {
+          "version": "0.2.0-alpha.7",
+          "contractVersion": "0.4.0-candidate.2",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/agent-a2a",
+            "version": "0.2.0-alpha.7",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/agent-a2a/-/agent-a2a-0.2.0-alpha.7.tgz",
+            "integrity": "sha512-/cKU70hklV2OKSpSv7/BTjvdpTKlZ8EzAnXErzzNN4sk2K5SWWpwlb6bVRvoTJObEE7hs7Qv9qhhJzxepIXxgA==",
+            "shasum": "9568f9cc4e3a0632fda37cf99b70b1a1fe960ae4",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/agent-a2a"
+            }
+          }
+        },
+        {
           "version": "0.2.0-alpha.6",
           "contractVersion": "0.4.0-candidate.2",
           "manifestPath": "plugin.yaml",
@@ -518,6 +603,23 @@
         "name": "Clowder AI"
       },
       "versions": [
+        {
+          "version": "0.2.0-alpha.14",
+          "contractVersion": "0.4.0-candidate.2",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/agent-agy",
+            "version": "0.2.0-alpha.14",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/agent-agy/-/agent-agy-0.2.0-alpha.14.tgz",
+            "integrity": "sha512-0iZJZD0ALECZsc5qRG8YkuUSVuk15rRV56jD8ZNGaNrm31Fv5oBFR32/kCLKw9BKxHKOfYCnf7lm4pR217TcPA==",
+            "shasum": "afc0dc6e4d0ac624458d205a6015a4def4a51064",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/agent-agy"
+            }
+          }
+        },
         {
           "version": "0.2.0-alpha.13",
           "contractVersion": "0.4.0-candidate.2",
@@ -595,6 +697,23 @@
         "name": "Clowder AI"
       },
       "versions": [
+        {
+          "version": "0.2.0-alpha.14",
+          "contractVersion": "0.4.0-candidate.2",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/agent-claude-code",
+            "version": "0.2.0-alpha.14",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/agent-claude-code/-/agent-claude-code-0.2.0-alpha.14.tgz",
+            "integrity": "sha512-pdXfMyIVM/hqekIkEKwpbSXEh6XWvSilGbQYXhKUkb9x3eEP3S+Y5bMZ1eX9HlfW7hxGlxFA5H+TyJdM9IaRPg==",
+            "shasum": "763bea2d8e43d7f657c216848520b15fd09232f6",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/agent-claude-code"
+            }
+          }
+        },
         {
           "version": "0.2.0-alpha.13",
           "contractVersion": "0.4.0-candidate.2",
@@ -690,6 +809,23 @@
       },
       "versions": [
         {
+          "version": "0.2.0-alpha.16",
+          "contractVersion": "0.4.0-candidate.2",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/agent-codex",
+            "version": "0.2.0-alpha.16",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/agent-codex/-/agent-codex-0.2.0-alpha.16.tgz",
+            "integrity": "sha512-3R1oQ5FBAhuqxPqImpzjnexxDBDnru1gmxjOC6cniywvhTcs0/UZntqlehwVlpU18AibZyFx08tAfqkbZWgXDA==",
+            "shasum": "c56643bf9a4531a83352cc554097dbc3b51a68e3",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/agent-codex"
+            }
+          }
+        },
+        {
           "version": "0.2.0-alpha.15",
           "contractVersion": "0.4.0-candidate.2",
           "manifestPath": "plugin.yaml",
@@ -766,6 +902,23 @@
         "name": "Clowder AI"
       },
       "versions": [
+        {
+          "version": "0.2.0-alpha.13",
+          "contractVersion": "0.4.0-candidate.2",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/agent-dsh",
+            "version": "0.2.0-alpha.13",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/agent-dsh/-/agent-dsh-0.2.0-alpha.13.tgz",
+            "integrity": "sha512-Q5kyTNEqrGA4/QXG9GSSHgApbaAbA+hnisB6hbOffNm/woC58NbeNDX8OKcuKLJwYnzLfhahEI7AXG04DeyLWw==",
+            "shasum": "0ba9ddbf7a69b08494a850f24b46e607d6ee03e5",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/agent-dsh"
+            }
+          }
+        },
         {
           "version": "0.2.0-alpha.12",
           "contractVersion": "0.4.0-candidate.2",
@@ -844,6 +997,23 @@
       },
       "versions": [
         {
+          "version": "0.2.0-alpha.15",
+          "contractVersion": "0.4.0-candidate.2",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/agent-kimi",
+            "version": "0.2.0-alpha.15",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/agent-kimi/-/agent-kimi-0.2.0-alpha.15.tgz",
+            "integrity": "sha512-7jJe6nxhlMS7BWvrP6IY/2g0uEDwwib3WyO6z3u/rwa1MKuXKe8+kdXXXgCVy2XppXi7P1Fxb2/QGV05/r9a0A==",
+            "shasum": "cd3eb04e0c555a62017c5784781bd437c9db333a",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/agent-kimi"
+            }
+          }
+        },
+        {
           "version": "0.2.0-alpha.14",
           "contractVersion": "0.4.0-candidate.2",
           "manifestPath": "plugin.yaml",
@@ -918,6 +1088,23 @@
       },
       "versions": [
         {
+          "version": "0.2.0-alpha.13",
+          "contractVersion": "0.4.0-candidate.2",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/agent-opencode",
+            "version": "0.2.0-alpha.13",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/agent-opencode/-/agent-opencode-0.2.0-alpha.13.tgz",
+            "integrity": "sha512-l+gum21NBh9gECGjG8E5z7+LchUBXFeCOuD85dwR9UN1qZUBW826HNo502FDh3Xx0EY2e6r+SofHuYWRtHlERw==",
+            "shasum": "fd81c7c325437d6d17fc2adc674148f2c8c2e57b",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/agent-opencode"
+            }
+          }
+        },
+        {
           "version": "0.2.0-alpha.12",
           "contractVersion": "0.4.0-candidate.2",
           "manifestPath": "plugin.yaml",
@@ -978,6 +1165,23 @@
         "work"
       ],
       "versions": [
+        {
+          "version": "0.1.0-alpha.39",
+          "contractVersion": "0.3.2-candidate.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/collective-connector",
+            "version": "0.1.0-alpha.39",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/collective-connector/-/collective-connector-0.1.0-alpha.39.tgz",
+            "integrity": "sha512-m39bGgfej9hnNBQihus6as7mleKqdPbdBkvQ7DNwHKM+/X/dwb+AttT3B9eTIGbsF5bI9Txcdw+GtxTb9BwYPw==",
+            "shasum": "3f5f62f0775e49d92b0293f6cd6b69b8b32c58e4",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/collective-connector"
+            }
+          }
+        },
         {
           "version": "0.1.0-alpha.38",
           "contractVersion": "0.3.2-candidate.0",
@@ -1416,6 +1620,23 @@
         "voice"
       ],
       "versions": [
+        {
+          "version": "0.1.0-alpha.51",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/companion",
+            "version": "0.1.0-alpha.51",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/companion/-/companion-0.1.0-alpha.51.tgz",
+            "integrity": "sha512-65kBj76BjjlgLWFoCtOei0caiZzRR/cNWHQaN62zn05p6bYw3SFOFgS+d18ad8w6Ca8/oi0AQCY9oX/cQaP51w==",
+            "shasum": "d28e975a0c4532e4a53019863a66742854370379",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/companion"
+            }
+          }
+        },
         {
           "version": "0.1.0-alpha.50",
           "contractVersion": "0.1.0",
@@ -2005,6 +2226,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.12",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/personal-chrome-companion",
+            "version": "0.1.0-alpha.12",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/personal-chrome-companion/-/personal-chrome-companion-0.1.0-alpha.12.tgz",
+            "integrity": "sha512-2SEmLZxJ6EPRVdUfts7xvYmrMPsUb8Pxr4ipeuwgfLZov20WvQCBmSyT1IuEdi2WtzvMjtgDNrBpbIMsNmLe8Q==",
+            "shasum": "15bdae3ca3d0893745811b458f57e73004d4aa6c",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/personal-chrome-companion"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.11",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -2217,6 +2455,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.9",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/connector-dingtalk",
+            "version": "0.1.0-alpha.9",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/connector-dingtalk/-/connector-dingtalk-0.1.0-alpha.9.tgz",
+            "integrity": "sha512-STfi4D1raB5EARPIHwQPvurt9ZMRwgyDCpZ3LlpQW+eHG2OLfLLdlwO4sVgH9GQcJGRpW88n7GKgjMFnsyG2JA==",
+            "shasum": "fc4dae65a47a4ae4e646861080669acc4bd9742e",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/connector-dingtalk"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.8",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -2361,6 +2616,23 @@
         "messaging"
       ],
       "versions": [
+        {
+          "version": "0.1.0-alpha.10",
+          "contractVersion": "0.2.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/connector-feishu",
+            "version": "0.1.0-alpha.10",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/connector-feishu/-/connector-feishu-0.1.0-alpha.10.tgz",
+            "integrity": "sha512-Fkn871M/rGvNdaCJmZYzrAqMRR5Y6EQrsMmS3MkNBYU4GZ+O4bvw5MfArketqeOA2qPT1PxE0JIHjJ36eS3Scw==",
+            "shasum": "2a55e6e6e357ba24f4d60161d937d87a609928ae",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/connector-feishu"
+            }
+          }
+        },
         {
           "version": "0.1.0-alpha.9",
           "contractVersion": "0.2.0",
@@ -2523,6 +2795,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.9",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/connector-telegram",
+            "version": "0.1.0-alpha.9",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/connector-telegram/-/connector-telegram-0.1.0-alpha.9.tgz",
+            "integrity": "sha512-6puBhTLacppZ8J4psUQDloq5D+2YcSzuF/pdyaAcPobQ0lpAjF72Bvzk796uqVQ8dXr0mf0uv9U3lP0VymZpqA==",
+            "shasum": "ba57049a781167b12598b3176b2be8f5177e36b4",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/connector-telegram"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.8",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -2666,6 +2955,23 @@
         "wecom"
       ],
       "versions": [
+        {
+          "version": "0.1.0-alpha.9",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/connector-wecom-agent",
+            "version": "0.1.0-alpha.9",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/connector-wecom-agent/-/connector-wecom-agent-0.1.0-alpha.9.tgz",
+            "integrity": "sha512-PWcYj5eJ+Np0NFH/I8KydEwcNCTeaLmvS/S7QP6h5T3kmabRmwQYf5wI0Oh2NEzwI46LlARM43OfmAWTplxEMg==",
+            "shasum": "010c24a7d4952250aae4d9dfb66da02e4f89e694",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/connector-wecom-agent"
+            }
+          }
+        },
         {
           "version": "0.1.0-alpha.8",
           "contractVersion": "0.1.0",
@@ -2812,6 +3118,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.9",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/connector-wecom-bot",
+            "version": "0.1.0-alpha.9",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/connector-wecom-bot/-/connector-wecom-bot-0.1.0-alpha.9.tgz",
+            "integrity": "sha512-Q4DmSO4x9F/H0Q4ve+24oq2S/9rA3yi1wsaKZJ0C7x4uF3UYPLFPF3qViHFqSsSuASamKUm5AkqSlwvnbK6pMQ==",
+            "shasum": "96f90a6aea30a7e579dc58526286b51298e56554",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/connector-wecom-bot"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.8",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -2957,6 +3280,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.9",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/connector-weixin",
+            "version": "0.1.0-alpha.9",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/connector-weixin/-/connector-weixin-0.1.0-alpha.9.tgz",
+            "integrity": "sha512-aE8AI/A9I/YUetlfmvVjjU3IpsDsQDhISJmrsW1AjF53dBi4xuFFsbsb1afG4DhrxvgLyHWqJhD1S9qG+slVYg==",
+            "shasum": "77c81dd7bfb4fa5eb3a27d5dcecde9b294d95f02",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/connector-weixin"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.8",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -3100,6 +3440,23 @@
         "xiaoyi"
       ],
       "versions": [
+        {
+          "version": "0.1.0-alpha.9",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/connector-xiaoyi",
+            "version": "0.1.0-alpha.9",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/connector-xiaoyi/-/connector-xiaoyi-0.1.0-alpha.9.tgz",
+            "integrity": "sha512-voKtXJ4tgXQ1qv4NvcGrNkvefIXmOAqHbrZCJEVy3AXM+TGDvWmyunZjrzDje13pgOMOBx9AqjfEt9e7aYLJ7g==",
+            "shasum": "f8ca428f38b070eee1a228eba23e278887952dc3",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/connector-xiaoyi"
+            }
+          }
+        },
         {
           "version": "0.1.0-alpha.8",
           "contractVersion": "0.1.0",
@@ -3246,6 +3603,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.6",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/enterprise-workflow",
+            "version": "0.1.0-alpha.6",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/enterprise-workflow/-/enterprise-workflow-0.1.0-alpha.6.tgz",
+            "integrity": "sha512-SSuntiIej7bc8qthAZNN/4zExuhO0neAg/Q6Y+Og20k1hvg2CROtbcBU3vW0vEL3kaSgsVvT7SswqrYCkRHe/Q==",
+            "shasum": "464d25b8b43fddd4dfa06e45be39f5b997feb4eb",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/enterprise-workflow"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.5",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -3340,6 +3714,23 @@
         "问题反馈"
       ],
       "versions": [
+        {
+          "version": "0.1.1-alpha.4",
+          "contractVersion": "0.4.0-candidate.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/feedback",
+            "version": "0.1.1-alpha.4",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/feedback/-/feedback-0.1.1-alpha.4.tgz",
+            "integrity": "sha512-dT2kRBrzq2nXG76MTmp9j8zlTQqmohDnZHDmOzNohB9SQLG9eXNeHBlqQOVgH8JfJaV+DHmfqoYoXvCggLI5Dg==",
+            "shasum": "d07297d39749f9c5321d3eb5f16475d208e7b5cf",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/feedback"
+            }
+          }
+        },
         {
           "version": "0.1.1-alpha.3",
           "contractVersion": "0.4.0-candidate.0",
@@ -3448,6 +3839,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.14",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/feishu-meeting-intake",
+            "version": "0.1.0-alpha.14",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/feishu-meeting-intake/-/feishu-meeting-intake-0.1.0-alpha.14.tgz",
+            "integrity": "sha512-OqGrVNXZOD7jH7WAKT/MZEEu9EwGhDctg5NQ3kxXL/j1f8IMw0Hc3vAHNnG3lPsruQJIQ+HmPTj1LOClX+BktQ==",
+            "shasum": "b0723452959d076c3871efe387662ed1b0bb1446",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/feishu-meeting-intake"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.13",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -3509,6 +3917,23 @@
         "schedule"
       ],
       "versions": [
+        {
+          "version": "0.1.0-alpha.52",
+          "contractVersion": "0.3.2-candidate.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/github-operations",
+            "version": "0.1.0-alpha.52",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/github-operations/-/github-operations-0.1.0-alpha.52.tgz",
+            "integrity": "sha512-++pb9mCQPO0qQr3DVa5u1S/MFUUF+cvOUUoe2GcDjGnmSRU1dFP2z7R0qpjSmnHYBzEgdBoF0tQHrtbn1e3oXg==",
+            "shasum": "dbeadaf99fd17f9f3d8ef47e0b31518d80a6edd3",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/github-operations"
+            }
+          }
+        },
         {
           "version": "0.1.0-alpha.51",
           "contractVersion": "0.3.2-candidate.0",
@@ -3961,6 +4386,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-candidate.67",
+          "contractVersion": "0.4.0-candidate.3",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/memory-plugin",
+            "version": "0.1.0-candidate.67",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/memory-plugin/-/memory-plugin-0.1.0-candidate.67.tgz",
+            "integrity": "sha512-FZBF/qmhIiMZ/KVyvjEaEE0LHMwUDImAAObtXHZ5+9gY7DUhWTv8Smb/IhqW3gxKyIZrIDIfogItP/1Ha+gyeA==",
+            "shasum": "3032e5802daeca55c81dd940f97ca3255ef63a56",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/memory-plugin"
+            }
+          }
+        },
+        {
           "version": "0.1.0-candidate.66",
           "contractVersion": "0.4.0-candidate.3",
           "manifestPath": "plugin.yaml",
@@ -4327,6 +4769,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.1-alpha.2",
+          "contractVersion": "0.4.0-candidate.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/quick-phrases",
+            "version": "0.1.1-alpha.2",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/quick-phrases/-/quick-phrases-0.1.1-alpha.2.tgz",
+            "integrity": "sha512-7oVfQDR0QusG0ZfREU0iwlgzEEreG2ndZx/5QBLsbXfHSm39OyooSMJ+IzoEWLko0KxeUuEFJ8bJ7SMuaFy7iA==",
+            "shasum": "c986a77ce5dc0ebc79de839cbea7c523d1d15532",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/quick-phrases"
+            }
+          }
+        },
+        {
           "version": "0.1.1-alpha.1",
           "contractVersion": "0.4.0-candidate.0",
           "manifestPath": "plugin.yaml",
@@ -4421,6 +4880,23 @@
         "工作树"
       ],
       "versions": [
+        {
+          "version": "0.1.0-alpha.28",
+          "contractVersion": "0.4.0-candidate.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/storage-governance",
+            "version": "0.1.0-alpha.28",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/storage-governance/-/storage-governance-0.1.0-alpha.28.tgz",
+            "integrity": "sha512-O/15ok0xB09xYibteakhyIVYq4TjdBu7h3BPyrpoXa+VUIB+8XXw475Uv21V76ZfELlVShlZjJuhAyQR4aCJbQ==",
+            "shasum": "519bc40f6ad32ff80696376af5c4faa767106370",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/storage-governance"
+            }
+          }
+        },
         {
           "version": "0.1.0-alpha.27",
           "contractVersion": "0.4.0-candidate.0",
@@ -4532,6 +5008,23 @@
       ],
       "versions": [
         {
+          "version": "0.1.0-alpha.8",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/wechat-visible-reader",
+            "version": "0.1.0-alpha.8",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/wechat-visible-reader/-/wechat-visible-reader-0.1.0-alpha.8.tgz",
+            "integrity": "sha512-c/VjIjRODd7fxLlOZKmL0ZSFy4cUUEX4zF9xE7ZNSq858Ct0hU4QFFv1puPRAKh4D4pD3iZQ98tHKBCbCqqnlg==",
+            "shasum": "7d3f3175fd65e280c5d8e9c3456ceada2b98486e",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/wechat-visible-reader"
+            }
+          }
+        },
+        {
           "version": "0.1.0-alpha.7",
           "contractVersion": "0.1.0",
           "manifestPath": "plugin.yaml",
@@ -4641,6 +5134,23 @@
         "weixin"
       ],
       "versions": [
+        {
+          "version": "0.1.0-alpha.8",
+          "contractVersion": "0.1.0",
+          "manifestPath": "plugin.yaml",
+          "artifact": {
+            "kind": "npm",
+            "packageName": "@clowder-ai/weixin-mp",
+            "version": "0.1.0-alpha.8",
+            "tarballUrl": "https://registry.npmjs.org/@clowder-ai/weixin-mp/-/weixin-mp-0.1.0-alpha.8.tgz",
+            "integrity": "sha512-rdEY8fwCyj5KT+PSWwMV68eYJgSilQBtS9+x9pra5DWV9Vw2CdQfnBJMJlCWJbwfM9F17DD15lcpL8uc2J267g==",
+            "shasum": "87028af2dd45251144700c6fbd11808652337fa2",
+            "provenance": {
+              "repository": "https://github.com/zts212653/cat-cafe-plugins",
+              "sourceDirectory": "packages/weixin-mp"
+            }
+          }
+        },
         {
           "version": "0.1.0-alpha.7",
           "contractVersion": "0.1.0",

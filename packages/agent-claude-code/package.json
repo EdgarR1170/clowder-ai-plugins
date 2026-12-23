@@ -1,12 +1,12 @@
 {
   "name": "@clowder-ai/agent-claude-code",
-  "version": "0.2.0-alpha.13",
+  "version": "0.2.0-alpha.14",
   "description": "Adapt native Claude Code CLI and SDK sessions.",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/zts212653/clowder-ai-plugins.git",
+    "url": "https://github.com/zts212653/cat-cafe-plugins.git",
     "directory": "packages/agent-claude-code"
   },
   "exports": {

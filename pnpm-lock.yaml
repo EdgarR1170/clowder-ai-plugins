@@ -590,7 +590,7 @@ importers:
   packages/memory-plugin:
     dependencies:
       '@clowder-ai/plugin-sdk':
-        specifier: 0.3.0-beta.2-candidate.27
+        specifier: 0.3.0-beta.2-candidate.28
         version: link:../plugin-sdk
       better-sqlite3:
         specifier: 12.8.0
