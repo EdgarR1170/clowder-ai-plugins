@@ -132,6 +132,33 @@ gateway itself, without the phone. One watch per phone: asking again replaces th
 stops working at once. Revoking the phone on the settings page revokes the watch it paired too (a lost phone
 takes the key it handed out with it); revoking the watch leaves the phone.
 
+## Relay line
+
+Besides the LAN and the tunnel, the gateway can keep a third way in: a relay server it reaches over ssh. It is off
+unless switched on in the plugin settings (`relayEnabled`; `relayAddress` as `host:port`, port 1024 to 65535;
+`relayLogin` as `user@host`).
+
+- The gateway holds one ssh session to the relay server with a key of its own (`<plugin data>/relay/id_ed25519`,
+  mode 600, never shown or logged). The server's `authorized_keys` line pins the one command that key may run: a
+  fixed forwarder file owned by root, started as `nobody`. ssh is asked for no forwarding of any kind.
+- The forwarder listens on the relay's public port. A connection whose first record is a TLS ClientHello (with the
+  configured name as SNI when the relay address is a hostname) and that finishes its handshake within 5 s is carried
+  to this Mac over the session's own stdin/stdout. Anything else is closed and only counted. One source address may
+  hold 16 connections and open new ones from a bucket of 20 refilled every 2 s.
+- Frames on the session: kind (1 byte), connection id (4), payload length (4), payload. `OPEN` 1, `DATA` 2,
+  `CLOSE` 3, `NOTE` 4 (JSON status from the forwarder), `CREDIT` 5 (4-byte count). A payload is at most 64 KB; each
+  connection has 256 KB in flight each way, given back by `CREDIT` once written out, so a connection that stops
+  reading stalls only itself. Frames for an unknown connection are dropped.
+- On the Mac each connection goes to the gateway's relay listener on `127.0.0.1`: the same routes and device keys,
+  behind the **relay certificate**, a separate self-signed certificate with a random name and no hostname or address
+  in it. The phone's TLS runs end to end with that listener; the relay server sees only ciphertext.
+- `GET /v1/routes` tells a paired device where the relay is and which certificate to pin there. It is read over a
+  line the app already trusts (the LAN or the tunnel), so the relay certificate is never taken on first use.
+- In the app, 设置 → 线路 (shown only for a gateway behind a tunnel) offers 自动, the relay and the tunnel, each with
+  how long a small request took on it just now or 「不通」. 自动 tries the line that answered faster first and the
+  other after it; the other two use that line alone. The relay's address and certificate are kept with the pairing.
+  A gateway reached on the LAN is not affected.
+
 ## Endpoints
 
 | Method and path | Purpose |
@@ -160,6 +187,7 @@ takes the key it handed out with it); revoking the watch leaves the phone.
 | `POST /v1/focus` | `{"conversationId": "..." \| null}`: which conversation is open in the foreground, so `delta` events are sent for it, background arrivals count unread, and a paired iPhone's foreground focus suppresses duplicate watch reply haptics (`phoneFocused`). The iPhone sends `null` when entering the background and restores its open conversation on returning to the foreground. Closing a device's last open `/v1/events` stream also releases its focus on the gateway (overlapping reconnect streams keep it until every stream for that device closes), and clients resend focus when a new event stream opens |
 | `GET /v1/avatars/:catId` | The cat's avatar image, at most 256 px on its longer side (PNG) |
 | `GET /v1/media?u=<host path>` | A picture of a message (an `images` block's `src`, used as given), with any paired key, phone's or watch's. `u` is a host path the gateway serves, exactly one of: `/uploads/<name>` with `<name>` of the characters `A-Z a-z 0-9 . _ -` and not `.` or `..`; `/api/workspace/file/raw?<query>` with a non-empty query (no control characters, no `#`); `/api/content-publications/work%3A<64 lowercase hex>/media/<n>` (`n` a positive integer). Anything else is `400 bad_media_path`. The gateway fetches it from the host with the owner session. The host's `200` with an `image/*` type → `200` with that `content-type`, `content-length`, `cache-control` and the bytes. `cache-control` says whether and how long the app may keep the picture, never looser than the host's: the host's `no-store` (work media: a work can be withdrawn) → `private, no-store`; an upload, which never changes → `private, max-age=86400`, the app may keep it that long and no longer; anything else (a workspace file, which can be written over) → `private, no-cache`. A picture not kept is asked for again when shown later; host `404`, `403` (a work withdrawn) or `410` → `404 media_not_found`, and the app stops showing it; a `200` that is not an image (a video work, say) → `415 not_an_image`, its bytes not read; more than 25 MB → `502 media_too_large`; any other answer → `502 upstream_error`; no answer → `503 upstream_unavailable` |
+| `GET /v1/routes` | The other ways in this gateway offers → `{"relay": {"host", "port", "fingerprint", "label"?} \| null}`: the relay line's address, the SHA-256 of the relay certificate (lowercase hex) and, when the setting `relayLabel` names it, what the app calls the line (at most 12 characters); `null` while the relay is off (see "Relay line"). Any paired key |
 | `GET /v1/events` | Server-Sent Events, see below. Reconnect with `Last-Event-ID` |
 
 ## Objects

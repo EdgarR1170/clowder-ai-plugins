@@ -30,14 +30,17 @@ public enum GatewayError: Error, Equatable, Sendable {
 
 /// Talks to the mobile gateway over HTTPS with the pinned certificate.
 /// Tries the LAN IP first and then the `.local` name, and remembers the one that answered;
-/// behind a tunnel it talks to the tunnel's hostname alone, checked by the system's trust store.
+/// behind a tunnel it talks to the tunnel's hostname, checked by the system's trust store, and to the relay line
+/// when the gateway has one, as the owner chose (GatewayClient+Lines.swift).
 public final class GatewayClient: @unchecked Sendable {
     public let endpoint: GatewayEndpoint
     private let deviceKey: String?
-    private let trust: PinnedTrustDelegate
-    private let session: URLSession
+    let trust: PinnedTrustDelegate
+    let session: URLSession
     private let streamSession: URLSession
-    private let preferredBase = OSAllocatedUnfairLock<URL?>(initialState: nil)
+    let preferredBase = OSAllocatedUnfairLock<URL?>(initialState: nil)
+    /// The relay line, the owner's choice of line and the last measurement (GatewayClient+Lines.swift).
+    let lines = OSAllocatedUnfairLock(initialState: LineState())
     let decoder = JSONDecoder()
     let encoder = SendLimits.makeWireEncoder()
 
@@ -79,6 +82,11 @@ public final class GatewayClient: @unchecked Sendable {
         streamConfig.waitsForConnectivity = false
         streamConfig.requestCachePolicy = .reloadIgnoringLocalCacheData
         streamSession = URLSession(configuration: streamConfig, delegate: trust, delegateQueue: nil)
+        // A relay kept with the pairing is used from launch; `GET /v1/routes` refreshes it.
+        if endpoint.tunnelHost != nil, let relay = endpoint.relay, relay.baseURL != nil {
+            trust.pinRelay(relay)
+            lines.withLock { $0.relay = relay }
+        }
     }
 
     deinit {
@@ -559,12 +567,12 @@ public final class GatewayClient: @unchecked Sendable {
     // MARK: Plumbing
 
     private func orderedBases() -> [URL] {
-        let all = endpoint.baseURLs
+        let all = lineBases()
         guard let preferred = preferredBase.withLock({ $0 }), let index = all.firstIndex(of: preferred) else { return all }
         return [all[index]] + all.enumerated().filter { $0.offset != index }.map(\.element)
     }
 
-    private func makeRequest(_ method: String, base: URL, path: [String], query: [URLQueryItem], body: Data?,
+    func makeRequest(_ method: String, base: URL, path: [String], query: [URLQueryItem], body: Data?,
                              headers: [String: String] = [:], authorized: Bool, timeout: TimeInterval) -> URLRequest {
         var components = URLComponents(url: base, resolvingAgainstBaseURL: false)!
         var segmentAllowed = CharacterSet.urlPathAllowed

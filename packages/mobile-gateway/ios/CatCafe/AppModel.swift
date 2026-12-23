@@ -132,6 +132,12 @@ final class AppModel {
     @ObservationIgnored let avatars = AvatarCache()
     @ObservationIgnored let pictures = PictureCache()
     @ObservationIgnored private let pairingStore = PairingStore()
+    /// 设置 → 线路, for a Mac behind a tunnel (AppModel+Lines.swift): the owner's choice, the last timing of each
+    /// line, and the line that answered faster.
+    var lineChoice: Line = AppModel.savedLineChoice()
+    var lineReadings: [Line: LineReading] = [:]
+    var lineFaster: Line?
+    @ObservationIgnored var linesRefreshing = false
     @ObservationIgnored private let watchLink = WatchLink()
     @ObservationIgnored private var stores: [String: ConversationStore] = [:]
     @ObservationIgnored private var eventTask: Task<Void, Never>?
@@ -206,6 +212,7 @@ final class AppModel {
         watchLink.installed = { [weak self] in self?.watchInstalled = $0 }
         if let paired { watchAsked = WatchKeyAsks().isPending(phoneDeviceId: paired.deviceId) }
         watchLink.activate()
+        applyLineChoice()
         refreshEarlier()
     }
 
@@ -233,6 +240,9 @@ final class AppModel {
         lastEventId = nil
         paired = gateway
         client = GatewayClient(endpoint: link.endpoint, deviceKey: response.deviceKey)
+        lineReadings = [:]
+        lineFaster = nil
+        applyLineChoice()
         avatars.client = client
         avatars.clear()
         pictures.client = client
@@ -582,7 +592,16 @@ final class AppModel {
         Task { await refreshHome() }
         Task { await refreshCats() }
         Task { await todo.refresh(client: client, fresh: false) }
+        Task { await refreshLines() }
         if eventTask == nil { startEvents() }
+    }
+
+    /// The gateway's relay line, kept with the pairing so the next launch can use it at once.
+    func keepRelay(_ route: RelayRoute?) {
+        guard var gateway = paired, gateway.endpoint.relay != route else { return }
+        gateway.endpoint.relay = route
+        paired = gateway
+        pairingStore.update(gateway)
     }
 
     func enterBackground() {

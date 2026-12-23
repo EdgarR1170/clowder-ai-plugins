@@ -12,13 +12,17 @@ public struct GatewayEndpoint: Codable, Hashable, Sendable {
     /// The tunnel's hostname (`pub` in the pairing link). When set, the gateway is reached at `https://<it>` only,
     /// and its certificate (the tunnel's, publicly issued) is checked by the system instead of the fingerprint.
     public var publicHost: String?
+    /// The gateway's relay line (`GET /v1/routes`), kept with the pairing so the phone can use it from launch.
+    /// Only a gateway behind a tunnel uses it.
+    public var relay: RelayRoute?
 
-    public init(host: String?, ip: String?, port: Int, fingerprint: String, publicHost: String? = nil) {
+    public init(host: String?, ip: String?, port: Int, fingerprint: String, publicHost: String? = nil, relay: RelayRoute? = nil) {
         self.host = host
         self.ip = ip
         self.port = port
         self.fingerprint = CertificatePin.normalize(fingerprint)
         self.publicHost = publicHost
+        self.relay = relay
     }
 
     /// The public hostname, when there is one.

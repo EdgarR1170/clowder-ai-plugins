@@ -2360,6 +2360,9 @@ class Handler(BaseHTTPRequestHandler):
                                         "sessionId": "example-session"})
         if parts == ["v1", "cats"]:
             return self.send_json(200, {"cats": MENTION_CATS})
+        if parts == ["v1", "routes"]:
+            # No relay line here: the mock is one address (protocol "Relay line").
+            return self.send_json(200, {"relay": None})
         if parts == ["v1", "ui", "shell-copy"]:
             if self.headers.get("If-None-Match") == STATE.shell_copy_etag:
                 self.send_response(304)

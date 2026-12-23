@@ -1,5 +1,5 @@
 import { chmod, link, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { X509Certificate } from 'node:crypto';
+import { randomBytes, X509Certificate } from 'node:crypto';
 import { join } from 'node:path';
 import { certificateFingerprint, createSelfSignedCertificate } from './x509.js';
 
@@ -11,6 +11,7 @@ import { certificateFingerprint, createSelfSignedCertificate } from './x509.js';
 export const CERT_VALID_DAYS = 825;
 const RENEW_BEFORE_MS = 7 * 24 * 60 * 60 * 1000;
 const FILE = 'gateway.pem';
+const RELAY_FILE = 'relay.pem';
 
 export interface GatewayCertificate {
   readonly key: string;
@@ -54,21 +55,49 @@ export async function ensureCertificate(
   names: CertificateNames,
   now: number = Date.now(),
 ): Promise<GatewayCertificate> {
+  return ensureBundle(dataPath, FILE, now, () =>
+    createSelfSignedCertificate({
+      commonName: `${names.hostname} Cat Café mobile gateway`,
+      dnsNames: [`${names.hostname}.local`, 'localhost'],
+      ipAddresses: [...names.ipAddresses, '127.0.0.1'],
+      notBefore: new Date(now - 60_000),
+      validDays: CERT_VALID_DAYS,
+    }),
+  );
+}
+
+/**
+ * The certificate the gateway shows on the relay line only. The relay's public port answers anyone who knocks, so
+ * this one says nothing about this Mac: its name is random and it lists no host name and no address. Phones learn
+ * its fingerprint from `GET /v1/routes` over a line they already trust.
+ */
+export async function ensureRelayCertificate(dataPath: string, now: number = Date.now()): Promise<GatewayCertificate> {
+  return ensureBundle(dataPath, RELAY_FILE, now, () =>
+    createSelfSignedCertificate({
+      commonName: randomBytes(8).toString('hex'),
+      dnsNames: [],
+      ipAddresses: [],
+      notBefore: new Date(now - 60_000),
+      validDays: CERT_VALID_DAYS,
+    }),
+  );
+}
+
+async function ensureBundle(
+  dataPath: string,
+  file: string,
+  now: number,
+  make: () => { keyPem: string; certPem: string },
+): Promise<GatewayCertificate> {
   const dir = join(dataPath, 'tls');
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await chmod(dir, 0o700);
-  const path = join(dir, FILE);
+  const path = join(dir, file);
   const existing = await readExisting(path);
   if (existing && existing.notAfter - now > RENEW_BEFORE_MS) return existing;
 
-  const created = createSelfSignedCertificate({
-    commonName: `${names.hostname} Cat Café mobile gateway`,
-    dnsNames: [`${names.hostname}.local`, 'localhost'],
-    ipAddresses: [...names.ipAddresses, '127.0.0.1'],
-    notBefore: new Date(now - 60_000),
-    validDays: CERT_VALID_DAYS,
-  });
-  const temp = join(dir, `${FILE}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
+  const created = make();
+  const temp = join(dir, `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
   await writeFile(temp, created.keyPem + created.certPem, { mode: 0o600 });
   await chmod(temp, 0o600);
   try {

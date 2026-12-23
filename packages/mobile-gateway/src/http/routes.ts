@@ -67,6 +67,8 @@ export interface RouteServices {
   readonly webBase: string;
   /** Makes the small PNG the phone gets for a cat avatar. */
   readonly resizeAvatar: AvatarResizer;
+  /** The relay line when it is switched on (F124 709): where to dial and the certificate to pin there. */
+  readonly relayRoute?: () => { readonly host: string; readonly port: number; readonly fingerprint: string } | null;
   readonly log: Logger;
   readonly now: () => number;
 }
@@ -723,6 +725,11 @@ export function createRoutes(s: RouteServices) {
     }
     if (path.startsWith('/v1/speech/')) {
       return serveSpeech(s, req, res, path, device, () => requireNotRevoked(device));
+    }
+    // The other ways to this gateway besides the one the phone paired with; also what the phone times each line by.
+    if (method === 'GET' && path === '/v1/routes') {
+      requireNotRevoked(device);
+      return sendJson(res, 200, { relay: s.relayRoute?.() ?? null });
     }
     if (method === 'POST' && path === '/v1/devices/watch') return pairWatch(device, req, res);
     if (method === 'GET' && path === '/v1/events') {

@@ -563,6 +563,7 @@ struct SettingsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     macSection
+                    if app.linesShown { LinesSection() }
                     EarlierPairingSection()
                 }
                 .padding(.horizontal, 16)

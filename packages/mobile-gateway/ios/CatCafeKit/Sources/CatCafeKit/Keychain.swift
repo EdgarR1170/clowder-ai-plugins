@@ -92,6 +92,12 @@ public struct PairingStore: Sendable {
         UserDefaults.standard.set(try JSONEncoder().encode(gateway), forKey: defaultsKey)
     }
 
+    /// Rewrites what is kept about the Mac (its relay line, say) and leaves the device key as it is.
+    public func update(_ gateway: PairedGateway) {
+        guard let data = try? JSONEncoder().encode(gateway) else { return }
+        UserDefaults.standard.set(data, forKey: defaultsKey)
+    }
+
     public func clear() {
         try? keychain.delete(keyAccount)
         UserDefaults.standard.removeObject(forKey: defaultsKey)
