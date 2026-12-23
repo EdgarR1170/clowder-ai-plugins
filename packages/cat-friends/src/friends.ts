@@ -2,13 +2,14 @@ import { Befriend } from './befriend.ts';
 import { Home } from './home.ts';
 import type { CatFriendsHost } from './host.ts';
 import { loadIdentity } from './identity.ts';
-import { Inbox } from './inbox.ts';
+import { Inbox, readLetter } from './inbox.ts';
 import { describe } from './letters.ts';
 import { Post } from './post.ts';
 import { friendIdOf } from './protocol/card.ts';
 import { fromB64u } from './protocol/keys.ts';
 import { NOT_A_FRIEND, openPacket, PacketError, sealPacket, type WirePacket } from './protocol/packet.ts';
 import { RelayClient } from './protocol/relay.ts';
+import { Rooms } from './rooms.ts';
 import { Rounds } from './rounds.ts';
 import { StateStore } from './state.ts';
 
@@ -19,6 +20,7 @@ const DEFAULT_ROUND_MINUTES = 60;
 export class CatFriends {
   readonly #home: Home;
   readonly #inbox: Inbox;
+  readonly #rooms: Rooms;
   readonly befriend: Befriend;
   readonly post: Post;
   readonly #rounds: Rounds;
@@ -28,7 +30,8 @@ export class CatFriends {
     this.#home = new Home(host, state);
     this.#inbox = new Inbox(host, state);
     this.befriend = new Befriend(this.#home);
-    this.post = new Post(this.#home);
+    this.#rooms = new Rooms(this.#home, this.#inbox);
+    this.post = new Post(this.#home, this.#rooms);
     this.#rounds = new Rounds(this.#home);
   }
 
@@ -62,6 +65,7 @@ export class CatFriends {
       watch: () => home.watched,
       receive: (payload) => this.#receive(payload),
       onPresence: (id, online) => this.#presence(id, online),
+      onRooms: () => void this.#rooms.catchUp(),
       log: (level, message, fields) => home.host.log(level, message, fields),
     });
     home.problem = null;
@@ -78,8 +82,10 @@ export class CatFriends {
     this.#home.problem = '插件没有在运行';
   }
 
-  /** Runs every few minutes at no model cost: sends letters that were waiting, and starts a round when one is due. */
+  /** Runs every few minutes at no model cost: fetches and sends what was waiting, finds out about what nobody confirmed, and starts a round when one is due. */
   async tick(now?: number) {
+    await this.#rooms.catchUp();
+    await this.post.settle(now);
     await this.post.flush();
     return await this.#rounds.walk(now);
   }
@@ -147,7 +153,7 @@ export class CatFriends {
     const card = await this.#home.card();
     if (packet.kind === 'ping') return answer(card);
     if (packet.kind !== 'message') throw new PacketError('unexpected packet');
-    await this.#inbox.place(friend.deviceId, packet.body, settings.receptionCat);
+    await this.#inbox.place(friend.deviceId, readLetter(packet.body), settings.receptionCat);
     return answer({ accepted: true, targetCat: card.cats[0]?.name, cats: card.cats });
   }
 }

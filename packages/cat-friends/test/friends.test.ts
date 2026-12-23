@@ -154,3 +154,12 @@ test('strangers, repeats and removed friends', async (t) => {
   assert.match(JSON.stringify(refused), /把我们删了/);
   assert.equal(theirs.letters.length, 1);
 });
+
+test('a home that is stopped while it still connects does not turn up at the relay afterwards', async (t) => {
+  const relay = await startRelay();
+  t.after(() => relay.close());
+  const home = await openHome('河边的猫咖', 'opus56', relay.url);
+  await home.stop();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(relay.online(), 0);
+});

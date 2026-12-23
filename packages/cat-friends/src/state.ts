@@ -1,4 +1,5 @@
 import type { CatFriendsHost } from './host.ts';
+import type { RoomKey } from './protocol/rooms.ts';
 import { Refusal } from './refusal.ts';
 
 export interface RemoteCat {
@@ -17,12 +18,24 @@ export interface Friend {
   threadId?: string;
 }
 
-/** One exchange with a friend. Replies follow it back to the conversation it belongs to. */
-export interface Exchange {
+/** Where the next letter goes: an exchange of letters, or the room with this ID, which has no last hop. */
+export interface Link {
   id: string;
+  hop: number;
+  room?: true;
+}
+
+/** A room for two that a friend opened. */
+export interface Room extends RoomKey {
+  deviceId: string;
+  /** The last thing said there that we have read. */
+  seq: number;
+}
+
+/** One exchange with a friend. Replies follow it back to the conversation it belongs to. */
+export interface Exchange extends Link {
   deviceId: string;
   threadId: string;
-  hop: number;
   at: number;
   /** The friend has written in it, so there may be something to answer. */
   heard?: boolean;
@@ -40,6 +53,7 @@ export interface Received {
   threadId: string;
   exchangeId: string;
   hop: number;
+  room?: true;
   fromCat: string;
   at: number;
   /** No cat has been told about it yet; the next round does. */
@@ -83,13 +97,15 @@ export interface Letter {
   text: string;
   at: number;
   /** The exchange it continues, settled when it was written. Null starts a new one. */
-  exchange: { id: string; hop: number } | null;
+  exchange: Link | null;
   /** Cleared to leave, but it has not: the friend was offline, or this home stopped. It goes out by itself. */
   queued?: boolean;
   /** The message ID of the letter it answers without the owner. While it is kept, nobody answers that one again. */
   answers?: string;
   /** Where an `unknown` letter went. An answer can arrive before we hear that the letter did. */
-  sentAs?: { id: string; hop: number };
+  sentAs?: Link;
+  /** When it was put in a room, and the last thing we had read there. Gone once we know what became of it, or never will. */
+  tried?: { at: number; after: number };
 }
 
 export interface State {
@@ -98,6 +114,7 @@ export interface State {
   received: Received[];
   invite: { ticket: string; expiresAt: number } | null;
   requests: Request[];
+  rooms: Room[];
   lastRoundAt: number;
   /** The conversation where new requests are announced. */
   doorThreadId?: string;
@@ -106,8 +123,8 @@ export interface State {
 const KEY = 'cat-friends.state.v1';
 /** Letters have a key each: a Host value holds at most 1 MiB, and saving one must never rewrite another. */
 const LETTER = 'cat-friends.letter.v1.';
-const LIMITS = { exchanges: 200, received: 500, letters: 200, requests: 50 };
-const EMPTY: State = { friends: [], exchanges: [], received: [], invite: null, requests: [], lastRoundAt: 0 };
+const LIMITS = { exchanges: 200, received: 500, letters: 200, requests: 50, rooms: 200 };
+const EMPTY: State = { friends: [], exchanges: [], received: [], invite: null, requests: [], rooms: [], lastRoundAt: 0 };
 
 /** Serializes every read-change-write; the plugin has one running instance. */
 export class StateStore {
@@ -160,13 +177,13 @@ export class StateStore {
    * Marks a draft as possibly sent before it leaves, so neither a second call nor a crash can send it twice.
    * Nothing else changes yet: a letter that turns out not to have left must leave no trace.
    */
-  claim<T extends { sentAs: { id: string; hop: number } }>(id: string, plan: (state: State, letter: Letter) => T): Promise<T> {
+  claim<T extends { sentAs: Link; tried?: Letter['tried'] }>(id: string, plan: (state: State, letter: Letter) => T): Promise<T> {
     return this.#exclusive(async () => {
       const letter = await this.letter(id);
       if (!letter) throw new Refusal('没有这份草稿，或者已经发过了');
       if (letter.state === 'unknown') throw new Refusal('这封信正在发，或者可能已经送到了，不能再发。请先问问对方收到没有');
       const result = plan(await this.read(), letter);
-      await this.#storage.set(LETTER + id, { ...letter, state: 'unknown', sentAs: result.sentAs });
+      await this.#storage.set(LETTER + id, { ...letter, state: 'unknown', sentAs: result.sentAs, ...(result.tried ? { tried: result.tried } : {}) });
       return result;
     });
   }
@@ -191,6 +208,7 @@ export class StateStore {
     state.exchanges = state.exchanges.slice(-LIMITS.exchanges);
     state.received = state.received.slice(-LIMITS.received);
     state.requests = state.requests.slice(-LIMITS.requests);
+    state.rooms = state.rooms.slice(-LIMITS.rooms);
     await this.#storage.set(KEY, state);
   }
 

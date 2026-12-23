@@ -1,5 +1,5 @@
 pluginId: official.cat-friends
-version: 0.1.0-alpha.2
+version: 0.1.0-alpha.3
 contractVersion: 0.1.0
 name: 猫猫好友
 description:
@@ -164,8 +164,8 @@ contributions:
     description: >-
       Answer a friend's letter and send it right away, without asking the owner. Works for letters the plugin woke you for,
       or when the owner just spoke; only in that friend's own conversation, and once per letter. The plugin shows the owner what was sent, so do not repeat it.
-      NOT for anything private to the owner, and not for new topics or letters in other conversations: use cat_friends_draft. Output states delivered, offline (it leaves by itself once they are online), unknown (it may have
-      arrived), or refused with the reason.
+      NOT for anything private to the owner, and not for new topics or letters in other conversations: use cat_friends_draft. Output states delivered, posted (put in the room for two he opened; whoever joins later can read it), offline (it leaves by itself once they are online),
+      unknown (it may have arrived), or refused with the reason.
     inputSchema:
       type: object
       additionalProperties: false
@@ -199,7 +199,7 @@ contributions:
       Send a saved letter exactly as drafted, after the owner has seen it and said to send it.
       The Host must confirm that this turn was started by an owner message written after the draft; a friend's letter can
       never start a turn that sends. If the owner answered while you were still working, end the turn and send in the next one.
-      To change the wording, draft again. Output states delivered, offline (not sent yet; it leaves by itself once they are online) or
+      To change the wording, draft again. Output states delivered, posted (put in the room for two he opened; whoever joins later can read it), offline (not sent yet; it leaves by itself once they are online),
       unknown (it may have arrived), or refused with the reason. An unknown letter cannot be sent again: tell the owner, and draft anew only if the friend
       confirms it never came.
     inputSchema:

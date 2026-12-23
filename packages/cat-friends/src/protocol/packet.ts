@@ -6,6 +6,8 @@ export type PacketKind =
   | 'friend_cancel'
   | 'friend_reject'
   | 'friend_request'
+  /** Travels through the relay's rooms, not from home to home. */
+  | 'group_invite'
   /** Up to clowder-ai-air 2.0.50: redeems an invite code. Later versions add by ID and refuse this. */
   | 'handshake'
   | 'message'
@@ -78,11 +80,11 @@ export interface OpenedPacket extends OpenedHead {
 type Head = Pick<WirePacket, 'v' | 'toDeviceId' | 'ts' | 'fromSignPub' | 'fromDeviceId' | 'sig'>;
 
 /** What every packet must prove before anything in it is believed: for us, fresh, and signed by the key its sender ID names. */
-export function openHead(self: Identity, p: Head, transcript: () => string, expected: Uint8Array | null = null): OpenedHead {
+export function openHead(self: Identity, p: Head, transcript: () => string, expected: Uint8Array | null = null, maxAge = MAX_SKEW_SECONDS): OpenedHead {
   if (!p || typeof p !== 'object' || JSON.stringify(p).length > MAX_PACKET_BYTES) throw new PacketError('invalid packet');
   if (p.v !== VERSION) throw new PacketError('unsupported packet version');
   if (p.toDeviceId !== self.deviceId) throw new PacketError('packet is not for this home');
-  if (!(Math.abs(Date.now() / 1000 - p.ts) <= MAX_SKEW_SECONDS)) throw new PacketError('packet expired; check both clocks');
+  if (!(Math.abs(Date.now() / 1000 - p.ts) <= maxAge)) throw new PacketError('packet expired; check both clocks');
   const sender = fromB64u(String(p.fromSignPub));
   if (sender.length !== 65 || deviceIdOf(sender) !== p.fromDeviceId) throw new PacketError('invalid sender');
   if (expected && !sender.equals(expected)) throw new PacketError('unknown sender');
@@ -91,9 +93,9 @@ export function openHead(self: Identity, p: Head, transcript: () => string, expe
 }
 
 /** `expected` pins the sender; only a request to become friends may arrive from a key we have not met. */
-export function openPacket(self: Identity, packet: unknown, expected: Uint8Array | null): OpenedPacket {
+export function openPacket(self: Identity, packet: unknown, expected: Uint8Array | null, maxAge?: number): OpenedPacket {
   const p = packet as WirePacket;
-  const head = openHead(self, p, () => transcript(p), expected);
+  const head = openHead(self, p, () => transcript(p), expected, maxAge);
   const sealed = fromB64u(p.ct);
   const key = packetKey(self.agree(fromB64u(p.ephPub)), p.fromDeviceId, p.toDeviceId, p.kind);
   const decipher = createDecipheriv('aes-256-gcm', key, fromB64u(p.nonce)).setAAD(aad(p));

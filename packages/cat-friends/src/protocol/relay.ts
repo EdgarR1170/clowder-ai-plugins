@@ -31,6 +31,8 @@ export interface RelayOptions {
   receive(payload: unknown): Promise<unknown>;
   log(level: 'info' | 'warn', message: string, fields?: Record<string, unknown>): void;
   onPresence?(deviceId: string, online: boolean): void;
+  /** Something may have been said in a room: the relay told us so, or we were away until now. */
+  onRooms?(): void;
 }
 
 const CONNECT_TIMEOUT_MS = 12_000;
@@ -129,6 +131,7 @@ export class RelayClient {
         this.#scheduleRetry();
       };
       socket.onmessage = (event) => {
+        if (this.#stopped) return fail(new Error('relay client stopped'));
         const message = JSON.parse(String(event.data)) as Envelope;
         if (registered) return this.#dispatch(message);
         if (message.op === 'challenge' && message.nonce) {
@@ -143,6 +146,7 @@ export class RelayClient {
           this.lastError = null;
           this.refreshWatch();
           resolve();
+          this.#options.onRooms?.();
         } else {
           fail(new Error(message.error ?? 'relay refused this home'));
         }
@@ -157,6 +161,7 @@ export class RelayClient {
       waiter?.reject(message.error === 'device_offline' && !message.fromDeviceId ? new FriendOfflineError('friend is offline') : new RefusedError(message.error));
     else if (message.op === 'peer_status' && message.deviceId) this.#options.onPresence?.(message.deviceId, message.online === true);
     else if (message.op === 'peer_recv') void this.#answer(message);
+    else if (message.op === 'room_invite' || message.op === 'room_msg') this.#options.onRooms?.();
   }
 
   async #answer(message: Envelope): Promise<void> {
