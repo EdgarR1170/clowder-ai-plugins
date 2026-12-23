@@ -189,6 +189,8 @@ export interface Home {
 export type MessageAuthor =
   | { readonly kind: 'user' }
   | { readonly kind: 'cat'; readonly catId: string; readonly name: string; readonly model?: string }
+  /** Someone who is neither him nor a cat of this home: a friend's cat through a plugin, a person in another chat app. */
+  | { readonly kind: 'guest'; readonly name?: string }
   | { readonly kind: 'other'; readonly name?: string };
 
 export interface CardLink {

@@ -268,8 +268,13 @@ unless switched on in the plugin settings (`relayEnabled`; `relayAddress` as `ho
 ```
 
 - `author.kind` is `user` (the owner), `cat` (with `catId`, `name`, optional `model`, always
-  the cat that wrote this message, not the conversation's lead cat), or `other` (a notice
-  the gateway chose to keep). The gateway drops watcher, hold-ball and schedule notices.
+  the cat that wrote this message, not the conversation's lead cat), `guest` (someone who is
+  neither: a friend's cat through a plugin, a person writing from another chat app; optional
+  `name`, the one the desktop shows), or `other` (a notice the gateway chose to keep). The
+  gateway drops watcher, hold-ball, schedule and GitHub notices, memory approval cards (they
+  are in the approvals list), and the xiangqi and feedback plugins' requests to a cat; any
+  other message a plugin posts is a `guest`. An app that does not know `guest` shows its
+  text as a notice.
   A cat author's avatar is always `GET /v1/avatars/<catId>` (authors carry no `avatarUrl`).
 - `text` is Markdown. Links of the form `/thread/<conversationId>?message=<messageId>`,
   `/thread/<conversationId>` and `/group/<groupId>` are in-app links: the app opens that
