@@ -1,6 +1,6 @@
 import XCTest
 
-/// Memory receipts fold as on the desktop (Landy 11-27, option A): under the reply of the turn that wrote them as one
+/// Memory receipts fold as on the desktop (the owner's 11-27 choice, option A): under the reply of the turn that wrote them as one
 /// quiet line, or in place with the cat's name when no reply is there to carry them. Opening the line shows each
 /// receipt's card and what the matter write recorded.
 final class PhoneMemoryReceiptUITests: XCTestCase {

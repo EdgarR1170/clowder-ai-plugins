@@ -317,7 +317,7 @@ final class ConversationStore: TodoMentionReplySender {
 
     // MARK: Rows
 
-    /// Memory receipts folded as the web chat folds them (Landy 11-27, option A): under the reply of their turn, or in
+    /// Memory receipts folded as the web chat folds them (the owner's 11-27 choice, option A): under the reply of their turn, or in
     /// place as one line. Reads of the receipts' matter writes are shared by the line and its opened cards.
     var memoryLayout: MemoryReceipts.Layout { MemoryReceipts.fold(messages) }
     let memoryReads = MatterWriteReads()

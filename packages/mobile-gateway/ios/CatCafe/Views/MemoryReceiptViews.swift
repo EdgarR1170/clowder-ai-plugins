@@ -56,7 +56,7 @@ final class MatterWriteReads {
     }
 }
 
-/// Landy 11-27 option A, as the web's `MemoryReceiptFoldView`: one quiet line for the memory a turn wrote, folded by
+/// The owner's 11-27 choice (option A), as the web's `MemoryReceiptFoldView`: one quiet line for the memory a turn wrote, folded by
 /// default. Counts come from the receipts themselves; the first write that reads names the line; any failure left on a
 /// receipt shows a red dot. Opening it shows each receipt's card (only then are the cards drawn and read).
 struct MemoryReceiptFoldView: View {

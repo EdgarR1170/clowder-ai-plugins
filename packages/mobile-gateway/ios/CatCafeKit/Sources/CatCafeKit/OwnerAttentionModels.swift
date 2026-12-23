@@ -57,11 +57,15 @@ public struct ApprovalMaterialization: Codable, Sendable, Hashable {
     public let state: String
     public let detail: String?
     public let updatedAt: Int64?
+    /// The producer's proof of what the approval wrote; with the record's `detail.canonicalEffectProofRef` it says the
+    /// effect happened (desktop `canonicalDomainEffect`).
+    public let effectProofRef: String?
 
-    public init(state: String, detail: String? = nil, updatedAt: Int64? = nil) {
+    public init(state: String, detail: String? = nil, updatedAt: Int64? = nil, effectProofRef: String? = nil) {
         self.state = state
         self.detail = detail
         self.updatedAt = updatedAt
+        self.effectProofRef = effectProofRef
     }
 }
 

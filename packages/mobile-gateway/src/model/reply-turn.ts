@@ -1,6 +1,6 @@
 /**
  * The turn a cat reply belongs to, so the app can fold that turn's memory receipts under it the way the
- * web chat does (Landy 11-27, option A: a memory write no one has to approve is not its own message; its
+ * web chat does (the owner's 11-27 choice, option A: a memory write no one has to approve is not its own message; its
  * receipt folds into the reply of the turn that wrote it).
  *
  * The rules are the web's, read from the upstream message as the gateway sees it:

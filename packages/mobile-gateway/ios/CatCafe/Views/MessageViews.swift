@@ -565,6 +565,16 @@ struct BlockView: View {
                 TodoDecisionCardView(item: item, onOpenThread: { id, messageId in
                     app.open(conversationId: id, title: app.knownConversation(id)?.title ?? "", focusMessageId: messageId)
                 }, conversationInView: conversationId)
+            } else if card.resolution == nil, let stamp = card.approval, stamp.producerId != "F128" {
+                // Its row has left To-do: the host's settled record says what came of it, in the line desktop draws
+                // under a decided approval. An open-thread card's result stays the gateway's read (`card.resolution`).
+                let settled = app.todo.settledApproval(producerId: stamp.producerId, proposalId: stamp.proposalId)
+                CardView(card: card, onLink: onLink, result: settled.flatMap { ApprovalResultLine(settled: $0) })
+                    .task(id: "\(stamp.producerId):\(stamp.proposalId)") {
+                        await app.todo.readSettledApproval(
+                            producerId: stamp.producerId, proposalId: stamp.proposalId, client: app.client
+                        )
+                    }
             } else {
                 // An approval's actions are decisions, never a sentence for the composer.
                 CardView(card: card, onLink: onLink, choices: card.approval == nil ? choices : nil)
@@ -686,6 +696,8 @@ struct CardView: View {
     let card: MessageBlock.Card
     var onLink: (InAppLink) -> Void
     var choices: Choices?
+    /// A decided approval's line from the host's settled record, when the card itself carries no resolution.
+    var result: ApprovalResultLine?
 
     struct Choices {
         /// The composer holds this card's sentence for this choice now.
@@ -739,6 +751,8 @@ struct CardView: View {
             }
             if let resolution = card.resolution {
                 cardResolutionView(resolution)
+            } else if let result {
+                settledResultView(result)
             }
             if card.resolution == nil, let choices, let actions = card.actions, !actions.isEmpty {
                 VStack(spacing: 6) {
@@ -834,6 +848,31 @@ struct CardView: View {
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cardResolution")
+    }
+
+    /// Desktop `approvalResultLine`: what was decided and what its record proves came of it, when, and by whom.
+    @ViewBuilder
+    private func settledResultView(_ result: ApprovalResultLine) -> some View {
+        let words = result.wordKeys.map { app.todo.t($0) }
+            + (result.decidedAt.map { [TimeText.decided($0)] } ?? [])
+            + (result.decidedByOwner.map {
+                [app.todo.t($0 ? "approvalResultLineCopy.you" : "approvalResultLineCopy.deciderUnavailable")]
+            } ?? [])
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Circle()
+                .fill(result.tone == .accepted ? Palette.success : result.tone == .rejected ? Palette.critical : Palette.muted)
+                .frame(width: 7, height: 7)
+                .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 3 }
+            Text(words.joined(separator: " · "))
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Palette.body)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 9)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("cardSettledResult")
     }
 
     private func resolutionDotColor(_ status: MessageBlock.Card.Resolution.Status) -> Color {

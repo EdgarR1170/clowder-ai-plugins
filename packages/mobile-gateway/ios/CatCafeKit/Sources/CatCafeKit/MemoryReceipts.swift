@@ -1,6 +1,6 @@
 import Foundation
 
-/// Memory receipts in a conversation, as the web chat shows them (Landy 11-27, option A): a memory write no one has
+/// Memory receipts in a conversation, as the web chat shows them (the owner's 11-27 choice, option A): a memory write no one has
 /// to approve is not its own message. Its receipt folds into the reply of the turn that wrote it, as one quiet line;
 /// with no such reply on screen it folds in place, and a cat's consecutive in-place receipts share one line.
 ///

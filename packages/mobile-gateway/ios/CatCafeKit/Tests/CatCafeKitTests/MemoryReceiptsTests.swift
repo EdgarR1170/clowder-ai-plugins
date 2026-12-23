@@ -7,7 +7,7 @@ extension JSONValue: ExpressibleByStringLiteral {
     public init(stringLiteral value: String) { self = .string(value) }
 }
 
-/// Ported from the host web's `lib/__tests__/memory-receipt-fold.test.ts` (Landy 11-27, option A): a memory receipt
+/// Ported from the host web's `lib/__tests__/memory-receipt-fold.test.ts` (the owner's 11-27 choice, option A): a memory receipt
 /// no one has to approve folds into the reply of its turn; with no reply to sit under it folds in place.
 /// All ids and words are made up.
 final class MemoryReceiptsTests: XCTestCase {

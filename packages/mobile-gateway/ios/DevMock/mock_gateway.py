@@ -1025,6 +1025,47 @@ h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F47
             self.add_message(msg)
         return {"alone": alone["id"], "pair": pair["id"], "whisper": whisper["id"], "grid": grid["id"], "runtime": runtime["id"]}
 
+    def seed_settled_cards(self, cid="thread_demo_main"):
+        """Two approval cards a cat posted, both decided and gone from To-do, as the host stamps them (`meta.approval`):
+        a schedule approved whose record proves the task was created, and a taste rejected. The host's settled record of
+        each is read by id (`/v1/todo/items/approval:<producer>:<id>`), as desktop's chat receipt reads it."""
+        now = now_ms()
+        schedule_id, taste_id = "schedule-proposal-demo-settled", "taste-proposal-demo-settled"
+        proof = f"schedule-proposal:{schedule_id}:checkpoint:create:dyn-demo-water"
+        cards = message(cid, "msg_demo_settled_cards_%d" % now, author(XIANXIAN), "示例：这两件请你定一下。", now - 2_000, blocks=[
+            {"kind": "card", "title": "提议创建定时任务：示例：每天早上提醒喝水", "tone": "info",
+             "body": "批准后才会创建并注册该任务；当前尚未产生调度副作用。",
+             "fields": [{"label": "Task ID", "value": "dyn-demo-water"}, {"label": "Template", "value": "reminder"}],
+             "actions": [{"label": "批准并创建", "action": "schedule:approve", "payload": {"proposalId": schedule_id}},
+                         {"label": "驳回", "action": "schedule:reject", "payload": {"proposalId": schedule_id}}],
+             "meta": {"approval": {"producerId": "F139", "canonicalProposalId": schedule_id}}},
+            {"kind": "card", "title": "提议捕捉品味信号：示例：说明能删就删", "tone": "info",
+             "actions": [{"label": "同意", "action": "taste:approve", "payload": {"proposalId": taste_id}},
+                         {"label": "拒绝", "action": "taste:reject", "payload": {"proposalId": taste_id}}],
+             "meta": {"approval": {"producerId": "F221", "canonicalProposalId": taste_id}}},
+        ])
+        settled = {
+            f"approval:F139:{schedule_id}": {
+                "proposalId": schedule_id, "sourceFeatureId": "F139", "ownerUserId": "owner_demo",
+                "requesterCatId": "opus55", "summary": "提议创建定时任务：示例：每天早上提醒喝水",
+                "resolution": "accepted", "decidedAt": now - 60_000, "decidedBy": "owner_demo",
+                "detail": {"mutationKind": "create", "taskId": "dyn-demo-water", "canonicalEffectProofRef": proof},
+                "materialization": {"state": "succeeded", "effectProofRef": proof},
+            },
+            f"approval:F221:{taste_id}": {
+                "proposalId": taste_id, "sourceFeatureId": "F221", "ownerUserId": "owner_demo",
+                "requesterCatId": "opus55", "summary": "提议捕捉品味信号：示例：说明能删就删",
+                "resolution": "rejected", "decidedAt": now - 30_000, "decidedBy": "owner_demo",
+                "detail": {}, "materialization": {"state": "not_started"},
+            },
+        }
+        with self.lock:
+            if not hasattr(self, "todo_settled_by_item_id"):
+                self.todo_settled_by_item_id = {}
+            self.todo_settled_by_item_id.update(settled)
+        self.add_message(cards)
+        return {"message": cards["id"]}
+
     def seed_widgets(self, cid="thread_demo_main", which=None):
         """HTML widgets as the gateway passes them (no HTML in the list), their pages kept for the widget route: a short
         one whose button changes its own words (the page's script runs), and a tall one past the 720 px fold.
@@ -2641,6 +2682,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, STATE.seed_memory_receipts(body.get("conversationId") or "thread_demo_main"))
         if parts == ["dev", "choices"]:
             return self.send_json(200, STATE.seed_choices(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "settled-cards"]:
+            return self.send_json(200, STATE.seed_settled_cards(body.get("conversationId") or "thread_demo_main"))
         if parts == ["dev", "widgets"]:
             return self.send_json(200, STATE.seed_widgets(body.get("conversationId") or "thread_demo_main", body.get("set")))
         if parts == ["dev", "long-thread"]:

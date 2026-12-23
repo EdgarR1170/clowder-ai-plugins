@@ -401,9 +401,6 @@ public enum ApprovalCardContract {
     private static let validWorkModes: Set<String> = [
         "subtask", "parallel", "investigation", "standalone",
     ]
-    private static let writesRecordsProducers: Set<String> = [
-        "F221", "F231", "F260", "F276", "F321",
-    ]
     private static let producerEndpointBases: [String: String] = [
         "F128": "/api/proposals",
         "F139": "/api/schedule-proposals",
@@ -1158,32 +1155,13 @@ public enum ApprovalCardContract {
         originalEffect: String?,
         materialization: ApprovalMaterialization
     ) -> [String] {
-        let effect = resolution == "accepted" ? originalEffect : nil
-        let originalResult: String?
-        if effect == "handoff-started" {
-            originalResult = "originalApprovalCopy.handoffApproved"
-        } else if effect == "profile-written" {
-            originalResult = "originalApprovalCopy.approvedProfile"
-        } else if resolution == "rejected" && sourceFeatureId == "F225" {
-            originalResult = "originalApprovalCopy.handoffRejected"
-        } else {
-            originalResult = nil
-        }
-        var keys = [originalResult ?? "approvalResultLineCopy.resolutions.\(resolution)"]
-        if let effect, originalResult == nil {
-            keys.append("approvalEffectCopy.effects.\(effect)")
-        } else if effect == nil && resolution == "accepted" {
-            if materialization.state == "in_progress" {
-                keys.append("approvalResultLineCopy.inProgress")
-            } else if materialization.state == "failed" {
-                keys.append(writesRecordsProducers.contains(sourceFeatureId)
-                    ? "approvalResultLineCopy.writeFailed"
-                    : "approvalResultLineCopy.failed")
-            } else if effectUnknown {
-                keys.append("approvalResultLineCopy.effectUnknown")
-            }
-        }
-        return keys
+        ApprovalResultWords.keys(
+            resolution: resolution,
+            effectUnknown: effectUnknown,
+            sourceFeatureId: sourceFeatureId,
+            originalEffect: originalEffect,
+            materialization: materialization
+        )
     }
 
     // MARK: - F221 Taste Proposal

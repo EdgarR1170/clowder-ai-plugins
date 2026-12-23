@@ -124,6 +124,18 @@ enum TimeText {
         return Calendar.current.isDateInToday(date) ? clock.string(from: date) : dayClock.string(from: date)
     }
 
+    private static let decidedClock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "MM/dd HH:mm"
+        return f
+    }()
+
+    /// "12/22 21:03": when an approval was decided, as desktop's result line writes it.
+    static func decided(_ ms: EpochMs) -> String {
+        decidedClock.string(from: Date(epochMs: ms))
+    }
+
     /// "1 分", "2 小时", "3 天": how long a run has been going.
     static func elapsed(fromMs start: EpochMs, nowMs: EpochMs) -> String {
         let seconds = max(0, (nowMs - start) / 1000)

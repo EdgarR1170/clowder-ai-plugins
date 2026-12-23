@@ -172,6 +172,10 @@ final class TodoStore {
     private(set) var historyLoadingMore = false
     private(set) var historyError: String?
 
+    /// Approvals read by id once settled, for their cards in conversations (`readSettledApproval`), keyed like `SettledApprovalHubItem.id`.
+    private(set) var settledApprovals: [String: SettledApprovalHubItem] = [:]
+    private var settledApprovalReads: Set<String> = []
+
     private(set) var handledMentions: [JSONValue] = []
     private(set) var handledMentionsHasMore = false
     private(set) var handledMentionsLoadingMore = false
@@ -263,6 +267,8 @@ final class TodoStore {
         errorMessage = nil
         hostCopyOlderFallback = false
         originalRecords = [:]
+        settledApprovals = [:]
+        settledApprovalReads = []
         verifiedProposalIds = []
         driftedProposals = [:]
         f128Drafts = [:]
@@ -337,6 +343,39 @@ final class TodoStore {
         visibleItems.first {
             $0.decision?.approval?.sourceFeatureId == producerId && $0.decision?.approval?.proposalId == proposalId
         }
+    }
+
+    /// The host's settled record of an approval, for its card in a conversation once its row has left To-do: one the
+    /// Handled list already holds, or one `readSettledApproval` read.
+    func settledApproval(producerId: String, proposalId: String) -> SettledApprovalHubItem? {
+        let key = "\(producerId):\(proposalId)"
+        return settledApprovals[key] ?? historyItems.first { $0.id == key }
+    }
+
+    /// Reads one approval by id through the host (desktop `readOwnerApproval`, F124 item 20), so a card from long ago
+    /// finds its result as surely as today's. Only a settled read is kept; an open, gone or failed read leaves the card
+    /// without a result line, and the next time the card shows it reads again.
+    func readSettledApproval(producerId: String, proposalId: String, client: GatewayClient?) async {
+        guard let client else { return }
+        let key = "\(producerId):\(proposalId)"
+        guard settledApproval(producerId: producerId, proposalId: proposalId) == nil,
+              !settledApprovalReads.contains(key)
+        else { return }
+        let epoch = ensurePairingScope(for: client)
+        settledApprovalReads.insert(key)
+        defer {
+            if epoch == pairingEpoch { settledApprovalReads.remove(key) }
+        }
+        guard let read = try? await client.fetchTodoItem(id: "approval:\(producerId):\(proposalId)"),
+              epoch == pairingEpoch,
+              read.state == "settled",
+              let approval = read.settled?["approval"],
+              let item = try? JSONDecoder().decode(SettledApprovalHubItem.self, from: JSONEncoder().encode(approval)),
+              item.sourceFeatureId == producerId,
+              item.proposalId == proposalId,
+              item.ownerUserId == read.ownerUserId
+        else { return }
+        settledApprovals[key] = item
     }
 
     /// The rows of `group`, without the @ of `conversationInView` (the conversation he is looking at).
