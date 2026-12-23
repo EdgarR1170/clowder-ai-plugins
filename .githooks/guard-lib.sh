@@ -1,12 +1,12 @@
 #!/bin/bash
-# .githooks/guard-lib.sh — helpers shared by the clowder-ai-plugins git guards.
+# .githooks/guard-lib.sh — helpers shared by the cat-cafe-plugins git guards.
 #
 # Sourced by .githooks/pre-commit, .githooks/pre-push and
 # scripts/install-git-guards.sh; it only defines names. Written for bash 3.2
 # (the macOS /bin/bash) as well as current bash.
 
 # The public upstream repository. Contributor clones mirror its main.
-GUARD_UPSTREAM_IDENTITY="github.com/zts212653/clowder-ai-plugins"
+GUARD_UPSTREAM_IDENTITY="github.com/zts212653/cat-cafe-plugins"
 
 _guard_host_re='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
 _guard_name_re='^[A-Za-z0-9._-]+$'

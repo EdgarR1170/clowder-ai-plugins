@@ -35,15 +35,16 @@ async function fixture(t) {
     assert.ok(issue, 'must update the exact existing reminder'); Object.assign(issue, body);
     return JSON.stringify(issue);
   }
-  async function release(pluginId, version) {
+  async function release(pluginId, version, repository = 'https://github.com/example/plugins') {
     const packageName = `@clowder-ai/${pluginId.split('.').at(-1)}`;
-    await writeFile(join(root, 'package/package.json'), JSON.stringify({ name: packageName, version }));
+    await writeFile(join(root, 'package/package.json'), JSON.stringify({ name: packageName, version,
+      repository: { type: 'git', url: `git+${repository}.git` } }));
     const tar = spawnSync('tar', ['-czf', '-', '-C', root, 'package']); assert.equal(tar.status, 0);
     const artifact = { kind: 'npm', packageName, version,
       tarballUrl: `https://registry.npmjs.org/${packageName}/-/${packageName.split('/').at(-1)}-${version}.tgz`,
       integrity: `sha512-${createHash('sha512').update(tar.stdout).digest('base64')}`,
       shasum: createHash('sha1').update(tar.stdout).digest('hex'),
-      provenance: { repository: 'https://github.com/example/plugins', sourceDirectory: 'packages/example' } };
+      provenance: { repository, sourceDirectory: 'packages/example' } };
     archives.set(artifact.tarballUrl, tar.stdout);
     return { version, contractVersion: '0.1.0', manifestPath: 'plugin.yaml', artifact };
   }
@@ -221,7 +222,7 @@ test('stage candidate and defer from a verified pack without touching live disco
     pluginId, version, contractVersion: '0.1.0', name: 'Example updated',
     description: 'New candidate description', features: [{ id: 'example', name: 'Example', resources: [] }],
   }));
-  const { artifact } = await f.release(pluginId, version);
+  const { artifact } = await f.release(pluginId, version, 'https://github.com/example/renamed-plugins');
   const filename = 'candidate.tgz';
   const bytes = f.archives.get(artifact.tarballUrl);
   const receiptPath = join(f.root, 'pack.json');

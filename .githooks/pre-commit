@@ -1,6 +1,6 @@
 #!/bin/bash
 # .githooks/pre-commit — mirror-main guard and private-name check
-# (clowder-ai-plugins).
+# (cat-cafe-plugins).
 #
 # Mirror-main guard. In a contributor clone, main mirrors the upstream (origin
 # is the upstream repository) and is re-synced with

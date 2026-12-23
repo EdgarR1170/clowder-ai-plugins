@@ -12,6 +12,15 @@ import { OFFICIAL_NPM_REGISTRY } from './registry-publish-compatibility.mjs';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 
+/** The catalog row names the repository this archive says it was built from. */
+function packedRepository(bytes) {
+  const tar = spawnSync('tar', ['-xOzf', '-', 'package/package.json'], {
+    input: bytes, encoding: 'utf8', maxBuffer: 1024 * 1024, timeout: 10_000,
+  });
+  assert.equal(tar.status, 0, `cannot read packed package.json: ${tar.stderr}`);
+  return JSON.parse(tar.stdout).repository?.url?.replace(/^git\+/u, '').replace(/\.git$/u, '');
+}
+
 // Use pack-publish-artifact.mjs receipts or Contract CI publication-preparation artifact.json.
 // Keep each receipt next to its canonical registry tarball.
 export async function stageCatalogCandidates({ root = repoRoot, request, receiptDirectory = process.cwd(), now = Date.now() }) {
@@ -64,7 +73,9 @@ export async function stageCatalogCandidates({ root = repoRoot, request, receipt
     const artifact = {
       kind: 'npm', packageName: pack.name, version,
       tarballUrl: `${OFFICIAL_NPM_REGISTRY}/${pack.name}/-/${pack.name.split('/').at(-1)}-${version}.tgz`,
-      integrity: pack.integrity, shasum: pack.shasum, provenance: previous.artifact.provenance,
+      integrity: pack.integrity, shasum: pack.shasum,
+      provenance: { ...previous.artifact.provenance,
+        repository: packedRepository(bytes) ?? previous.artifact.provenance.repository },
     };
     const row = { version, contractVersion, manifestPath: 'plugin.yaml', artifact };
     if (previous.version === version) assert.deepEqual(previous, row, `${pluginId}: cannot replace candidate bytes`);

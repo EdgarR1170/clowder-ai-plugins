@@ -1,5 +1,5 @@
 #!/bin/bash
-# .githooks/private-names.sh — private-name check for the clowder-ai-plugins
+# .githooks/private-names.sh — private-name check for the cat-cafe-plugins
 # git guards (pre-commit, pre-push).
 #
 # This repository is public. Real names of people, their account names and

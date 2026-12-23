@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install the clowder-ai-plugins git guards (pre-commit + pre-push) for this
+# Install the cat-cafe-plugins git guards (pre-commit + pre-push) for this
 # clone and every one of its worktrees.
 #
 #   pnpm guards:install <push destination> [--force]

@@ -185,7 +185,7 @@ test('a push to the wrong destination is refused before anything is read', t => 
   const repo = makeRepo(t);
   repo.write('notes.md', 'Alice Example\n');
   const sha = repo.commit('add notes');
-  const result = repo.prePush([`refs/heads/feat ${sha} refs/heads/feat ${ZERO}`], 'https://github.com/zts212653/clowder-ai-plugins.git');
+  const result = repo.prePush([`refs/heads/feat ${sha} refs/heads/feat ${ZERO}`], 'https://github.com/zts212653/cat-cafe-plugins.git');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /pre-push: refusing to push to 'origin'/);
   assert.doesNotMatch(result.stderr, /private/);

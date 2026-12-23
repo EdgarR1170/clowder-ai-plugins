@@ -1,5 +1,5 @@
 #!/bin/bash
-# .githooks/pre-push — push-destination guard (clowder-ai-plugins).
+# .githooks/pre-push — push-destination guard (cat-cafe-plugins).
 #
 # A contributor clone keeps the upstream as `origin` and pushes feature
 # branches to the contributor's own fork. This hook refuses any push whose
