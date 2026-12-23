@@ -8,7 +8,7 @@
 
 ## 交付前核验（宣布新 HEAD 前必读）
 
-推送前在仓根跑 `pnpm gate:ci`：它按 Contract CI 的顺序本地复跑从工具链检查到 `pack:gate` 的全部检查（workflow 直接调用同一脚本，不会漂移），任一步失败会停在那一步并打印步骤名。注意第 1 步要求当前 shell 的 Node/npm/zlib 与 workflow 钉死的 artifact 工具链一致。
+推送前在仓根跑 `pnpm gate:ci`：它在本地依次跑完从工具链检查到 `pack:gate` 的全部检查，任一步失败会停在那一步并打印步骤名。Contract CI 用同一脚本，把这些检查分成几条线在多台机器上同时跑；只复跑其中一条用 `pnpm gate:ci --lane <名字>`，名字就是 CI 里 `Checks (…)` 括号中的那个。新增检查时在 `scripts/ci-gate.mjs` 里给它选一条较短的线。注意第 1 步要求当前 shell 的 Node/npm/zlib 与 workflow 钉死的 artifact 工具链一致。
 
 CI 的 `assert-pr-head` 闸只在**有 run 存在**时才拦得住「推错仓」——推错 remote 的 push 根本不产生 PR run，闸不会红。因此每次向 reviewer 交付新 exact HEAD 前，必须在本机手工跑一遍：
 
@@ -49,7 +49,7 @@ node scripts/assert-pr-head.mjs <owner/repo> <pr-number> <新HEAD-sha>
 
 - 所有变更经 PR；`required_approving_review_count=0`、`require_code_owner_review=false`，不强制指定个人或 CODEOWNER approval；
 - `dismiss_stale_reviews_on_push=true`、`require_last_push_approval=false`；需要独立审查的改动核对审查是否覆盖最终实质内容；
-- required status context 为 `Typecheck + Conformance`（workflow：`Contract CI`），且该 workflow 对所有 pull request 上报；
+- required status context 为 `Typecheck + Conformance`（workflow：`Contract CI`），且该 workflow 对所有 pull request 上报；它等所有 `Checks (…)` 和 `Browser journeys` 都成功才会绿；
 - 不把管理员 bypass 当常规合入路径。
 
 各包独立维护版本，以相应 package.json 和 npm registry 中实际发布的版本为准，不能把仓内 SDK 候选版本当成已发布版本。当前发布 workflow 由通过 validate 的 main push 触发；实际发布包、版本和 dist-tag 以 workflow 为准。源码集成时仅更新 `catalog/candidate.json`；包发布成功后用 `pnpm catalog:activate` 核验并通过独立普通 PR 更新 live `catalog/catalog.json`，不要将未发布坐标提前激活。候选中存在无关待发布版本、而单个插件已经审查并以自包含制品发布时，可改用 `pnpm catalog:activate:plugin -- <pluginId>`；该路径只验证所选插件的 registry 身份与归档字节，不替代整批 Contract、SDK 和插件发布对账。独立插件应固定验证过的可获取 SDK 版本，并提交锁文件。行为夹具与插件 manifest 中的 `contractVersion` 仍是签字协议版本 `0.1.0`，不随 npm artifact 的 beta 后缀变化。完整插件系统改造与验收完成后，才发布正式 `0.1.0` 并推进 `latest`。K-1 shape-approved、按实际风险选定的非作者审查、required CI、npm scope/`NPM_TOKEN` 与 registry 精确 version+integrity 验证全部完成前，不得合入或消费本 prerelease。
