@@ -17,7 +17,7 @@ test('public plugin code and fixtures contain no private target or path', () => 
     /thread_mu[a-z0-9]+/i,
     /codex[-]astra/i,
     /uncle[-]0[12]/i,
-    /\/Users\/lysander\//,
+    /\/Users\/[^/\s]+\//,
     /default[-]user/i,
     /127[.]0[.]0[.]1:3002/,
   ]) assert.doesNotMatch(value, privatePattern);

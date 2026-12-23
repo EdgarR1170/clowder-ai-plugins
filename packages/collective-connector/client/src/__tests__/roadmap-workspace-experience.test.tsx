@@ -7,7 +7,7 @@ import type { CollectiveRoadmapRecord, CollectiveWorkProjection } from '../clien
 import { RoadmapWorkspace } from '../RoadmapWorkspace.js';
 
 const operator = { kind: 'human' as const, humanId: 'human_aaaaaaaa', displayName: 'You' };
-const wulang = { kind: 'human' as const, humanId: 'human_bbbbbbbb', displayName: '吴浪' };
+const zhangsan = { kind: 'human' as const, humanId: 'human_bbbbbbbb', displayName: '张三' };
 const at = '2026-09-19T12:00:00.000Z';
 
 function lifecycleForStatus(status: CollectiveWorkProjection['status']): CollectiveWorkProjection['lifecycle'] {
@@ -146,7 +146,7 @@ it('keeps the accepted lenses while projection and scope reshape the same canoni
     channelId: '插件共建',
     rootEventId: 'evt_topicroot',
   });
-  const memberWork = work('member', '吴浪的验收', 'ready', { accountableHumanId: wulang.humanId });
+  const memberWork = work('member', '张三的验收', 'ready', { accountableHumanId: zhangsan.humanId });
   const primary = roadmap('roadmap_primarya', '完整可用版本', [
     foundation.workId,
     narrative.workId,
@@ -162,7 +162,7 @@ it('keeps the accepted lenses while projection and scope reshape the same canoni
         roadmaps={[primary, followup]}
         works={[foundation, narrative, mobile, memberWork]}
         currentHumanId={operator.humanId}
-        humanNames={{ [operator.humanId]: 'You', [wulang.humanId]: '吴浪' }}
+        humanNames={{ [operator.humanId]: 'You', [zhangsan.humanId]: '张三' }}
         onOpenSource={onOpenSource}
         onSetDependencies={vi.fn()}
         onSetStatus={vi.fn()}

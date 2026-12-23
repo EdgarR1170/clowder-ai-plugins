@@ -10,15 +10,25 @@
 # The destination is compared as an exact host/owner/repo identity, so
 # lookalike names and hosts do not pass. An unset or unreadable setting refuses
 # every push (fail closed), as do missing hook arguments.
-# `git push --no-verify` bypasses it: this guards against muscle memory, not
+#
+# A push to the allowed destination then gets the private-name check over
+# every commit it publishes, that is every commit not yet on a remote-tracking
+# ref: messages, new file paths and added lines (see private-names.sh). A
+# pushed branch is public even before it is merged, so a later commit that
+# removes a name does not undo an earlier one that added it. Without a list
+# the check says NOT CHECKED and lets the push through.
+#
+# `git push --no-verify` bypasses both: this guards against muscle memory, not
 # malice.
 
 HOOK_DIR=$(cd "$(dirname "$0")" && pwd)
-# shellcheck source=guard-lib.sh
-if ! . "$HOOK_DIR/guard-lib.sh" 2>/dev/null; then
-  echo "pre-push: guard-lib.sh is missing next to this hook; re-run pnpm guards:install." >&2
-  exit 1
-fi
+for lib in guard-lib.sh private-names.sh; do
+  # shellcheck source=guard-lib.sh
+  if ! . "$HOOK_DIR/$lib" 2>/dev/null; then
+    echo "pre-push: ${lib} is missing next to this hook; re-run pnpm guards:install." >&2
+    exit 1
+  fi
+done
 
 REMOTE="${1:-}"
 URL="${2:-}"
@@ -35,11 +45,26 @@ if [ -z "$CONFIGURED" ] || ! ALLOWED=$(guard_normalize_identity "$CONFIGURED"); 
 fi
 
 TARGET=$(guard_repo_identity "$URL" || true)
-if [ -n "$TARGET" ] && [ "$TARGET" = "$ALLOWED" ]; then
-  exit 0
+if [ -z "$TARGET" ] || [ "$TARGET" != "$ALLOWED" ]; then
+  echo "pre-push: refusing to push to '${REMOTE}' (${URL})." >&2
+  echo "  This clone only pushes to ${ALLOWED} (git config clowder.guard.pushRepo)." >&2
+  echo "  If you really mean it: git push --no-verify" >&2
+  exit 1
 fi
 
-echo "pre-push: refusing to push to '${REMOTE}' (${URL})." >&2
-echo "  This clone only pushes to ${ALLOWED} (git config clowder.guard.pushRepo)." >&2
-echo "  If you really mean it: git push --no-verify" >&2
-exit 1
+# stdin: "<local ref> <local sha> <remote ref> <remote sha>" per pushed ref; an
+# all-zero local sha deletes the remote ref and publishes nothing.
+TIPS=()
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  case "$local_sha" in
+    ''|*[!0]*) [ -n "$local_sha" ] && TIPS+=("$local_sha") ;;
+  esac
+done
+[ "${#TIPS[@]}" -gt 0 ] || exit 0
+
+if ! private_names_check pre-push commits "${TIPS[@]}" --not --remotes; then
+  echo "  The branch history is published as it is: rewrite the commits that add them (for example git reset --soft <base>, then commit again)." >&2
+  echo "  If you really mean it: git push --no-verify" >&2
+  exit 1
+fi
+exit 0

@@ -27,7 +27,7 @@ it('persists steward-created public channels and makes retries, duplicates, and 
     humanAuthProvider: authProvider(),
     now: () => Date.parse('2026-10-28T15:00:00.000Z'),
   });
-  const owner = await opened.store.consumeBootstrap({ secret: opened.bootstrapSecret ?? '', displayName: 'Landy' });
+  const owner = await opened.store.consumeBootstrap({ secret: opened.bootstrapSecret ?? '', displayName: 'Alice' });
   const collective = await opened.store.createCollective({ sessionToken: owner.sessionToken, name: '猫咖共创组' });
   await bindOwner(opened.store, owner.sessionToken);
   const memberToken = await joinMember(opened.store, owner.sessionToken, collective.collectiveId);
@@ -38,14 +38,14 @@ it('persists steward-created public channels and makes retries, duplicates, and 
   expect(initial).toMatchObject({
     serviceInstanceId: opened.store.serviceInstanceId,
     collectiveId: collective.collectiveId,
-    channels: [{ channelId: 'general', visibility: 'public', createdBy: { displayName: 'Landy' } }],
+    channels: [{ channelId: 'general', visibility: 'public', createdBy: { displayName: 'Alice' } }],
   });
 
   const input = { collectiveId: collective.collectiveId, name: '发布节奏', clientOperationId: 'create-release-rhythm' };
   const created = await post(server.url, '/api/channels', input, owner.sessionToken);
   expect(created).toMatchObject({
     status: 'created',
-    channel: { channelId: '发布节奏', visibility: 'public', createdBy: { displayName: 'Landy' } },
+    channel: { channelId: '发布节奏', visibility: 'public', createdBy: { displayName: 'Alice' } },
   });
   await expect(post(server.url, '/api/channels', input, owner.sessionToken)).resolves.toMatchObject({
     status: 'replayed',
@@ -138,7 +138,7 @@ it('backfills general and historical event channels when an alpha.17 state first
   const dataDirectory = await mkdtemp(join(tmpdir(), 'collective-channel-migration-'));
   directories.push(dataDirectory);
   const opened = await CollectiveServiceStore.open({ dataDirectory, humanAuthProvider: authProvider() });
-  const owner = await opened.store.consumeBootstrap({ secret: opened.bootstrapSecret ?? '', displayName: 'Landy' });
+  const owner = await opened.store.consumeBootstrap({ secret: opened.bootstrapSecret ?? '', displayName: 'Alice' });
   const collective = await opened.store.createCollective({ sessionToken: owner.sessionToken, name: '旧共同体' });
   await bindOwner(opened.store, owner.sessionToken);
   const event = await opened.store.postHumanMessage(owner.sessionToken, {
@@ -163,7 +163,7 @@ it('backfills general and historical event channels when an alpha.17 state first
   const reopened = await CollectiveServiceStore.open({ dataDirectory, humanAuthProvider: authProvider() });
   expect(reopened.store.listChannels(owner.sessionToken, collective.collectiveId)).toMatchObject([
     { channelId: 'general' },
-    { channelId: '历史讨论', createdBy: { displayName: 'Landy' } },
+    { channelId: '历史讨论', createdBy: { displayName: 'Alice' } },
   ]);
   expect(await reopened.store.listEventsForHuman(owner.sessionToken, collective.collectiveId)).toMatchObject([
     { eventId: event.eventId, body: '旧频道历史不能丢。', location: { channelId: '历史讨论' } },
@@ -181,7 +181,7 @@ it('keeps a complete legacy directory readable beyond the managed creation limit
   const dataDirectory = await mkdtemp(join(tmpdir(), 'collective-channel-large-migration-'));
   directories.push(dataDirectory);
   const opened = await CollectiveServiceStore.open({ dataDirectory, humanAuthProvider: authProvider() });
-  const owner = await opened.store.consumeBootstrap({ secret: opened.bootstrapSecret ?? '', displayName: 'Landy' });
+  const owner = await opened.store.consumeBootstrap({ secret: opened.bootstrapSecret ?? '', displayName: 'Alice' });
   const collective = await opened.store.createCollective({ sessionToken: owner.sessionToken, name: '旧频道档案' });
   await bindOwner(opened.store, owner.sessionToken);
   await opened.store.postHumanMessage(owner.sessionToken, {
@@ -264,7 +264,7 @@ function authProvider(): HumanAuthProvider {
     id: 'github',
     readiness: { ready: true },
     authorizationUrl: ({ state }) => `https://github.test/authorize?state=${state}`,
-    authenticate: async ({ code }) => ({ providerSubject: code, handle: code, displayName: code === 'owner' ? 'Landy' : '吴浪' }),
+    authenticate: async ({ code }) => ({ providerSubject: code, handle: code, displayName: code === 'owner' ? 'Alice' : '张三' }),
   };
 }
 

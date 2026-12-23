@@ -13,20 +13,20 @@ import { participantKey } from '../participant-identity.js';
 import { RoadmapWorkspace } from '../RoadmapWorkspace.js';
 
 const operator = { kind: 'human' as const, humanId: 'human_aaaaaaaa', displayName: 'You' };
-const wulang = { kind: 'human' as const, humanId: 'human_bbbbbbbb', displayName: '吴浪' };
+const zhangsan = { kind: 'human' as const, humanId: 'human_bbbbbbbb', displayName: '张三' };
 const at = '2026-10-18T00:00:00.000Z';
 const members: CollectiveMemberDirectory['humans'] = [
   { ...operator, role: 'steward' },
-  { ...wulang, role: 'member' },
+  { ...zhangsan, role: 'member' },
 ];
 const participant: CollectiveParticipant = {
   serviceInstanceId: 'svc_aaaaaaaa',
   collectiveId: 'col_aaaaaaaa',
   connectionId: 'con_bbbbbbbb',
   endpointId: 'ep_bbbbbbbb',
-  endpointLabel: '吴浪的 Café',
-  humanId: wulang.humanId,
-  humanDisplayName: wulang.displayName,
+  endpointLabel: '张三的 Café',
+  humanId: zhangsan.humanId,
+  humanDisplayName: zhangsan.displayName,
   catId: 'codex-astra',
   displayName: '小星星 · 砚砚',
   participationRevision: 2,
@@ -165,7 +165,7 @@ function workspaceProps() {
     channelId: 'general',
     humans: members,
     participants: [participant],
-    humanNames: { [operator.humanId]: operator.displayName, [wulang.humanId]: wulang.displayName },
+    humanNames: { [operator.humanId]: operator.displayName, [zhangsan.humanId]: zhangsan.displayName },
     onSetDependencies: vi.fn(),
     onSetStatus: vi.fn(),
     bindingVotes: [],
@@ -224,7 +224,7 @@ it('creates a Project Task and records another Human as a pending request, not a
   await click('新建任务');
   await enter('任务名称', '接通跨成员责任请求');
   await enter('任务完成标准', '被邀请的人明确接受后才成为负责人。');
-  await select('任务负责人', wulang.humanId);
+  await select('任务负责人', zhangsan.humanId);
   await click('创建任务');
 
   expect(onCreateProjectTask).toHaveBeenCalledWith(
@@ -232,7 +232,7 @@ it('creates a Project Task and records another Human as a pending request, not a
     'general',
     '接通跨成员责任请求',
     '被邀请的人明确接受后才成为负责人。',
-    { accountability: 'unassigned', requestedAccountableHumanId: wulang.humanId },
+    { accountability: 'unassigned', requestedAccountableHumanId: zhangsan.humanId },
   );
 });
 
@@ -254,15 +254,15 @@ it('lets the Project owner request responsibility while only the named Human can
   );
   await click(project.title);
   await click(original.title);
-  await select('邀请负责人', wulang.humanId);
+  await select('邀请负责人', zhangsan.humanId);
   await click('发送邀请');
-  expect(ownerProps.onRequestWorkAccountability).toHaveBeenCalledWith(project, original, wulang.humanId);
+  expect(ownerProps.onRequestWorkAccountability).toHaveBeenCalledWith(project, original, zhangsan.humanId);
 
   const request = {
     accountabilityRequestId: 'accountability_aaaaaaaa',
     roadmapId: project.roadmapId,
-    targetHumanId: wulang.humanId,
-    targetDisplayName: wulang.displayName,
+    targetHumanId: zhangsan.humanId,
+    targetDisplayName: zhangsan.displayName,
     requestedByHumanId: operator.humanId,
     requestedByDisplayName: operator.displayName,
     requestEventId: 'evt_request0000',
@@ -277,7 +277,7 @@ it('lets the Project owner request responsibility while only the named Human can
         {...targetProps}
         roadmaps={[project]}
         works={[requested]}
-        currentHumanId={wulang.humanId}
+        currentHumanId={zhangsan.humanId}
         onCreateProject={vi.fn()}
         onCreateProjectTask={vi.fn()}
       />,
@@ -297,8 +297,8 @@ it('projects the same responsibility and result truth into the Project to-do wit
   const request = {
     accountabilityRequestId: 'accountability_aaaaaaaa',
     roadmapId: 'roadmap_aaaaaaaa',
-    targetHumanId: wulang.humanId,
-    targetDisplayName: wulang.displayName,
+    targetHumanId: zhangsan.humanId,
+    targetDisplayName: zhangsan.displayName,
     requestedByHumanId: operator.humanId,
     requestedByDisplayName: operator.displayName,
     requestEventId: 'evt_request0000',
@@ -344,7 +344,7 @@ it('projects the same responsibility and result truth into the Project to-do wit
         {...workspaceProps()}
         roadmaps={[project]}
         works={[invited, waitingForOwner, waitingForAcceptance]}
-        currentHumanId={wulang.humanId}
+        currentHumanId={zhangsan.humanId}
         onViewChange={onViewChange}
         onCreateProject={vi.fn()}
         onCreateProjectTask={vi.fn()}
@@ -363,7 +363,7 @@ it('projects the same responsibility and result truth into the Project to-do wit
   expect(panel?.textContent).toContain(waitingForAcceptance.title);
   expect(panel?.textContent).toContain('查看任务');
 
-  await select('待办成员', wulang.humanId);
+  await select('待办成员', zhangsan.humanId);
   await click('处理邀请');
   expect(onViewChange).toHaveBeenCalledWith(
     expect.objectContaining({ workspace: 'project', roadmapId: project.roadmapId, workId: invited.workId }),
