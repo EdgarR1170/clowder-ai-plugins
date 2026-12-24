@@ -18,6 +18,10 @@ const COATS = [
   ['#f0dcc9', '#b9855a', '#f6e6d2', '#6f4527'],
 ] as const;
 
+/** People have no coat: theirs shows a cup from the café. */
+const CUP =
+  '<rect x="5" y="5" width="44" height="54" fill="#dce4da"/><path d="M21 24c-3-3 2-5 0-9M29 24c-3-3 2-5 0-9" stroke="#8d8479" stroke-width="1.800" fill="none" stroke-linecap="round"/><path d="M39 32h2.500a4.500 4.500 0 0 1 0 9H38" stroke="#b05f45" stroke-width="2.600" fill="none"/><path d="M12 28h27v9c0 7-5 11-13.500 11S12 44 12 37Z" fill="#b05f45"/><path d="M22 38.500l-1.500-4.500 3.500 2.200h3l3.500-2.200-1.500 4.500a3.500 3.500 0 0 1-7 0Z" fill="#fbeed9"/><path d="M12 51.500h27" stroke="#8f4730" stroke-width="2.200" stroke-linecap="round"/>';
+
 const portraits = new Map<string, string>();
 export const hasPortrait = (catId: string) => portraits.has(catId);
 export const setPortrait = (catId: string, image: string) => portraits.set(catId, image);
@@ -28,10 +32,12 @@ export const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.c
 /** What every stamp and postmark refers to. It is on the page once, so that the same letter is always the same markup. */
 export const SHARED = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><mask id="perforation"><rect width="${W}" height="${H}" fill="#fff"/><g fill="#000">${HOLES}</g></mask><path id="ring" d="M36 59.500a23.500 23.500 0 1 1 .1 0" fill="none"/></svg>`;
 
-export function stamp(name: string, catId = ''): string {
+export function stamp(name: string, catId = '', person = false): string {
   const image = portraits.get(catId);
   const [ground, fur, muzzle, marks] = COATS[hash(name) % COATS.length] ?? COATS[0];
-  const art = image
+  const art = person
+    ? CUP
+    : image
     ? `<image href="${escape(image)}" x="5" y="5" width="44" height="54" preserveAspectRatio="xMidYMid slice"/>`
     : `<rect x="5" y="5" width="44" height="54" fill="${ground}"/><g transform="translate(0 5)"><path d="M10 25 12 8l11 7h8L42 8l2 17c3 14-6 24-17 24S7 39 10 25Z" fill="${fur}"/><path d="M27 15v7M21 16l1 5M33 16l-1 5" stroke="${marks}" stroke-width="2.4" stroke-linecap="round"/><path d="M17 40c2-6 6-8 10-8s8 2 10 8c-3 5-6 7-10 7s-7-2-10-7Z" fill="${muzzle}"/><circle cx="19" cy="29" r="2.4" fill="#2b2320"/><circle cx="35" cy="29" r="2.4" fill="#2b2320"/><circle cx="19.8" cy="28.200" r=".7" fill="#fff"/><circle cx="35.800" cy="28.200" r=".7" fill="#fff"/><path d="m25 35 2 2 2-2Z" fill="#8c4a35" stroke="#8c4a35" stroke-linejoin="round"/><path d="M27 37.500c0 3-4 3.500-5 1.500M27 37.500c0 3 4 3.500 5 1.500" stroke="#3b2413" stroke-width="1.500" fill="none" stroke-linecap="round"/></g>`;
   return `<svg class="stamp" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escape(name)}"><g mask="url(#perforation)"><rect width="${W}" height="${H}" fill="#fffdf8"/>${art}</g></svg>`;

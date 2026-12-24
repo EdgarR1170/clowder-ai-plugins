@@ -143,10 +143,35 @@ test('a letter is drawn the same way each time, so a poll that brings nothing ne
 
 test('a letter keeps the emphasis its writer gave it, and nothing in it becomes part of the page', async () => {
   Object.assign(globalThis, { document: { documentElement: { lang: 'zh' } } });
-  const { arrivedLetter, plain } = await import('../page/letters.ts');
+  const { arrivedLetter } = await import('../page/letters.ts');
+  const { plain } = await import('../page/markdown.ts');
   const draw = (text: string) => arrivedLetter({ id: '1', mine: false, from: '年糕', to: '', text, at: 0 }, { deviceId: 'a', name: '山上的猫咖' } as Friend, '河边的猫咖', false);
   assert.match(draw('按家里的规矩，**嘴很严**，见 `a**b**c`'), /<p>按家里的规矩，<strong>嘴很严<\/strong>，见 <code>a\*\*b\*\*c<\/code><\/p>/);
   assert.match(draw('2 ** 3 ** 4，还有没写完的 **'), /<p>2 \*\* 3 \*\* 4，还有没写完的 \*\*<\/p>/);
   assert.match(draw('**<img src=x onerror=alert(1)>** [点我](https://example.test)'), /<strong>&#60;img src=x onerror=alert\(1\)&#62;<\/strong> \[点我\]\(https:\/\/example\.test\)/);
   assert.equal(plain('**嘴很严**，见 `信`'), '嘴很严，见 信');
+});
+
+test('lists, tables, quotes and headings are drawn, and an address in a letter leads nowhere', async () => {
+  Object.assign(globalThis, { document: { documentElement: { lang: 'zh' } } });
+  const { markdown } = await import('../page/markdown.ts');
+  assert.equal(markdown('### 排队\n1. 先到先得\n   别插队\n  - 除非有**罐头**\n2. 轮流\n\n说完了。'), '<h5>排队</h5><ul><li><i>1.</i><span>先到先得\n别插队</span></li><li class="deep"><i>•</i><span>除非有<strong>罐头</strong></span></li><li><i>2.</i><span>轮流</span></li></ul><p>说完了。</p>');
+  assert.equal(markdown('| 猫 | 状态 |\n|---|:-:|\n| 年糕 | **睡** |\n'), '<div class="table"><table><tr><th>猫</th><th>状态</th></tr><tr><td>年糕</td><td><strong>睡</strong></td></tr></table></div>');
+  assert.equal(markdown('> 你说\n> 我听\n---\n```sh\n- <b>\n```'), '<blockquote>你说\n我听</blockquote><hr><pre><code>- &#60;b&#62;</code></pre>');
+  assert.equal(markdown('| 只有一行，不是表 |\n-5 度，-没空格'), '<p>| 只有一行，不是表 |\n-5 度，-没空格</p>');
+  assert.doesNotMatch(markdown('- ![图](https://example.test/a.png)\n- [点我](javascript:alert(1))\n- <a href=x>'), /<(a|img)\b/);
+  // One that never closes ends with the letter.
+  assert.equal(markdown('```\n没写完'), '<pre><code>没写完</code></pre>');
+});
+
+test('a long letter is folded until he opens it, but never the one he is about to send', async () => {
+  Object.assign(globalThis, { document: { documentElement: { lang: 'zh' } } });
+  const { arrivedLetter, unsentLetter } = await import('../page/letters.ts');
+  const friend = { deviceId: 'a', name: '山上的猫咖' } as Friend;
+  const mail = { id: '1', mine: false, from: '年糕', to: '', text: '一行\n'.repeat(40), at: 0 };
+  const draw = (letter: typeof mail, unfolded = new Set<string>()) => arrivedLetter(letter, friend, '河边的猫咖', false, unfolded);
+  assert.match(draw(mail), /class="long shut".*展开全文/s);
+  assert.match(draw(mail, new Set(['1'])), /class="long">.*收起/s);
+  assert.doesNotMatch(draw({ ...mail, text: '在吗' }), /class="long/);
+  assert.doesNotMatch(unsentLetter({ ...mail, state: 'draft', catId: 'opus56', room: false }, friend, { ask: null, busy: null }), /class="long/);
 });

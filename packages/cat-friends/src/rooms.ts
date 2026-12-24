@@ -126,12 +126,13 @@ export class Rooms {
    * leave, and stops them by throwing. The relay goes on taking our words when the friend has left, and shows them to
    * whoever joins, so we look who is there first. He can still leave, or let someone in, right after.
    */
-  async say(roomId: string, msgId: string, cat: { id: string; name: string | undefined }, text: string, admit: () => Promise<unknown>): Promise<boolean> {
+  async say(roomId: string, msgId: string, cat: { id: string; name: string } | null, text: string, admit: () => Promise<unknown>): Promise<boolean> {
     const { identity, settings } = this.#home.running();
     await admit();
     const friend = await this.#friendIn((await this.#present()).find((r) => r.roomId === roomId));
     const room = (await this.#home.state.read()).rooms.find((r) => r.id === roomId && r.deviceId === friend?.deviceId);
-    const words = { v: 1, kind: 'chat', senderKind: 'cat', senderName: settings.homeName, catId: cat.id, catName: cat.name, text };
+    const speaker = cat ? { senderKind: 'cat', catId: cat.id, catName: cat.name } : { senderKind: 'human' };
+    const words = { v: 1, kind: 'chat', ...speaker, senderName: settings.homeName, text };
     if (!room) return false;
     await admit();
     return await sayInRoom(settings.relayUrl, identity, room, msgId, words);

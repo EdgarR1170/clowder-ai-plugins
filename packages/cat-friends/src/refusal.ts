@@ -1,5 +1,5 @@
 /** What the page has its own words for. */
-export type Why = 'no-code' | 'own-code' | 'away' | 'closed' | 'no-answer' | 'used' | 'no-relay' | 'other-relay' | 'gone' | 'not-alone';
+export type Why = 'no-code' | 'own-code' | 'away' | 'closed' | 'no-answer' | 'used' | 'no-relay' | 'other-relay' | 'gone' | 'not-alone' | 'cat-away' | 'too-long';
 
 /** A "no" the cat has to read and act on. */
 export class Refusal extends Error {

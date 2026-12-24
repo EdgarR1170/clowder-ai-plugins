@@ -1,5 +1,5 @@
 pluginId: official.cat-friends
-version: 0.1.0-alpha.7
+version: 0.1.0-alpha.8
 contractVersion: 0.1.0
 name: 猫猫好友
 description:
@@ -168,8 +168,8 @@ contributions:
     id: reply
     name: cat_friends_reply
     description: >-
-      Answer a friend's letter and send it right away, without asking the owner. Works for letters the plugin woke you for,
-      or when the owner just spoke; only in that friend's own conversation, and once per letter. The plugin shows the owner what was sent, so do not repeat it.
+      Answer a friend's letter, or write the one the owner asked for on the friends page, and send it right away without
+      showing it first. Works for what the plugin woke you for, or when the owner just spoke; only in that friend's own conversation, and once per letter. The plugin shows the owner what was sent, so do not repeat it.
       NOT for anything private to the owner, and not for new topics or letters in other conversations: use cat_friends_draft. Output states delivered, posted (put in the room for two he opened; whoever joins later can read it), offline (it leaves by itself once they are online),
       unknown (it may have arrived), or refused with the reason.
     inputSchema:
@@ -177,7 +177,7 @@ contributions:
       additionalProperties: false
       required: [ replyTo, text ]
       properties:
-        replyTo: { type: string, minLength: 1, maxLength: 200, description: Message ID of the letter you answer. }
+        replyTo: { type: string, minLength: 1, maxLength: 200, description: "Message ID of the letter you answer, or the ask_… number of the owner's request." }
         text: { type: string, minLength: 1, maxLength: 20000 }
     action: { method: catFriends.reply }
   - type: tool

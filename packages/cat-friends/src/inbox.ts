@@ -1,10 +1,10 @@
-import { openConversation } from './conversation.ts';
+import { existing, friendConversation } from './conversation.ts';
 import type { CatFriendsHost } from './host.ts';
 import { keepExchange, MAX_HOPS } from './letters.ts';
 import type { Mailbox } from './mail.ts';
 import { clean } from './names.ts';
 import { NOT_A_FRIEND, PacketError } from './protocol/packet.ts';
-import type { Friend, Link, StateStore } from './state.ts';
+import type { Link, StateStore } from './state.ts';
 
 const MAX_ELEMENT_BYTES = 64 * 1024;
 
@@ -72,7 +72,7 @@ export class Inbox {
     const known =
       state.exchanges.find((e) => e.id === exchange.id && e.deviceId === deviceId) ??
       (await this.#state.letters()).find((l) => l.sentAs?.id === exchange.id && l.deviceId === deviceId);
-    const threadId = (known && (await this.#existing(known.threadId))) ?? (await this.#friendThread(friend, receptionCat));
+    const threadId = (await existing(this.#host, known?.threadId)) ?? (await friendConversation(this.#host, this.#state, friend, receptionCat));
     const writer = fromHuman ? `${friend.name}的主人` : `${friend.name}家的${fromCat || '一只猫'}`;
     // An answer to a letter written elsewhere goes to the cat that wrote it, not to the one on duty.
     const catId = known?.threadId === threadId && threadId !== friend.threadId ? known.catId : undefined;
@@ -98,19 +98,5 @@ export class Inbox {
     await this.#mail
       .keep(deviceId, { id, mine: false, from: fromHuman ? '' : fromCat, to: toCat, text, at: Date.now(), ...(exchange.room ? { room: true } : {}) })
       .catch((error) => this.#host.log('error', 'cat friends: a letter is missing from the page', { error: String(error) }));
-  }
-
-  async #existing(threadId: string | undefined): Promise<string | undefined> {
-    return threadId && (await this.#host.threads.get(threadId)) ? threadId : undefined;
-  }
-
-  async #friendThread(friend: Friend, receptionCat: string): Promise<string> {
-    const current = await this.#existing(friend.threadId);
-    if (current) return current;
-    const id = await openConversation(this.#host, `猫友 · ${friend.name}`, receptionCat);
-    await this.#state.change((s) => {
-      for (const f of s.friends) if (f.deviceId === friend.deviceId) f.threadId = id;
-    });
-    return id;
   }
 }

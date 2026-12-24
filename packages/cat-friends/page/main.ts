@@ -2,7 +2,8 @@ import type { PageView } from '../src/page.ts';
 import type { Why } from '../src/refusal.ts';
 import { close, copy, get, post } from './bridge.ts';
 import { copyText as c } from './copy.ts';
-import { arrivedLetter, button, type Friend, plain, unsentLetter } from './letters.ts';
+import { arrivedLetter, askedOf, button, type Friend, unsentLetter } from './letters.ts';
+import { plain } from './markdown.ts';
 import { escape, hasPortrait, SHARED, setPortrait, stamp } from './stamp.ts';
 
 const POLL_MS = 5000;
@@ -20,15 +21,18 @@ const ui = {
   ask: null as string | null,
   busy: null as string | null,
   /** What came of the last thing he did: said once, next to where he did it. */
-  said: null as { text: string; bad: boolean } | null,
+  said: null as { text: string; bad: boolean; by?: 'words' } | null,
   copied: false,
   landed: null as string | null,
+  unfolded: new Set<string>(),
 };
+/** What he has begun to write, by friend. */
+const words = new Map<string, string>();
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 document.title = c.title;
 document.body.insertAdjacentHTML('beforeend', SHARED);
-$('detail').innerHTML = '<header id="head"></header><div id="notice"></div><div id="body"></div>';
+$('detail').innerHTML = '<header id="head"></header><div id="notice"></div><div id="body"></div><div id="write"></div>';
 
 /** Only what changed is redrawn, so a poll never takes the text he is typing or his place in a letter. */
 const painted = new Map<string, string>();
@@ -69,18 +73,18 @@ function row(f: Friend): string {
   return `<button type="button" class="row" data-act="friend:${f.deviceId}" aria-current="${here}"><span class="pile">${cats.map((name) => stamp(name)).reverse().join('')}<i class="dot ${f.online ? 'on' : ''}"></i></span><span class="who"><b>${escape(f.name)}</b>${news ? `<span class="badge on">${news}</span>` : `<span class="clip">${escape(last)}</span>`}</span></button>`;
 }
 
-function head(f: Friend | undefined): string {
+function head(v: PageView, f: Friend | undefined): string {
   const back = `<button type="button" class="icon back" data-act="back" aria-label="${c.back}">‹</button>`;
   if (ui.adding) return `<div class="title">${back}<h3>${c.add}</h3></div>`;
   if (!f) return '';
   const menu = ui.menu ? `<div class="menu" role="menu"><button type="button" role="menuitem" class="danger" data-act="ask:friend">${c.remove}</button></div>` : '';
-  return `<div class="title">${back}<div><h3>${escape(f.name)}</h3><p class="quiet"><i class="dot ${f.online ? 'on' : ''}"></i>${f.online ? c.online : c.offline}${f.cats.length ? ` · ${escape(f.cats.join('、'))}` : ''}</p></div><button type="button" class="icon more" data-act="menu" aria-label="${c.more}" aria-expanded="${ui.menu}">⋯</button>${menu}</div><label class="keep"><span>${c.note}</span><input id="note" maxlength="200" autocomplete="off" placeholder="${c.noteHint}" value="${escape(f.note)}"></label>`;
+  return `<div class="title">${back}<div><h3>${escape(f.name)}</h3><p class="quiet"><i class="dot ${f.online ? 'on' : ''}"></i>${f.online ? c.online : c.offline}${f.cats.length ? ` · ${escape(f.cats.join('、'))}` : ''}</p></div>${v.home.duty ? `<span class="duty quiet">${stamp(v.home.duty.name, v.home.duty.id)}${escape(c.duty(v.home.duty.name))}</span>` : ''}<button type="button" class="icon more" data-act="menu" aria-label="${c.more}" aria-expanded="${ui.menu}">⋯</button>${menu}</div><label class="keep"><span>${c.note}</span><input id="note" maxlength="200" autocomplete="off" placeholder="${c.noteHint}" value="${escape(f.note)}"></label>`;
 }
 
 function notice(f: Friend | undefined): string {
   if (ui.adding) return '';
   if (f && ui.ask === 'friend') return `<div class="bar"><p>${escape(c.removeAsk(f.name))}</p>${button(`remove:${f.deviceId}`, c.remove, 'danger')}${button('unask', c.cancel, 'ghost')}</div>`;
-  return ui.said ? `<div class="bar" role="status"><p class="${ui.said.bad ? 'bad' : ''}">${escape(ui.said.text)}</p></div>` : '';
+  return ui.said && !ui.said.by ? `<div class="bar" role="status"><p class="${ui.said.bad ? 'bad' : ''}">${escape(ui.said.text)}</p></div>` : '';
 }
 
 function adding(v: PageView): string {
@@ -96,10 +100,30 @@ function body(v: PageView, f: Friend | undefined): string {
   if (ui.adding) return adding(v);
   if (!f) return `<div class="empty"><div class="fan">${['年糕', '橘座', '小满'].map((name) => stamp(name)).join('')}</div><h3>${c.noFriends}</h3>${button('add', c.add, 'primary')}</div>`;
   if (v.open?.deviceId !== f.deviceId) return '';
-  const { letters, unsent, earlier, elsewhere } = v.open;
-  if (!letters.length && !unsent.length)
-    return `<div class="empty"><h3>${elsewhere ? c.noNewLetters : c.noLetters}</h3><p class="quiet">${elsewhere ? c.elsewhere : c.noLettersHow}</p></div>`;
-  return `<div class="letters">${earlier ? button('earlier', c.earlier, 'ghost') : elsewhere ? `<p class="quiet">${c.elsewhere}</p>` : ''}${letters.map((l) => arrivedLetter(l, f, v.home.name, l.id === ui.landed)).join('')}${unsent.map((l) => unsentLetter(l, f, ui)).join('')}</div>`;
+  const { letters, asks, unsent, earlier, elsewhere } = v.open;
+  if (!letters.length && !unsent.length && !asks.length)
+    return `<div class="empty"><h3>${elsewhere ? c.noNewLetters : c.noLetters}</h3>${elsewhere ? `<p class="quiet">${c.elsewhere}</p>` : ''}</div>`;
+  const talk = [
+    ...letters.map((l) => ({ at: l.at, html: arrivedLetter(l, f, v.home.name, l.id === ui.landed, ui.unfolded) })),
+    ...asks.map((a) => ({ at: a.at, html: askedOf(a) })),
+  ].sort((a, b) => a.at - b.at);
+  return `<div class="letters">${earlier ? button('earlier', c.earlier, 'ghost') : elsewhere ? `<p class="quiet">${c.elsewhere}</p>` : ''}${talk.map((t) => t.html).join('')}${unsent.map((l) => unsentLetter(l, f, ui)).join('')}</div>`;
+}
+
+function writing(v: PageView, f: Friend | undefined): string {
+  const cat = v.home.duty?.name;
+  if (ui.adding || !f || !cat) return '';
+  const said = ui.said?.by ? `<p class="bad" role="alert">${escape(ui.said.text)}</p>` : '';
+  const off = ui.busy === 'write' || ui.busy === 'tell';
+  const hint = escape(c.words(f.name, cat));
+  return `${said}<textarea id="words" data-friend="${f.deviceId}" rows="1" maxlength="20000" placeholder="${hint}" aria-label="${hint}" ${off ? 'readonly' : ''}></textarea><div class="tools">${button('tell', c.letCat(cat))}${button('write', ui.busy === 'write' ? c.sending : c.send, 'primary')}</div>`;
+}
+
+/** The box is as high as what is in it, and an empty one has nothing to send. */
+function fit(box: HTMLTextAreaElement) {
+  box.style.height = 'auto';
+  box.style.height = `${box.scrollHeight + 2}px`;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.tools .btn')) b.disabled = box.readOnly || !box.value.trim();
 }
 
 function render(toEnd = false) {
@@ -110,11 +134,16 @@ function render(toEnd = false) {
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   const fromEnd = box.scrollHeight - box.scrollTop;
   paint('list', list(view));
-  paint('head', head(f));
+  paint('head', head(view, f));
   paint('notice', notice(f));
-  const count = box.querySelectorAll('article').length;
+  const fresh = paint('write', writing(view, f));
+  const field = document.getElementById('words') as HTMLTextAreaElement | null;
+  if (field && fresh) field.value = words.get(ui.friend) ?? '';
+  // In a narrow window it may have been drawn while the list was in front, where nothing has a height.
+  if (field) fit(field);
+  const count = box.querySelectorAll('article,aside').length;
   if (paint('body', body(view, f)) || toEnd) {
-    const grew = box.querySelectorAll('article').length > count;
+    const grew = box.querySelectorAll('article,aside').length > count;
     if (toEnd || (atEnd && grew)) box.scrollTop = box.scrollHeight;
     else if (ui.show > MORE && grew) box.scrollTop = box.scrollHeight - fromEnd;
   }
@@ -145,7 +174,8 @@ async function refresh(toEnd = false): Promise<void> {
 
 /** Our own cats have faces; each is fetched once. */
 async function portraits(v: PageView) {
-  const wanted = new Set([...(v.open?.letters ?? []), ...(v.open?.unsent ?? [])].flatMap((l) => (l.catId && !hasPortrait(l.catId) ? [l.catId] : [])));
+  const written = [...(v.open?.letters ?? []), ...(v.open?.unsent ?? [])].map((l) => l.catId);
+  const wanted = new Set([v.home.duty?.id, ...written].flatMap((id) => (id && !hasPortrait(id) ? [id] : [])));
   if (!wanted.size) return;
   await Promise.all([...wanted].map(async (id) => setPortrait(id, (await get<{ image: string | null }>(`page/portrait?cat=${encodeURIComponent(id)}`)).image ?? '')));
   render();
@@ -162,7 +192,7 @@ async function seen() {
 interface Done {
   ok: boolean;
   why?: Why;
-  result?: { added?: string; requested?: string; result?: string } | null;
+  result?: { added?: string; requested?: string; result?: string; id?: string } | null;
 }
 
 async function press(act: string, id: string, value = ''): Promise<Done> {
@@ -183,6 +213,23 @@ async function submit() {
     ($('code') as HTMLInputElement).value = '';
   }
   await refresh();
+}
+
+/** He writes to the friend himself, or tells the cat on duty what to write. */
+async function say(act: 'write' | 'tell') {
+  const to = ui.friend;
+  const text = words.get(to)?.trim();
+  if (!text || ui.busy) return;
+  ui.busy = act;
+  render();
+  const { ok, result } = await press(act === 'tell' ? 'ask' : 'write', to, text);
+  ui.busy = null;
+  if (ok) words.delete(to);
+  else if (ui.said) ui.said.by = 'words';
+  if (result?.result === 'delivered') ui.landed = result.id ?? null;
+  await refresh(ui.friend === to);
+  ui.landed = null;
+  document.getElementById('words')?.focus();
 }
 
 async function act(name: string) {
@@ -218,6 +265,12 @@ async function act(name: string) {
       return render();
     case 'submit':
       return await submit();
+    case 'write':
+    case 'tell':
+      return await say(verb);
+    case 'fold':
+      if (!ui.unfolded.delete(id)) ui.unfolded.add(id);
+      return render();
   }
   ui.busy = name;
   ui.ask = null;
@@ -238,6 +291,12 @@ document.addEventListener('click', ({ target }) => {
     render();
   }
 });
+document.addEventListener('input', ({ target }) => {
+  const box = target as HTMLTextAreaElement;
+  if (box.id !== 'words') return;
+  words.set(ui.friend, box.value);
+  fit(box);
+});
 document.addEventListener('change', async ({ target }) => {
   const input = target as HTMLInputElement;
   if (input.id !== 'note') return;
@@ -254,6 +313,7 @@ document.addEventListener('keydown', (event) => {
   const { id } = event.target as HTMLElement;
   if (event.key === 'Enter' && !event.isComposing && id === 'code') void submit();
   if (event.key === 'Enter' && !event.isComposing && id === 'note') (event.target as HTMLElement).blur();
+  if (event.key === 'Enter' && !event.isComposing && id === 'words' && (event.metaKey || event.ctrlKey)) void say('write');
   if (event.key !== 'Escape' || event.isComposing) return;
   if (!ui.menu && !ui.ask) return void close();
   Object.assign(ui, { menu: false, ask: null });

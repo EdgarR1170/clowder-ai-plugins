@@ -21,7 +21,10 @@ const zh = {
   unknown: (h: string) => `没等到${h}确认。这封信可能已经送达，不能再次寄出。`,
   archived: '写完以后这位好友被删除过，只能看，不能寄出。',
   discardAsk: '删除这封信？删除后无法恢复。',
-  earlier: '更早的信', elsewhere: '以前的信在对话里，没有收到这一页。', noFriends: '还没有好友', noLetters: '还没有信', noNewLetters: '还没有新的信', noLettersHow: '在任意对话里让猫写一封。',
+  whole: '展开全文', less: '收起',
+  duty: (cat: string) => `${cat}值班`, myself: '我', told: (cat: string) => `你交代${cat}`,
+  words: (h: string, cat: string) => `写给${h}，或者写下想说什么，让${cat}来写…`, letCat: (cat: string) => `让${cat}写`,
+  earlier: '更早的信', elsewhere: '以前的信在对话里，没有收到这一页。', noFriends: '还没有好友', noLetters: '还没有信', noNewLetters: '还没有新的信',
   remove: '删除好友', removeAsk: (h: string) => `删除${h}？对方的信将被拒收，再次添加需要对方同意。`,
   theirCafeId: '猫咖号', setUp: '先到「设置 → 插件」填好猫咖的名字和值班猫。',
   offRelay: '没连上中继。连上以后，等着的信会自动寄出。', failed: '没有完成，请重试。', lost: '没连上猫咖，正在重试…',
@@ -30,7 +33,8 @@ const zh = {
     away: '对方不在线，或者这个猫咖号不存在。等他开着猫咖时再加。', closed: '对方没有开放用猫咖号添加，或者版本太旧。请他发一个邀请码给你。',
     'no-answer': '没等到对方回应，申请可能已经送到。先问问他有没有收到。', used: '邀请码已过期、已使用或已被更换，请对方重新发送。',
     'no-relay': '没连上中继，请稍后再试。', 'other-relay': '对方用的是另一个中继，加不上。', gone: '这份申请已经撤回了。',
-    'not-alone': '那个小群里不再只有你们两家，信没有寄出。想再说，就让猫另写一封。',
+    'not-alone': '那个小群里不再只有你们两家，信没有寄出。想再说，就另写一封。',
+    'cat-away': '现在叫不醒值班猫，请稍后再试。', 'too-long': '交代的话最多 4000 字。',
   } satisfies Record<Why, string>,
 };
 
@@ -53,7 +57,10 @@ const en: typeof zh = {
   unknown: (h) => `${h} didn’t confirm. This letter may have arrived, so it can’t be sent again.`,
   archived: 'This friend was removed after it was written. You can read it, not send it.',
   discardAsk: 'Delete this letter? It can’t be recovered.',
-  earlier: 'Earlier letters', elsewhere: 'Older letters are in their conversations, not on this page.', noFriends: 'No friends yet', noLetters: 'No letters yet', noNewLetters: 'No new letters yet', noLettersHow: 'Ask your cat to write one in any conversation.',
+  whole: 'Show all', less: 'Show less',
+  duty: (cat) => `${cat} on duty`, myself: 'Me', told: (cat) => `You told ${cat}`,
+  words: (h, cat) => `Write to ${h}, or say what you want and let ${cat} write…`, letCat: (cat) => `Let ${cat} write`,
+  earlier: 'Earlier letters', elsewhere: 'Older letters are in their conversations, not on this page.', noFriends: 'No friends yet', noLetters: 'No letters yet', noNewLetters: 'No new letters yet',
   remove: 'Remove friend', removeAsk: (h) => `Remove ${h}? Their letters will be refused, and they’ll need to accept you again.`,
   theirCafeId: 'Café ID', setUp: 'First fill in your café’s name and the cat on duty in Settings → Plugins.',
   offRelay: 'Can’t reach the relay. Waiting letters go out once it’s back.', failed: 'That didn’t work. Try again.', lost: 'Can’t reach your café. Retrying…',
@@ -62,7 +69,8 @@ const en: typeof zh = {
     away: 'They’re offline, or this café ID doesn’t exist. Try when their café is open.', closed: 'They don’t take requests by café ID, or their version is too old. Ask them for an invite code.',
     'no-answer': 'They didn’t answer. The request may have arrived, so ask them first.', used: 'This code has expired, was used, or was replaced. Ask for a new one.',
     'no-relay': 'Can’t reach the relay. Try again later.', 'other-relay': 'They use a different relay, so you can’t connect.', gone: 'This request was withdrawn.',
-    'not-alone': 'That room is no longer just the two of you, so the letter wasn’t sent. Ask your cat to write a new one.',
+    'not-alone': 'That room is no longer just the two of you, so the letter wasn’t sent. Write a new one.',
+    'cat-away': 'The cat on duty can’t be reached now. Try again later.', 'too-long': 'Keep it under 4000 characters.',
   },
 };
 

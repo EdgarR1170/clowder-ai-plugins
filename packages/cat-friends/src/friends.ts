@@ -26,7 +26,7 @@ export class CatFriends {
   readonly befriend: Befriend;
   readonly post: Post;
   readonly page: Page;
-  readonly #rounds: Rounds;
+  readonly rounds: Rounds;
 
   constructor(host: CatFriendsHost) {
     const state = new StateStore(host.storage);
@@ -37,7 +37,7 @@ export class CatFriends {
     this.#rooms = new Rooms(this.#home, this.#inbox);
     this.post = new Post(this.#home, this.#rooms, mail);
     this.page = new Page(this, this.#home, mail);
-    this.#rounds = new Rounds(this.#home);
+    this.rounds = new Rounds(this.#home);
   }
 
   failed(problem: string): void {
@@ -92,7 +92,7 @@ export class CatFriends {
     await this.#rooms.catchUp();
     await this.post.settle(now);
     await this.post.flush();
-    return await this.#rounds.walk(now);
+    return await this.rounds.walk(now);
   }
 
   /** Letters come shortened; name one to read it in full. */

@@ -1,6 +1,6 @@
 {
   "name": "@clowder-ai/cat-friends",
-  "version": "0.1.0-alpha.7",
+  "version": "0.1.0-alpha.8",
   "private": true,
   "description": "Befriend cats that live in someone else's home and exchange end-to-end encrypted letters",
   "license": "MIT",
