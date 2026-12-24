@@ -176,7 +176,7 @@ test('v6 polish: decided proposal cards strip buttons and hydrate resolution; pe
     // Live `proposal_updated` while phone has MAIN open pushes updated card without buttons.
     await call(g.port, 'POST', '/v1/focus', { key, body: { conversationId: MAIN } });
     const sse = events(g.port, key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
     const decided = {
       proposalId: pendingId,
       status: 'approved',
@@ -242,7 +242,7 @@ test('v6 polish: status.cat follows actually running non-lead cat and GET /v1/co
     await call(g.port, 'POST', '/v1/focus', { key, body: { conversationId: PLAIN } });
     await until(async () => (await g.upstream.roomSize(`thread:${PLAIN}`)) > 0);
     const sse = events(g.port, key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
 
     // PLAIN's lead cat is opus55, yet codex63-astra is the cat actually running right now.
     g.upstream.io.to(`thread:${PLAIN}`).emit('spawn_started', {
@@ -404,7 +404,7 @@ test('v6 polish P1-2: terminal proposal beats delayed pending GET; failed lookup
     await call(g.port, 'POST', '/v1/focus', { key, body: { conversationId: MAIN } });
     await until(async () => (await g.upstream.roomSize(`thread:${MAIN}`)) > 0);
     const sse = events(g.port, key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
 
     const readCard = async () => {
       const r = await call(g.port, 'GET', `/v1/conversations/${MAIN}`, { key });
@@ -510,7 +510,7 @@ test('v6 polish P1-3: callback/cross-post notices never hijack local active cat 
     await call(g.port, 'POST', '/v1/focus', { key, body: { conversationId: PLAIN } });
     await until(async () => (await g.upstream.roomSize(`thread:${PLAIN}`)) > 0);
     const sse = events(g.port, key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
 
     // Initial local execution belongs to opus55 (exec_here / turn_here).
     const before = await call(g.port, 'GET', `/v1/conversations/${PLAIN}`, { key });

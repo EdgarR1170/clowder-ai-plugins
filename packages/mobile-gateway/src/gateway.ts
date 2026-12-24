@@ -11,6 +11,8 @@ import { guard, type Logger } from './state/schedule.js';
 import { nextRun } from './state/run-counter.js';
 import { GatewayStore } from './state/store.js';
 import { Sync } from './state/sync.js';
+import { RelayKeeper, type RelayKeeperOptions } from './relay/keeper.js';
+import { openRelayListener } from './relay/listener.js';
 import { ensureCertificate } from './tls/cert-store.js';
 import { UpstreamClient } from './upstream/http.js';
 import { UpstreamSocket } from './upstream/socket.js';
@@ -32,6 +34,8 @@ export interface GatewayOptions {
   readonly now?: () => number;
   /** Avatar thumbnails; macOS `sips` by default (the gateway runs on the owner's Mac; tests pass a fake). */
   readonly resizeAvatar?: AvatarResizer;
+  /** The relay's ssh process; tests pass a fake. */
+  readonly relay?: RelayKeeperOptions;
 }
 
 export type GatewayState = 'starting' | 'running' | 'error' | 'stopped';
@@ -98,6 +102,8 @@ export function listenHost(publicHost: string | null): string {
 
 export class MobileGateway {
   readonly devices: DeviceRegistry;
+  /** The relay line (a second way out besides the tunnel); off unless both relay settings are filled. */
+  readonly relay: RelayKeeper;
   #status: GatewayStatus = { state: 'stopped', port: null, message: null, fingerprint: null, publicHost: null };
   #server: Server | null = null;
   readonly #sockets = new Set<Socket>();
@@ -115,6 +121,7 @@ export class MobileGateway {
     private readonly options: GatewayOptions = {},
   ) {
     this.devices = new DeviceRegistry(host.storage, options.now ? { now: options.now } : {});
+    this.relay = new RelayKeeper(host, options.relay);
   }
 
   status(): GatewayStatus {
@@ -205,6 +212,7 @@ export class MobileGateway {
       },
       webBase: this.options.webBase ?? UPSTREAM_WEB_BASE,
       resizeAvatar: this.options.resizeAvatar ?? sipsThumbnail,
+      relayRoute: () => this.relay.route(),
       log: this.host.log,
       now,
     });
@@ -235,6 +243,9 @@ export class MobileGateway {
     const boundPort = typeof address === 'object' && address ? address.port : port;
     this.#status = { state: 'running', port: boundPort, message: null, fingerprint: cert.fingerprint, publicHost: publicHost.host };
     this.host.log('info', 'mobile gateway: listening', { port: boundPort, publicHost: publicHost.host });
+    // A relay problem never stops the gateway: it shows on the settings page and the relay stays off.
+    this.relay.attach(() => openRelayListener(this.host.dataPath, handle, this.host.log));
+    await this.relay.apply().catch((error) => this.host.log('warn', 'mobile gateway: relay start failed', { error: String(error) }));
 
     socket = new UpstreamSocket({
       baseUrl: this.options.upstreamBase ?? UPSTREAM_API_BASE,
@@ -272,6 +283,7 @@ export class MobileGateway {
   }
 
   async #teardown(): Promise<void> {
+    await this.relay.stop().catch(() => {});
     this.#socket?.stop();
     this.#socket = null;
     this.#sync?.stop();

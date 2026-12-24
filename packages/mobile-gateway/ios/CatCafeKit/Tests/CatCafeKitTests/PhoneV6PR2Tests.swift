@@ -271,8 +271,9 @@ final class PhoneV6PR2Tests: XCTestCase {
               "id": "task_1",
               "title": "手机看图发图",
               "plan": "聊天里能看图和作品卡",
-              "status": "awaiting_review",
-              "statusLabel": "等你看",
+              "status": "blocked",
+              "statusLabel": "受阻",
+              "needsMe": true,
               "updatedAt": 1797610000000,
               "threadId": "thread_demo_main",
               "targetThreadId": "thread_demo_child",
@@ -284,7 +285,8 @@ final class PhoneV6PR2Tests: XCTestCase {
         """)
         let tasks = try await client.conversationTasks("thread_demo_main")
         XCTAssertEqual(tasks.count, 1)
-        XCTAssertEqual(tasks[0].status, .awaitingReview)
+        XCTAssertEqual(tasks[0].status, .blocked)
+        XCTAssertTrue(tasks[0].needsMe, "its state and whether it waits on him are two things")
         XCTAssertEqual(tasks[0].targetThreadId, "thread_demo_child")
 
         let taskDetailJSON = { (status: String, title: String, canAccept: Bool) in
@@ -295,7 +297,7 @@ final class PhoneV6PR2Tests: XCTestCase {
                 "title": "\(title)",
                 "plan": "聊天里能看图和作品卡",
                 "status": "\(status)",
-                "statusLabel": "等你看",
+                "statusLabel": "进行中",
                 "updatedAt": 1797610000000,
                 "threadId": "thread_demo_main",
                 "targetThreadId": "thread_demo_child",
@@ -314,13 +316,14 @@ final class PhoneV6PR2Tests: XCTestCase {
             """
         }
 
-        PR2StubProtocol.enqueue(status: 200, json: taskDetailJSON("awaiting_review", "手机看图发图", true))
+        PR2StubProtocol.enqueue(status: 200, json: taskDetailJSON("doing", "手机看图发图", true))
         let detail = try await client.taskDetail("task_1")
         XCTAssertEqual(detail.steps.count, 2)
+        XCTAssertFalse(detail.needsMe, "left out: it does not wait on him")
         XCTAssertTrue(detail.canAccept)
         XCTAssertEqual(detail.entrustedRevision, 4)
 
-        PR2StubProtocol.enqueue(status: 200, json: taskDetailJSON("awaiting_review", "看图发图 v2", true))
+        PR2StubProtocol.enqueue(status: 200, json: taskDetailJSON("doing", "看图发图 v2", true))
         let renamedTask = try await client.renameTask("task_1", title: "看图发图 v2")
         XCTAssertEqual(renamedTask.title, "看图发图 v2")
 

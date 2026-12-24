@@ -52,8 +52,10 @@ public extension GatewayClient {
     /// `POST /v1/todo/actions` → mailbox-owned actions (`mark_seen`, `mark_done`, `not_now`, `ignore`, `undo_ignore`, `set_verdict`, `ignore_decision`, `restore_decision`, `discard_draft`).
     func performTodoAction(_ action: OwnerAttentionActionRequest) async throws -> OwnerAttentionActionResponse {
         let body = try encoder.encode(action)
-        let (data, _) = try await perform("POST", path: ["v1", "todo", "actions"], body: body, timeout: 15)
-        return try decode(OwnerAttentionActionResponse.self, data)
+        let (data, http) = try await perform("POST", path: ["v1", "todo", "actions"], body: body, timeout: 15)
+        var response = try decode(OwnerAttentionActionResponse.self, data)
+        response.home = HomeWrite(http)
+        return response
     }
 
     /// `GET /v1/approval-hub/pending` → carries `manifest` with per-producer `cardContractVersion`.

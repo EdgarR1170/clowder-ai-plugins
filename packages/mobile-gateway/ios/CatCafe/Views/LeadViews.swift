@@ -29,19 +29,15 @@ struct LeadReplyView: View {
                 EarlierFold(message: message)
             }
             BubbleStack(bubbles: message.leadBubbles, message: message, onQuote: onQuote)
-            ForEach(Array(message.blocks.enumerated()), id: \.offset) { _, block in
-                BlockView(
-                    block: block,
-                    conversationId: message.conversationId,
-                    sourceMessageId: message.id,
-                    authorCat: cat,
-                    onLink: onLink,
-                    choices: CardView.Choices(
-                        chosen: { card, action in store.draft == card.draftSentence(for: action) },
-                        choose: onChoose
-                    )
+            MessageBlocksView(
+                message: message,
+                authorCat: cat,
+                onLink: onLink,
+                choices: CardView.Choices(
+                    chosen: { card, action in store.draft == card.draftSentence(for: action) },
+                    choose: onChoose
                 )
-            }
+            )
         }
         // A run of one cat's replies reads as one turn.
         .padding(.top, startsRun ? 0 : -10)

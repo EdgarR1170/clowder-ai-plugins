@@ -148,7 +148,7 @@ test('a send with pictures is not echoed without them: the host form comes out o
   t.after(g.close);
   const stream = events(g.port, g.key);
   t.after(stream.close);
-  await new Promise((r) => setTimeout(r, 50));
+  await stream.opened;
   assert.equal((await call(g.port, 'POST', '/v1/focus', { key: g.key, body: { conversationId: ASK } })).status, 200);
   const clientId = randomUUID();
   const res = await g.send({ clientId, text: '示例：这张截图', images: [png()] });

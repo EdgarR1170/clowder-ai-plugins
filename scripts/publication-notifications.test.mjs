@@ -20,7 +20,8 @@ test('failed publications open a publisher-owned issue; retries deduplicate and 
   syncPublicationFailures(rows, options);
   assert.equal(issues.length, 1);
   assert.match(issues[0].body, /Responsible publisher: `codex61-sol`/u);
-  assert.doesNotMatch(issues[0].body, /@(?:zts212653|landy|mindfn)/iu);
+  // Pings nobody: the only @ allowed are package coordinates inside the marker comment or code spans.
+  assert.doesNotMatch(issues[0].body.replace(/<!--[\s\S]*?-->|`[^`\n]*`/gu, ''), /@/u);
   assert.match(issues[0].body, /actions\/runs\/123/u);
   const count = writes.length; syncPublicationFailures(rows, options); assert.equal(writes.length, count);
   syncPublicationFailures([{ ...rows[0], conclusion: 'success' }], options);

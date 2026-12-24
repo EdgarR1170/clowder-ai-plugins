@@ -1,5 +1,5 @@
 import { DAY_MS, HOME_DATA_DEBOUNCE_MS, OWNER_TIMES_LIMIT } from '../constants.js';
-import { correctedSince, withoutQuiet, withoutStale, withoutWaiting, withVerdict, type HomeData } from '../model/home-data.js';
+import { withEarlierMentions, withoutWaiting } from '../model/home-data.js';
 import { UpstreamError, type UpstreamClient } from '../upstream/http.js';
 import { ACTIVITY_WINDOW_DAYS } from '../model/quiet-view.js';
 import { readConstellation, readOwnerTimes } from '../upstream/reads.js';
@@ -37,7 +37,7 @@ function failureState(error: unknown): ReadState {
 /**
  * Keeps the host's shared home data (stars and waiting items) in the store. It is read at backfill,
  * every minute (the caller's poll), and about a second after anything that changes waiting (an
- * @-mention of the owner, the owner sending, a pin, a Not now), but not for every message: cats talk a
+ * @-mention of the owner, the owner sending, a pin, an answer in the mailbox), but not for every message: cats talk a
  * lot, so the presenter takes a star's `lastActiveAt` from the gateway's own view as well.
  *
  * When the host does not answer (it is older than the contract, its reader is not wired yet, or it is
@@ -138,40 +138,14 @@ export class HomeDataSync {
   }
 
   /**
-   * Not now went through on the host: drop those items from the copy at once, then read the host again.
-   * The fence moves even with no copy yet: a read in flight saw the items before they were snoozed.
+   * He answered these in the mailbox and the host took it: drop them from the copy at once, then read the host again
+   * (one he took back, or put off, is as the host lists it). The fence moves even with no copy yet: a read in flight
+   * saw the items before they were answered. `closesEarlier`: the earlier @s of the same conversation went with them.
    */
-  snoozed(ids: readonly string[]): void {
-    this.#edited((data) => withoutWaiting(data, new Set(ids)));
-  }
-
-  /** 「忽略」 went through on the host: the same, for waiting, stale and quiet items alike. */
-  dismissed(ids: readonly string[]): void {
-    const gone = new Set(ids);
-    this.#edited((data) => withoutQuiet(withoutStale(withoutWaiting(data, gone), gone), gone));
-  }
-
-  /**
-   * His correction of one @ went through on the host, written at `at` (the host's write order: of his corrections
-   * of one @, the later write has the larger `at`): it moves in the copy at once (`withVerdict`), unless the copy
-   * already shows a correction of his written at or after `at` (this one, or another device's or the desktop's
-   * written later and seen first). So an answer that comes back after a later write does not undo it, however
-   * the requests were sent. A host older than `at` (null) wrote it too, but says nothing that orders it against
-   * what the copy shows: it moves as answered, stamped with the gateway's clock. One device sends one correction
-   * of an @ at a time, so its answers come in the order they were written; only another device's or the
-   * desktop's correction of the same @ in between can leave the copy on the earlier one until a read succeeds.
-   * The host is read again.
-   */
-  corrected(id: string, needsOwner: boolean, at: number | null): void {
-    const now = (this.#o.now ?? Date.now)();
-    if (at === null) return this.#edited((data) => withVerdict(data, id, needsOwner, now, now));
-    this.#edited((data) => (correctedSince(data, id, at) ? data : withVerdict(data, id, needsOwner, at, now)));
-  }
-
-  #edited(edit: (data: HomeData) => HomeData): void {
+  answered(ids: readonly string[], closesEarlier = false): void {
     this.#edits++;
     const data = this.#o.store.homeData;
-    if (data) this.#o.store.homeData = edit(data);
+    if (data) this.#o.store.homeData = withoutWaiting(data, closesEarlier ? withEarlierMentions(data, ids) : new Set(ids));
     this.#o.changed();
     this.soon();
   }

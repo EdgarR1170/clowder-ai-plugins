@@ -1,4 +1,4 @@
-// 逗宪宪 (F336, Landy 12-08 「唤出 纸片也好 飞机也好 纸团也好 纸箱也好 和你互动」): what the companion menu gives him.
+// 逗宪宪 (F336, the owner 12-08 「唤出 纸片也好 飞机也好 纸团也好 纸箱也好 和你互动」): what the companion menu gives him.
 // Each gift starts his own play with it from whatever he is doing. The paper plane's catch is 小星星's 12-15 rule: from the
 // pounce's plant frame the paw tip is down; the first time it lies on the plane the plane stops where it is (never pulled
 // to the paw); at pinLandingFrame it is caught, crumpled; one that slid on past the paw by then is a miss, and he goes
@@ -73,24 +73,28 @@ test('纸箱: it fades in beside him and he jumps up onto it; a ball given then 
   const before = w.brain.motion().pounces.length;
   w.engine.give('ball');
   assert.ok(until(w, 25000, () => w.brain.motion().pounces.length > before), 'down on the floor and after the ball');
-  assert.equal(w.brain.info().seg, 'floorL');
+  const i = w.brain.info();   // on the floor, or already off it in the spring (out of the run he is in the air at once)
+  assert.ok(i.seg === 'floorL' || (i.seg === null && i.clip === 'ball-pounce'), `${i.seg} ${i.clip}`);
 });
 
 test('纸飞机: from the edge behind him, over his head, gliding down in front of him; he leaps while it is still in the air and his paws bring it down as it touches down', () => {
-  // Landy 12-15: 「纸飞机在天上的时候，猫就会扑」 (it used to land first; he stood and watched, then pounced as at the ball)
+  // the owner 12-15: 「纸飞机在天上的时候，猫就会扑」 (it used to land first; he stood and watched, then pounced as at the ball)
   let air = 0, caught = 0;
   for (const seed of [7, 8, 9, 10, 11, 12]) {
     const w = sitting(0.3, 'right', { seed });
     const top = w.brain.catRect().y, floor = w.brain.segs().find(s => s.id === 'floorL').y;
     assert.equal(w.engine.give('plane'), true);
-    const Q = w.brain.planeState(), touchdown = Q.fly.end[0];
+    const Q = w.brain.planeState(), touchdown = Q.fly.end[0], rest = Q.rest;   // where its own glide and slide would take it
     assert.equal(Q.nd, 1, 'nose the way he faces');
     assert.ok(Q.x < 0, 'it comes in from the screen\'s edge behind him');
-    let lowestOverHim = Infinity, leapH = null;
+    let lowestOverHim = Infinity, springH = null, offH = null, contact = null, was = null;
     until(w, 6000, i => {
       const q = w.brain.planeState(), r = w.brain.catRect();
       if (q.phase === 'fly' && q.x > r.x && q.x < r.x + r.w) lowestOverHim = Math.min(lowestOverHim, floor - q.h);
-      if (leapH == null && i.clip === 'ball-pounce') leapH = q.phase === 'fly' ? q.h : 0;
+      if (offH == null && (i.clip === 'run' || i.clip === 'ball-pounce')) offH = q.phase === 'fly' ? q.h : 0;   // off after it, at a run or a spring
+      if (springH == null && i.clip === 'ball-pounce' && i.seg === null) springH = q.phase === 'fly' ? q.h : 0;   // his feet off the floor
+      if (contact == null && q.phase === 'rest' && i.clip === 'ball-pounce') contact = { before: was, x: q.x };   // the first frame it has stopped under his paws
+      was = { x: q.x };
       return q.phase === 'caught' || w.brain.motion().catches.length > 0;
     });
     assert.ok(lowestOverHim < top, 'it passes over the top of his frame');
@@ -98,11 +102,14 @@ test('纸飞机: from the edge behind him, over his head, gliding down in front 
     assert.ok(c, `seed ${seed}: he went for it before it came to rest`);
     if (c.air && c.result === 'caught') {
       air++;
-      assert.ok(leapH > 0.1 * w.brain.S.size, `seed ${seed}: he left the floor while it was still up (${Math.round(leapH)} px)`);
+      assert.ok(offH > 0.1 * w.brain.S.size, `seed ${seed}: he was off after it while it was well up (${Math.round(offH)} px)`);
+      assert.ok(springH > 0, `seed ${seed}: and his feet left the floor while it was still in the air (${springH})`);
       assert.ok(c.fromTail > 0.35 && c.fromTail < 0.7, `seed ${seed}: his paw on its middle (${c.fromTail} of its length from the tail)`);
-      // never pulled to the paw: it stops where its own glide had it
-      const x = w.brain.planeState().x;
-      assert.ok((x - touchdown) * Q.nd > -0.05 * w.brain.S.size && (x - Q.rest) * Q.nd < 1, `seed ${seed}: pinned on its own path (${Math.round(x)}, touchdown ${Math.round(touchdown)}, rest ${Math.round(Q.rest)})`);
+      // never pulled to the paw: the frame it stops it is where it had flown or slid to the frame before, on its own path
+      assert.ok(contact && contact.before, `seed ${seed}: seen as his paws stopped it`);
+      assert.equal(contact.x, contact.before.x, `seed ${seed}: it stops where it was`);
+      assert.equal(w.brain.planeState().x, contact.x, `seed ${seed}: and stays there`);
+      assert.ok((contact.x - touchdown) * Q.nd > -0.6 * w.brain.S.size && (contact.x - rest) * Q.nd < 1, `seed ${seed}: pinned on its last stretch down or its slide (${Math.round(contact.x)}, touchdown ${Math.round(touchdown)}, rest ${Math.round(rest)})`);
     }
     if (until(w, 20000, () => w.brain.planeState().phase === 'caught')) caught++;
   }
@@ -314,4 +321,79 @@ test('reduced motion switched on and off mid-play: the plane in his paws and a b
   still = false;
   w.run(3000);
   assert.equal(w.engine.snapshot().ball.h, 0);
+});
+
+test('reduced motion switched on as his paws bring a low plane down: it is on the floor under them, not left hanging', () => {
+  let checked = 0;
+  for (const seed of [1, 2, 3, 5, 8, 13, 21, 34]) {
+    let still = false;
+    const w = sitting(0.3, 'right', { seed, reducedMotion: () => still });
+    w.engine.give('plane');
+    if (!until(w, 9000, () => { const q = w.brain.planeState(); return q.phase === 'rest' && q.h > 0; })) continue;   // it was down already when he got it
+    checked++;
+    const x = w.brain.planeState().x;
+    still = true;
+    w.run(16);
+    const q = w.brain.planeState();
+    assert.deepEqual([q.x, q.h, q.pitch], [x, 0, 0], `seed ${seed}: down at once, where his paws had it (Astra #378: it hung 14 px up for good)`);
+    w.run(2000);
+    assert.equal(w.brain.planeState().h, 0);
+  }
+  assert.ok(checked >= 3, `pinned still in the air in enough runs to tell (${checked})`);
+});
+
+test('a second plane thrown while he has the first under his paws: that catch is not its; it flies on and he goes after it', () => {
+  const checked = [0, 0];
+  for (const planeHigh of [0, 1]) for (const seed of [1, 2, 3, 5, 8, 13, 21, 34, 55, 89]) {
+    const w = sitting(0.3, 'right', { seed, planeHigh }), what = `${planeHigh ? 'high' : 'low'}, seed ${seed}`;
+    w.engine.give('plane');
+    const first = w.brain.planeState();
+    // clapped in the air, or stopped under his paws, and the pounce not at its pin yet
+    if (!until(w, 9000, i => first.phase === 'held' || (first.phase === 'rest' && i.clip === 'ball-pounce') || first.phase === 'caught') || first.phase === 'caught') continue;
+    w.run(80);
+    if (w.brain.motion().catches.length) continue;
+    checked[planeHigh]++;
+    assert.equal(w.engine.give('plane'), true);
+    const second = w.brain.planeState(), springs = w.brain.motion().pounces.length;
+    assert.notEqual(second, first);
+    assert.ok(until(w, 20000, () => second.phase === 'caught'), `${what}: caught in the end`);
+    assert.ok(w.brain.motion().pounces.length > springs, `${what}: by a spring of its own (Astra #378: the first one's catch took it out of the air across the screen)`);
+    const r = w.brain.catRect();
+    assert.ok(second.x > r.x - 0.5 * w.brain.S.size && second.x < r.x + r.w + 0.5 * w.brain.S.size, `${what}: under his paws`);
+  }
+  assert.ok(checked[0] >= 3 && checked[1] >= 3, `low and high in enough runs to tell (${checked})`);
+});
+
+test('a toy given while he plays with another: he leaves that one and takes the new one at once, no walk or climb of his own first', () => {
+  // measured 12-21: in half the runs he first went back to his own plans (off across the floor, up the wall), 12-15 s at the worst tenth
+  for (const kinds of [['plane', 'plane'], ['ball', 'plane'], ['ball', 'ball'], ['plane', 'ball']]) for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const w = world({ seed }), what = `${kinds.join(' then ')}, seed ${seed}`;
+    w.engine.restoreScene(saved({ pose: { hub: 'FS', facing: 'right', x: 0.3 }, ball: null, paper: null }));
+    w.run(1500);
+    w.engine.give(kinds[0]);
+    assert.ok(until(w, 3000, i => i.play), `${what}: up for the first`);
+    w.run(400 * seed);
+    assert.equal(w.engine.give(kinds[1]), true);
+    const off = new Set();
+    assert.ok(until(w, 8000, i => { if (i.gift && /walk|climb|hang|jump/.test(i.clip)) off.add(i.clip); return !i.gift && !!i.play; }), `${what}: after the second within 8 s`);
+    assert.deepEqual([...off], [], `${what}: nothing of his own in between`);
+  }
+});
+
+test('a toy given while he strolls: he stops short for it and goes after it from where he stands, not once he has sat down and turned round', () => {
+  // measured 12-21: 3.5 s to turn to it, 12 s at the slowest tenth (walk to the end, sit, round to the front, up again)
+  let strolls = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) for (const kind of ['plane', 'ball']) {
+    const w = sitting(0.2, 'right', { seed });
+    w.brain.walkTo(1100);
+    if (!until(w, 6000, i => i.clip === 'walk')) continue;
+    w.run(60 * seed);
+    assert.equal(w.engine.give(kind), true);
+    strolls++;
+    const seen = new Set(), t = w.now();
+    assert.ok(until(w, 4000, i => { seen.add(i.clip); return !i.gift && !!i.play; }), `${kind}, seed ${seed}: after it within 4 s`);
+    assert.ok(w.now() - t < 2500, `${kind}, seed ${seed}: at once (${w.now() - t} ms)`);
+    assert.ok(![...seen].some(c => /-to-(ss|fs|climb)$/.test(c)), `${kind}, seed ${seed}: without sitting down first (${[...seen]})`);
+  }
+  assert.ok(strolls >= 12, `on a stroll in enough runs to tell (${strolls})`);
 });

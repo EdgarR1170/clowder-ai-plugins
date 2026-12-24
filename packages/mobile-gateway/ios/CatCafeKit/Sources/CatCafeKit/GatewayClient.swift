@@ -30,14 +30,17 @@ public enum GatewayError: Error, Equatable, Sendable {
 
 /// Talks to the mobile gateway over HTTPS with the pinned certificate.
 /// Tries the LAN IP first and then the `.local` name, and remembers the one that answered;
-/// behind a tunnel it talks to the tunnel's hostname alone, checked by the system's trust store.
+/// behind a tunnel it talks to the tunnel's hostname, checked by the system's trust store, and to the relay line
+/// when the gateway has one, as the owner chose (GatewayClient+Lines.swift).
 public final class GatewayClient: @unchecked Sendable {
     public let endpoint: GatewayEndpoint
     private let deviceKey: String?
-    private let trust: PinnedTrustDelegate
-    private let session: URLSession
+    let trust: PinnedTrustDelegate
+    let session: URLSession
     private let streamSession: URLSession
-    private let preferredBase = OSAllocatedUnfairLock<URL?>(initialState: nil)
+    let preferredBase = OSAllocatedUnfairLock<URL?>(initialState: nil)
+    /// The relay line, the owner's choice of line and the last measurement (GatewayClient+Lines.swift).
+    let lines = OSAllocatedUnfairLock(initialState: LineState())
     let decoder = JSONDecoder()
     let encoder = SendLimits.makeWireEncoder()
 
@@ -79,6 +82,11 @@ public final class GatewayClient: @unchecked Sendable {
         streamConfig.waitsForConnectivity = false
         streamConfig.requestCachePolicy = .reloadIgnoringLocalCacheData
         streamSession = URLSession(configuration: streamConfig, delegate: trust, delegateQueue: nil)
+        // A relay kept with the pairing is used from launch; `GET /v1/routes` refreshes it.
+        if endpoint.tunnelHost != nil, let relay = endpoint.relay, relay.baseURL != nil {
+            trust.pinRelay(relay)
+            lines.withLock { $0.relay = relay }
+        }
     }
 
     deinit {
@@ -169,6 +177,24 @@ public final class GatewayClient: @unchecked Sendable {
         if let kind { query.append(URLQueryItem(name: "kind", value: kind.rawValue)) }
         let (data, _) = try await perform("GET", path: ["v1", "works", contentRef], query: query, timeout: 15)
         return try decode(WorkDetailResponse.self, data).work
+    }
+
+    /// `PATCH /v1/conversations/:id/messages/:messageId/block-state`: saves which options answered a choice, after the
+    /// answer was sent (web `patchBlockState`). The host refuses with 4xx when the message or block is not the owner's
+    /// choice; the caller retries only a transient failure.
+    public func saveChoice(conversationId: String, messageId: String, blockId: String, selectedIds: [String]) async throws {
+        let payload: [String: Any] = ["blockId": blockId, "selectedIds": selectedIds]
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        _ = try await perform("PATCH", path: ["v1", "conversations", conversationId, "messages", messageId, "block-state"],
+                              body: body, timeout: 15)
+    }
+
+    /// The fixed record of one matter write, read by a memory receipt row's `matterWriteRef`
+    /// (`GET /v1/memory/matters/:id/write-receipt` → the host's write receipt, as the web card reads it).
+    public func matterWriteReceipt(matterId: String, actorKey: String, requestId: String) async throws -> MatterWriteSnapshot {
+        let query = [URLQueryItem(name: "actorKey", value: actorKey), URLQueryItem(name: "requestId", value: requestId)]
+        let (data, _) = try await perform("GET", path: ["v1", "memory", "matters", matterId, "write-receipt"], query: query, timeout: 15)
+        return try decode(MatterWriteSnapshot.self, data)
     }
 
     /// Raw bytes for a published work (HTML via `/api/works/command` `read-body`, or image/video range slice)
@@ -276,6 +302,14 @@ public final class GatewayClient: @unchecked Sendable {
         return try decode(MessagesPage.self, data)
     }
 
+    /// What these conversations are up to, for the slips under approved open-thread cards (1 to 24 ids per read).
+    /// Conversations the owner may not see, or that are gone, are left out.
+    public func glance(_ ids: [String]) async throws -> [ConversationGlance] {
+        let query = [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]
+        let (data, _) = try await perform("GET", path: ["v1", "glance"], query: query)
+        return try decode(GlanceResponse.self, data).items
+    }
+
     /// `draftRevision` is the host draft revision the composer showed; the gateway clears that draft.
     /// The host decides whom it goes to from the text; an @ it cannot route answers 409 `target_unavailable`.
     /// `expectTo`: the cats the composer showed; sent to exactly them, or 409 `recipients_changed` and nothing sent.
@@ -289,20 +323,22 @@ public final class GatewayClient: @unchecked Sendable {
     public func send(_ id: String, clientId: String, text: String, images: [OutgoingImage]? = nil,
                      files: [OutgoingFile]? = nil, quote: OutgoingQuote? = nil,
                      draftRevision: Int? = nil, expectTo: [String]? = nil,
-                     replyTo: String? = nil, mentions: [String]? = nil,
+                     replyTo: String? = nil, mentions: [String]? = nil, whisperTo: [String]? = nil,
                      retry: Bool = false) async throws -> SendMessageResponse {
         let pictures = images?.isEmpty == false ? images : nil
         let attachments = files?.isEmpty == false ? files : nil
         let targetMentions = mentions?.isEmpty == false ? mentions : nil
+        let whisper = whisperTo?.isEmpty == false ? whisperTo : nil
         let body = try encoder.encode(SendMessageRequest(clientId: clientId, text: text, draftRevision: draftRevision, expectTo: expectTo,
                                                          replyTo: replyTo, mentions: targetMentions,
-                                                         retry: retry ? true : nil, images: pictures, files: attachments, quote: quote))
+                                                         retry: retry ? true : nil, images: pictures, files: attachments, quote: quote,
+                                                         whisperTo: whisper))
         // If an earlier address timed out or dropped after the request may have reached the gateway,
         // subsequent candidate addresses must treat it as a retry so the host receipt settles it.
         let retryBody: (() throws -> Data)? = retry ? nil : { [encoder] in
             try encoder.encode(SendMessageRequest(clientId: clientId, text: text, draftRevision: draftRevision, expectTo: expectTo,
                                                   replyTo: replyTo, mentions: targetMentions,
-                                                  retry: true, images: pictures, files: attachments, quote: quote))
+                                                  retry: true, images: pictures, files: attachments, quote: quote, whisperTo: whisper))
         }
         // Pictures and files are megabytes over home Wi-Fi; the host also has to store them before it answers. Not 60: that is
         // URLRequest's default, which URLSession takes as unset and replaces with the session's 10 seconds.
@@ -327,33 +363,6 @@ public final class GatewayClient: @unchecked Sendable {
         } catch GatewayError.http(409, let code, _) {
             return .notStopped(code: code ?? "execution_not_active")
         }
-    }
-
-    /// Not now: the host hides these waiting items for three days (the desktop too). A `home` event follows.
-    @discardableResult
-    public func snooze(_ waitingIds: [String]) async throws -> SnoozeResponse {
-        let body = try encoder.encode(SnoozeRequest(ids: waitingIds))
-        let (data, _) = try await perform("POST", path: ["v1", "waiting", "snooze"], body: body)
-        return try decode(SnoozeResponse.self, data)
-    }
-
-    /// 忽略: the host closes these stale items (the inbox's ignore) and wakes no cat. A `home` event follows.
-    /// An empty or blank reason is left out.
-    @discardableResult
-    public func dismissStale(_ staleIds: [String], reason: String? = nil) async throws -> DismissResponse {
-        let trimmed = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body = try encoder.encode(DismissRequest(ids: staleIds, reason: trimmed?.isEmpty == false ? trimmed : nil))
-        let (data, _) = try await perform("POST", path: ["v1", "stale", "dismiss"], body: body)
-        return try decode(DismissResponse.self, data)
-    }
-
-    /// His correction of the status cat's reading of one @: 不用我做 (`needsOwner: false`) or 要我做 (`true`).
-    /// The host keeps it and wakes no cat; a `home` event follows with the item moved.
-    @discardableResult
-    public func correctAsk(_ id: String, needsOwner: Bool) async throws -> VerdictResponse {
-        let body = try encoder.encode(VerdictRequest(id: id, needsOwner: needsOwner))
-        let (data, _) = try await perform("POST", path: ["v1", "ask", "verdict"], body: body)
-        return try decode(VerdictResponse.self, data)
     }
 
     /// Pins a conversation to home (`onHome: true`, the 「首页」 label) or unpins it. A `home` event follows.
@@ -539,12 +548,12 @@ public final class GatewayClient: @unchecked Sendable {
     // MARK: Plumbing
 
     private func orderedBases() -> [URL] {
-        let all = endpoint.baseURLs
+        let all = lineBases()
         guard let preferred = preferredBase.withLock({ $0 }), let index = all.firstIndex(of: preferred) else { return all }
         return [all[index]] + all.enumerated().filter { $0.offset != index }.map(\.element)
     }
 
-    private func makeRequest(_ method: String, base: URL, path: [String], query: [URLQueryItem], body: Data?,
+    func makeRequest(_ method: String, base: URL, path: [String], query: [URLQueryItem], body: Data?,
                              headers: [String: String] = [:], authorized: Bool, timeout: TimeInterval) -> URLRequest {
         var components = URLComponents(url: base, resolvingAgainstBaseURL: false)!
         var segmentAllowed = CharacterSet.urlPathAllowed
@@ -558,7 +567,9 @@ public final class GatewayClient: @unchecked Sendable {
         }
         if let body {
             request.httpBody = body
-            request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            if request.value(forHTTPHeaderField: "Content-Type") == nil {
+                request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            }
         }
         if authorized, let deviceKey {
             request.setValue("Bearer \(deviceKey)", forHTTPHeaderField: "Authorization")

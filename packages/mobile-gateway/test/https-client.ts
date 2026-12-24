@@ -15,10 +15,10 @@ export function call(
   port: number,
   method: string,
   path: string,
-  options: { key?: string; body?: unknown; headers?: Record<string, string> } = {},
+  options: { key?: string; body?: unknown; raw?: Buffer; headers?: Record<string, string> } = {},
 ): Promise<Call> {
   return new Promise((resolve, reject) => {
-    const payload = options.body === undefined ? undefined : Buffer.from(JSON.stringify(options.body));
+    const payload = options.raw ?? (options.body === undefined ? undefined : Buffer.from(JSON.stringify(options.body)));
     const req = request(
       {
         host: '127.0.0.1',
@@ -30,7 +30,7 @@ export function call(
         headers: {
           ...(options.headers ?? {}),
           ...(options.key ? { authorization: `Bearer ${options.key}` } : {}),
-          ...(payload ? { 'content-type': 'application/json', 'content-length': payload.length } : {}),
+          ...(payload ? { 'content-type': options.raw ? 'application/octet-stream' : 'application/json', 'content-length': payload.length } : {}),
         },
       },
       (res) => {
@@ -61,17 +61,33 @@ export function events(port: number, key: string, lastEventId?: string) {
     agent: false,
     headers: { authorization: `Bearer ${key}`, ...(lastEventId ? { 'last-event-id': lastEventId } : {}) },
   });
+  let markOpened!: () => void;
+  let markFailed!: (err: Error) => void;
+  // The hub writes the headers and registers the stream in the same tick (SseHub.attach), so once the response
+  // is here every later publish reaches this stream. Wait on this instead of a fixed delay before emitting.
+  const opened = new Promise<void>((resolve, reject) => {
+    markOpened = resolve;
+    markFailed = reject;
+  });
+  opened.catch(() => {}); // a caller that never awaits it must not see an unhandled rejection
   req.on('response', (res) => {
     res.setEncoding('utf8');
     res.on('data', (c) => (text += c));
     res.on('end', () => (closed = true));
     res.on('close', () => (closed = true));
+    // A refused stream (a revoked key gets 401) is not registered: fail here instead of losing events later.
+    if (res.statusCode === 200) markOpened();
+    else markFailed(new Error(`event stream answered ${res.statusCode}`));
   });
-  req.on('error', () => (closed = true));
+  req.on('error', (err) => {
+    closed = true;
+    markFailed(err);
+  });
   req.end();
   const list = () => parseSse(text).filter((e) => e.event);
   return {
     list,
+    opened,
     get closed() {
       return closed;
     },

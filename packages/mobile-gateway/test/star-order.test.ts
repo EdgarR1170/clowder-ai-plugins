@@ -102,6 +102,31 @@ test('onHome from the host decides which stars are home rows (construction plan 
   assert.deepEqual([...older.homeRows()].map(short).sort(), ['a', 'c', 'd']);
 });
 
+test('a pin the host folds is under 更多 here too; one pinned here a moment ago is a row already', () => {
+  const store = new GatewayStore(() => NOW);
+  store.homeLabelIds = [HOME];
+  const ids = ['quiet', 'over', 'new'].map((x) => `thread_demo_${x}`);
+  store.setThreads(ids.map((id) => ({ id, title: id, lastActiveAt: 0, labels: [HOME] })));
+  const star = (id: string, rank: number, more: object) => hostStar(id, rank, { lastActiveAt: NOW - rank * MIN, onHome: false, ...more });
+  store.homeData = parseHomeData({
+    v: 1,
+    generatedAt: NOW,
+    allCount: 3,
+    waiting: [],
+    stars: [
+      star(ids[0]!, 1, { pinned: true, foldedPin: 'quiet' }),
+      star(ids[1]!, 2, { pinned: true, foldedPin: 'over' }),
+      star(ids[2]!, 3, {}), // the host's answer is from before he pinned it
+    ],
+  });
+  assert.deepEqual(new Presenter(store).home().stars.map((s) => [s.id, s.homePinned, s.folded]), [
+    [ids[2], true, false],
+    [ids[0], true, true],
+    [ids[1], true, true],
+  ]);
+  assert.deepEqual([...store.homeRows()], [ids[2]]);
+});
+
 test('homeOrder from the host orders the home rows (construction plan item 15), the folded ones after; without it, by activity', () => {
   const store = new GatewayStore(() => NOW);
   store.homeLabelIds = [HOME];

@@ -10,7 +10,7 @@ import { ProjectPlanTable } from '../ProjectPlanTable.js';
 import { WorkAccountabilityActions } from '../WorkAccountabilityActions.js';
 
 const owner = { kind: 'human' as const, humanId: 'human_aaaaaaaa', displayName: 'You' };
-const target = { kind: 'human' as const, humanId: 'human_bbbbbbbb', displayName: '吴浪' };
+const target = { kind: 'human' as const, humanId: 'human_bbbbbbbb', displayName: '张三' };
 const at = '2026-10-18T00:00:00.000Z';
 const participants: readonly CollectiveParticipant[] = [
   {
@@ -18,7 +18,7 @@ const participants: readonly CollectiveParticipant[] = [
     collectiveId: 'col_aaaaaaaa',
     connectionId: 'con_bbbbbbbb',
     endpointId: 'ep_bbbbbbbb',
-    endpointLabel: '吴浪的 Café',
+    endpointLabel: '张三的 Café',
     humanId: target.humanId,
     humanDisplayName: target.displayName,
     catId: 'codex-sol',
@@ -32,7 +32,7 @@ const participants: readonly CollectiveParticipant[] = [
     collectiveId: 'col_aaaaaaaa',
     connectionId: 'con_bbbbbbbb',
     endpointId: 'ep_bbbbbbbb',
-    endpointLabel: '吴浪的 Café',
+    endpointLabel: '张三的 Café',
     humanId: target.humanId,
     humanDisplayName: target.displayName,
     catId: 'fable-5',

@@ -1,16 +1,20 @@
 /**
  * Upstream rich blocks (`extra.rich.blocks`, the cat's `create_rich_block` output) → protocol
- * `blocks`. Version 1 passes cards through, and shows galleries and work cards as pictures where the
- * gateway can serve them (images.ts); every other kind becomes a one-line placeholder.
+ * `blocks`. Cards, valid choices (interactive.ts) and HTML widgets without their HTML (widget.ts) pass through;
+ * galleries and work cards show as pictures where the gateway can serve them (images.ts); every other kind becomes a
+ * one-line placeholder.
  *
- * Upstream cards have `title`, `bodyMarkdown`, `tone`, `fields` and `actions` (label + action id);
+ * Upstream cards have `title`, `bodyMarkdown`, `tone`, `fields`, `actions` (label + action id) and `meta`
+ * (passed through as written: a memory receipt's rows are in `meta.memoryGroup`);
  * links to other conversations normally live in `bodyMarkdown` as `/thread/...` and `/group/...`
  * Markdown links, which the app parses itself. A structured `links` array is passed through when a
  * card carries one.
  */
 
 import { galleryImages, workBlock } from './images.js';
+import { answeredByRuntimeDecision, interactiveBlock } from './interactive.js';
 import { extractProposalId, type ProposalResolutionLookup } from './proposals.js';
+import { htmlWidgetBlock } from './widget.js';
 import type { CardLink, MessageBlock } from './protocol.js';
 
 const PLACEHOLDER_TITLE: Readonly<Record<string, string>> = {
@@ -48,7 +52,7 @@ function cardLinks(value: unknown): CardLink[] {
   return out;
 }
 
-export function mapBlock(raw: unknown, resolutions?: ProposalResolutionLookup): MessageBlock | null {
+export function mapBlock(raw: unknown, resolutions?: ProposalResolutionLookup, runtimeDecision = false): MessageBlock | null {
   if (!raw || typeof raw !== 'object') return null;
   const b = raw as Record<string, unknown>;
   const kind = text(b.kind) ?? text(b.type);
@@ -69,6 +73,7 @@ export function mapBlock(raw: unknown, resolutions?: ProposalResolutionLookup): 
         ? b.actions.flatMap((a) => (text((a as { label?: unknown } | null)?.label) ? [{ label: (a as { label: string }).label }] : []))
         : [];
     const links = cardLinks(b.links);
+    const meta = b.meta && typeof b.meta === 'object' && !Array.isArray(b.meta) ? (b.meta as Record<string, unknown>) : undefined;
     return {
       kind: 'card',
       title: typeof b.title === 'string' ? b.title : '',
@@ -78,6 +83,7 @@ export function mapBlock(raw: unknown, resolutions?: ProposalResolutionLookup): 
       ...(links.length ? { links } : {}),
       ...(actions.length ? { actions } : {}),
       ...(resolution ? { resolution } : {}),
+      ...(meta ? { meta } : {}),
     };
   }
   if (kind === 'file') {
@@ -87,6 +93,14 @@ export function mapBlock(raw: unknown, resolutions?: ProposalResolutionLookup): 
   if (kind === 'media_gallery') {
     const gallery = galleryImages(b);
     if (gallery) return gallery;
+  }
+  if (kind === 'interactive') {
+    const choice = interactiveBlock(b, runtimeDecision);
+    if (choice) return choice;
+  }
+  if (kind === 'html_widget') {
+    const widget = htmlWidgetBlock(b);
+    if (widget) return widget;
   }
   const title = text(b.title) ?? text(b.fileName) ?? text(b.filePath) ?? PLACEHOLDER_TITLE[kind] ?? '附件';
   return { kind: 'unsupported', title };
@@ -99,5 +113,6 @@ export function blocksOf(
 ): MessageBlock[] {
   const rich = extra?.rich as { blocks?: unknown } | undefined;
   if (!rich || !Array.isArray(rich.blocks)) return [];
-  return rich.blocks.map((block) => mapBlock(block, resolutions)).filter((b): b is MessageBlock => b !== null);
+  const runtimeDecision = answeredByRuntimeDecision(extra);
+  return rich.blocks.map((block) => mapBlock(block, resolutions, runtimeDecision)).filter((b): b is MessageBlock => b !== null);
 }

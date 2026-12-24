@@ -52,8 +52,8 @@ for (const url of [
 }
 
 for (const url of [
-  'https://github.com/zts212653/clowder-ai-plugins.git',
-  'git@github.com:zts212653/clowder-ai-plugins.git',
+  'https://github.com/zts212653/cat-cafe-plugins.git',
+  'git@github.com:zts212653/cat-cafe-plugins.git',
   // Lookalikes: the fork name as a substring is not the fork.
   'https://github.com/mindfn/clowder-ai-plugins-backup.git',
   'https://example.invalid/mindfn/clowder-ai-plugins.git',

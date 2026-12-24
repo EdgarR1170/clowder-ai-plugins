@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HOME_DATA_LIMIT, HOME_ROWS } from '../src/constants.ts';
-import { isFolded, parseHomeData, withoutWaiting } from '../src/model/home-data.ts';
+import { isFolded, parseHomeData, withEarlierMentions, withoutWaiting } from '../src/model/home-data.ts';
 import { hostStar } from './fake-upstream.ts';
 
 const AT = 1_795_960_000_000;
@@ -58,36 +58,21 @@ test('a v1 body is taken in host order; unknown why kinds, malformed entries and
   assert.deepEqual(data.waiting.map((w) => w.id), ['wait_demo_1']);
 });
 
-test('stale items: the host\'s order, each a waiting item plus when it reached a week; malformed ones and ones without a valid staleSince left out', () => {
-  const stale = (id: string, threadId: string, at: number, staleSince: unknown) => ({ ...waitingItem(id, threadId, at), staleSince });
+test('what he is asked and the mark of the cat\'s whole words go with a waiting item; the week-old and the quiet @s are the mailbox\'s', () => {
   const data = parseHomeData({
     v: 1,
     generatedAt: AT,
-    allCount: 1,
     stars: [],
-    waiting: [waitingItem('wait_demo_now', 'thread_demo_a', AT - 1000)],
-    stale: [
-      stale('stale_demo_b', 'thread_demo_b', AT - 9 * 86_400_000, AT - 2 * 86_400_000),
-      stale('stale_demo_a', 'thread_demo_a', AT - 8 * 86_400_000, AT - 86_400_000),
-      stale('stale_demo_nostamp', 'thread_demo_a', AT, undefined),
-      stale('stale_demo_badstamp', 'thread_demo_a', AT, 'yesterday'),
-      { id: 'stale_demo_broken', staleSince: AT },
+    waiting: [
+      { ...waitingItem('w_read', 'thread_demo_a', AT - 2000), ask: ' 示例：选一个 ', sourceHash: 'hash_demo', judgement: { needsOwner: true, reason: '示例', by: 'status-cat', at: AT } },
+      { ...waitingItem('w_plain', 'thread_demo_a', AT - 1000), ask: null, sourceHash: 7 },
     ],
+    stale: [{ ...waitingItem('s_old', 'thread_demo_b', AT - 9 * 86_400_000), staleSince: AT }],
+    quiet: [waitingItem('q_told', 'thread_demo_b', AT)],
   })!;
-  assert.deepEqual(data.stale.map((w) => [w.id, w.threadId, w.staleSince]), [
-    ['stale_demo_b', 'thread_demo_b', AT - 2 * 86_400_000],
-    ['stale_demo_a', 'thread_demo_a', AT - 86_400_000],
-  ]);
-  assert.deepEqual(data.stale[0], { ...waitingOfTest('stale_demo_b', 'thread_demo_b', AT - 9 * 86_400_000), staleSince: AT - 2 * 86_400_000 });
-  assert.deepEqual(data.waiting.map((w) => w.id), ['wait_demo_now']);
-  // A host without the field yet: no stale items.
-  assert.deepEqual(parseHomeData({ v: 1, generatedAt: AT, stars: [], waiting: [] })!.stale, []);
+  assert.deepEqual(data.waiting.map((w) => [w.id, w.ask ?? null, w.sourceHash ?? null]), [['w_read', '示例：选一个', 'hash_demo'], ['w_plain', null, null]]);
+  assert.ok(!Object.hasOwn(data, 'stale') && !Object.hasOwn(data, 'quiet') && !Object.hasOwn(data.waiting[0]!, 'judgement'));
 });
-
-/** What the parser keeps of `waitingItem(…)`. */
-function waitingOfTest(id: string, threadId: string, at: number) {
-  return { id, kind: 'mention', threadId, messageId: `msg_${id}`, catId: 'opus55', line: `示例：${id}`, text: `示例：${id} 的全文`, at };
-}
 
 test('after: how much the conversation moved since the @, passed through as given; malformed or absent left out', () => {
   const data = parseHomeData({
@@ -102,7 +87,6 @@ test('after: how much the conversation moved since the @, passed through as give
       { ...waitingItem('w_bad2', 'thread_demo_a', AT - 1000), after: { messages: 2, lastAt: 'today' } },
       { ...waitingItem('w_bad3', 'thread_demo_a', AT), after: { lastAt: AT } },
     ],
-    stale: [{ ...waitingItem('s_moved', 'thread_demo_b', AT - 9000), staleSince: AT - 2000, after: { messages: 1, lastAt: AT - 8000 } }],
   })!;
   assert.deepEqual(
     data.waiting.map((w) => [w.id, w.after ?? 'none']),
@@ -116,20 +100,19 @@ test('after: how much the conversation moved since the @, passed through as give
     ],
   );
   assert.ok(!Object.hasOwn(data.waiting[2]!, 'after'));
-  assert.deepEqual(data.stale[0]!.after, { messages: 1, lastAt: AT - 8000 });
 });
 
 test('a body that is not contract v1 is not used', () => {
   for (const body of [null, [], {}, { v: 2, generatedAt: AT, stars: [], waiting: [] }, { v: 1, stars: [], waiting: [] }, { v: 1, generatedAt: AT, stars: {}, waiting: [] }])
     assert.equal(parseHomeData(body), null, JSON.stringify(body));
-  assert.deepEqual(parseHomeData({ v: 1, generatedAt: AT, stars: [], waiting: [] }), { generatedAt: AT, stars: [], waiting: [], stale: [], quiet: [], allCount: 0 });
+  assert.deepEqual(parseHomeData({ v: 1, generatedAt: AT, stars: [], waiting: [] }), { generatedAt: AT, stars: [], waiting: [], allCount: 0 });
 });
 
 test('folded: past the first 12 and not pinned to home', () => {
   assert.deepEqual([isFolded(12, false), isFolded(13, false), isFolded(13, true), isFolded(24, true), isFolded(1, true)], [false, true, false, false, false]);
 });
 
-test('Not now drops the items and the stars\' own waiting summaries follow', () => {
+test('an answer drops the items and the stars\' own waiting summaries follow', () => {
   const data = parseHomeData({
     v: 1,
     generatedAt: AT,
@@ -146,7 +129,26 @@ test('Not now drops the items and the stars\' own waiting summaries follow', () 
   assert.equal(withoutWaiting(data, new Set(['wait_demo_unknown'])), data);
 });
 
-test('Not now clears only the moons and waiting reasons it emptied; the host\'s other marks stay', () => {
+test('an @ answered with 处理了 or 忽略 takes the earlier ones of its conversation along, not the later ones or an approval', () => {
+  const data = parseHomeData({
+    v: 1,
+    generatedAt: AT,
+    allCount: 2,
+    stars: [],
+    waiting: [
+      waitingItem('first', 'thread_demo_a', AT - 9000),
+      { ...waitingItem('card', 'thread_demo_a', AT - 8000), kind: 'approval' },
+      waitingItem('second', 'thread_demo_a', AT - 7000),
+      waitingItem('third', 'thread_demo_a', AT - 6000),
+      waitingItem('elsewhere', 'thread_demo_b', AT - 9500),
+    ],
+  })!;
+  assert.deepEqual([...withEarlierMentions(data, ['second'])].sort(), ['first', 'second']);
+  assert.deepEqual([...withEarlierMentions(data, ['card'])], ['card']);
+  assert.deepEqual([...withEarlierMentions(data, ['wait_demo_unknown'])], ['wait_demo_unknown']);
+});
+
+test('an answer clears only the moons and waiting reasons it emptied; the host\'s other marks stay', () => {
   const kid = (threadId: string, waiting: boolean) => ({ threadId, title: '示例：月亮', lastActiveAt: AT - 1000, running: false, waiting });
   const data = parseHomeData({
     v: 1,

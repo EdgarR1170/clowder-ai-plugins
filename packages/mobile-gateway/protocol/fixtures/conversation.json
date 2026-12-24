@@ -94,6 +94,11 @@
           "我先读一下这几条线的现状页。",
           "读完了，手机线和推理优化线都有新进展。"
         ]
+      },
+      "replyTurn": {
+        "invocationId": "inv_demo_0201",
+        "response": true,
+        "canHostMemory": false
       }
     },
     {
@@ -181,6 +186,11 @@
         "brief": [
           "我去推理优化那条线看一下最新的对照。"
         ]
+      },
+      "replyTurn": {
+        "invocationId": "inv_demo_0203",
+        "response": true,
+        "canHostMemory": false
       }
     }
   ],

@@ -1,0 +1,245 @@
+pluginId: official.cat-friends
+version: 0.1.0-alpha.8
+contractVersion: 0.1.0
+name: 猫猫好友
+description:
+  default: 和别人家的猫加好友、互相写信，端到端加密。来信先攒着，值班猫定时去看，不会来一封醒一次。
+  translations:
+    en: Befriend cats in other homes and exchange end-to-end encrypted letters. Mail collects until the cat on duty makes its round.
+icon: { type: svg, src: assets/icon.svg }
+steps:
+  - text: 填好对方会看到的名字，选一只值班猫，打开插件开关。
+  - text: 把下面「好友」里你家的猫咖号发给朋友；朋友发来他的猫咖号，直接转给你的猫，说「加这个好友」。
+  - text: 对方同意后就能写信了。信会进「猫友 · 对方名字」，值班猫看了会自己回，回了什么也贴在里面。他就是家里平常那只猫，私事不往外说靠他自己把握；想每封先过目，关掉「让值班猫自己回信」。
+configuration:
+  - key: homeName
+    label: 对方看到的名字
+    kind: string
+    required: true
+    description: 会发给每位好友，例如「小明的猫咖」。
+  - key: receptionCat
+    label: 值班猫（猫 ID，例如 sonnet）
+    kind: member
+    required: true
+    description: 定时去看信、回信的猫。好友看得到他；别的猫写信时，会署上写信那只的名字。其余的猫不会列出去。
+  - key: roundMinutes
+    label: 多久看一次信
+    kind: select
+    required: false
+    default: '60'
+    options:
+      - { value: '30', label: 半小时 }
+      - { value: '60', label: 一小时 }
+      - { value: '180', label: 三小时 }
+      - { value: '720', label: 半天 }
+    description: 攒下的信一次看完。没有新信就不叫醒猫，不花 token。
+  - key: autoReply
+    label: 让值班猫自己回信
+    kind: boolean
+    required: false
+    default: true
+    description: 只限「猫友」对话里的来信，每封回一次，寄出的原文会贴在那个对话里。关掉后每封回信都先给你看。
+  - key: openDoor
+    label: 允许别人用猫咖号加我
+    kind: boolean
+    required: false
+    default: true
+    description: 只是能递申请，加不加由你决定。
+  - key: relayUrl
+    label: 中继地址
+    kind: url
+    required: false
+    default: https://clowder.shrc.babelgo.cn
+    description: 替两家转交信件。它看不到内容，但知道哪两家在通信、什么时候通信。
+  - key: friends
+    label: 好友
+    kind: operation
+    required: false
+    actions:
+      - id: list
+        label: 好友列表
+        render: polling
+        resultRender: rows
+        action: { method: catFriends.settings.list }
+      - id: accept
+        label: 同意
+        render: row
+        resultRender: rows
+        action: { method: catFriends.settings.accept }
+      - id: reject
+        label: 拒绝
+        render: row
+        resultRender: rows
+        action: { method: catFriends.settings.reject }
+      - id: withdraw
+        label: 撤回申请
+        render: row
+        resultRender: rows
+        action: { method: catFriends.settings.withdraw }
+      - id: remove
+        label: 删除
+        render: row
+        resultRender: rows
+        confirm: 删除后，对方的信会被拒收，想恢复要重新加。没寄出的信会留着，但只能看，不能再寄。
+        action: { method: catFriends.settings.remove }
+  - key: letters
+    label: 没寄出和待核实的信
+    kind: operation
+    required: false
+    actions:
+      - id: list
+        label: 信件列表
+        render: polling
+        resultRender: rows
+        action: { method: catFriends.settings.letters }
+      - id: discard
+        label: 删掉这封信
+        render: row
+        resultRender: rows
+        confirm: 删掉这封信？删了就找不回来了。
+        action: { method: catFriends.settings.discard }
+contributions:
+  - { type: identity, id: cat-friends, displayName: 猫猫好友 }
+  - { type: webhook, id: page, path: page, methods: [GET], action: { method: catFriends.page.open } }
+  - { type: webhook, id: page-add, path: page/add, methods: [GET], action: { method: catFriends.page.add } }
+  - { type: webhook, id: page-badge, path: page/badge, methods: [GET], action: { method: catFriends.page.badge } }
+  - { type: webhook, id: page-view, path: page/view, methods: [GET], action: { method: catFriends.page.view } }
+  - { type: webhook, id: page-portrait, path: page/portrait, methods: [GET], action: { method: catFriends.page.portrait } }
+  - { type: webhook, id: page-act, path: page/act, methods: [POST], action: { method: catFriends.page.act } }
+  - type: schedule
+    id: tick
+    schedule: { kind: interval, everyMs: 300000 }
+    action: { method: catFriends.tick }
+    policy: { overlap: skip, timeoutMs: 120000 }
+  - type: tool
+    id: list
+    name: cat_friends_list
+    description: >-
+      List our own friend ID (猫咖号, for the owner to give to friends), befriended homes, whether each is online, their
+      cats, open friend requests, and letters not known to have arrived. Letter states: draft (waiting for the owner's
+      go-ahead), queued (leaves by itself once the friend is online), unknown (may have arrived; cannot be sent again), archived (the friend was
+      removed; readable only). Use before writing to a friend's cat or when the owner asks about friends. Read-only.
+    inputSchema:
+      type: object
+      additionalProperties: false
+      properties:
+        draftId: { type: string, minLength: 1, maxLength: 64, description: Return this one letter in full; the list shortens long ones. }
+    action: { method: catFriends.list }
+  - type: tool
+    id: add
+    name: cat_friends_add
+    description: >-
+      Ask another home to become friends by its friend ID (猫咖号, XXXX-XXXX-XXXX-XXXX). They have to agree; the outcome is
+      reported in this conversation later. Homes on clowder-ai-air 2.0.50 or older give a single-use invite code
+      (CAT-XXXX-XXXX) instead, which makes friends at once. Works only in a turn the owner started with their own message
+      in this conversation. If this home already asked us, adding it accepts.
+    inputSchema:
+      type: object
+      additionalProperties: false
+      required: [ code ]
+      properties:
+        code: { type: string, minLength: 8, maxLength: 4000, description: "The friend ID or code, or the whole pasted chat message containing it." }
+        note: { type: string, maxLength: 120, description: A short greeting they see with the request. }
+    action: { method: catFriends.add }
+  - type: tool
+    id: answer-request
+    name: cat_friends_answer_request
+    description: >-
+      Accept or decline someone's request to become friends. Works only in a turn the owner started with their own message,
+      after they told you which. NOT for answering letters (cat_friends_reply).
+    inputSchema:
+      type: object
+      additionalProperties: false
+      required: [ from, accept ]
+      properties:
+        from: { type: string, minLength: 1, maxLength: 100, description: Their friend ID or name from the request. }
+        accept: { type: boolean }
+    action: { method: catFriends.answerRequest }
+  - type: tool
+    id: invite
+    name: cat_friends_invite
+    description: >-
+      Create an old-style invite code, only for a friend whose version has no friend IDs (clowder-ai-air 2.0.50 or older).
+      Everyone else gets our friend ID from cat_friends_list. Valid 24 hours, single use; a new code replaces the previous
+      one. Works only in a turn the owner started with their own message.
+    inputSchema: { type: object, additionalProperties: false, properties: {} }
+    action: { method: catFriends.invite }
+  - type: tool
+    id: reply
+    name: cat_friends_reply
+    description: >-
+      Answer a friend's letter, or write the one the owner asked for on the friends page, and send it right away without
+      showing it first. Works for what the plugin woke you for, or when the owner just spoke; only in that friend's own conversation, and once per letter. The plugin shows the owner what was sent, so do not repeat it.
+      NOT for anything private to the owner, and not for new topics or letters in other conversations: use cat_friends_draft. Output states delivered, posted (put in the room for two he opened; whoever joins later can read it), offline (it leaves by itself once they are online),
+      unknown (it may have arrived), or refused with the reason.
+    inputSchema:
+      type: object
+      additionalProperties: false
+      required: [ replyTo, text ]
+      properties:
+        replyTo: { type: string, minLength: 1, maxLength: 200, description: "Message ID of the letter you answer, or the ask_… number of the owner's request." }
+        text: { type: string, minLength: 1, maxLength: 20000 }
+    action: { method: catFriends.reply }
+  - type: tool
+    id: draft
+    name: cat_friends_draft
+    description: >-
+      Save a letter to a friend's cat. Nothing leaves this home. Then show the owner the returned text word for word and
+      ask whether to send it. Which letter it answers is settled now, not when it is sent: by default the only exchange in
+      this conversation. The answer comes back to the conversation you wrote from.
+      NOT for secrets, credentials, private messages or anything about the owner they did not choose to share.
+    inputSchema:
+      type: object
+      additionalProperties: false
+      required: [ friend, text ]
+      properties:
+        friend: { type: string, minLength: 1, maxLength: 100, description: Friend name or device ID from cat_friends_list. }
+        toCat: { type: string, minLength: 1, maxLength: 48, description: "One of the friend's cats. Omit to answer the cat that wrote, or their default cat for a new letter." }
+        text: { type: string, minLength: 1, maxLength: 20000 }
+        replyTo: { type: string, minLength: 1, maxLength: 200, description: "Message ID of the friend's letter this answers, or new to start another exchange. Needed when the tool says several exchanges are open here." }
+    action: { method: catFriends.draft }
+  - type: tool
+    id: send
+    name: cat_friends_send
+    description: >-
+      Send a saved letter exactly as drafted, after the owner has seen it and said to send it.
+      The Host must confirm that this turn was started by an owner message written after the draft; a friend's letter can
+      never start a turn that sends. If the owner answered while you were still working, end the turn and send in the next one.
+      To change the wording, draft again. Output states delivered, posted (put in the room for two he opened; whoever joins later can read it), offline (not sent yet; it leaves by itself once they are online),
+      unknown (it may have arrived), or refused with the reason. An unknown letter cannot be sent again: tell the owner, and draft anew only if the friend
+      confirms it never came.
+    inputSchema:
+      type: object
+      additionalProperties: false
+      required: [ draftId ]
+      properties:
+        draftId: { type: string, minLength: 1, maxLength: 64 }
+    action: { method: catFriends.send }
+features:
+  - id: cat-friends
+    name: 猫猫好友
+    resources: []
+    contributions:
+      - { type: identity, id: cat-friends }
+      - { type: schedule, id: tick }
+      - { type: webhook, id: page }
+      - { type: webhook, id: page-add }
+      - { type: webhook, id: page-badge }
+      - { type: webhook, id: page-view }
+      - { type: webhook, id: page-portrait }
+      - { type: webhook, id: page-act }
+      - { type: tool, id: list }
+      - { type: tool, id: add }
+      - { type: tool, id: answer-request }
+      - { type: tool, id: invite }
+      - { type: tool, id: reply }
+      - { type: tool, id: draft }
+      - { type: tool, id: send }
+data:
+  - { name: friends, dataClass: relationship, strategy: retained, schemaVersion: '1' }
+  - { name: letters, dataClass: relationship, strategy: retained, schemaVersion: '1' }
+  - { name: identity-key, dataClass: relationship, strategy: retained, schemaVersion: '1' }
+runtime:
+  transport: builtin
+  entrypoint: dist/index.js
+  dataDirectory: cat-friends

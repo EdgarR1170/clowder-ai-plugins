@@ -260,7 +260,7 @@ struct WorkViewerScreen: View {
         case .document:
             if let text = textContent {
                 ScrollView {
-                    MarkdownView(text: text, fontSize: 16)
+                    documentBody(text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                 }.accessibilityIdentifier("workDocument")
@@ -278,6 +278,31 @@ struct WorkViewerScreen: View {
         case .video:
             videoStage
         }
+    }
+
+    /// A text work as the desktop readers show it: Markdown rendered from its first heading
+    /// (closed leading frontmatter hidden); a `.txt` file in reading type and any other text
+    /// (source, CSV, JSON) monospaced, both as written.
+    @ViewBuilder
+    private func documentBody(_ text: String) -> some View {
+        switch TextDocument.presentation(name: effectiveTitle, mime: effectiveMime) {
+        case .markdown:
+            MarkdownView(text: TextDocument.maskLeadingFrontmatter(text), fontSize: 16)
+        case .plainText:
+            writtenText(text, font: .system(size: 16), lineSpacing: 8)
+        case .source:
+            writtenText(text, font: .system(size: 13.5, design: .monospaced), lineSpacing: 4)
+        }
+    }
+
+    private func writtenText(_ text: String, font: Font, lineSpacing: CGFloat) -> some View {
+        Text(verbatim: text)
+            .font(font)
+            .lineSpacing(lineSpacing)
+            .foregroundStyle(Palette.ink)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("workWrittenText")
     }
 
     @ViewBuilder
@@ -731,7 +756,11 @@ struct HTMLWorkWebView: UIViewRepresentable {
 
         context.coordinator.loadedKey = revisionKey
         context.coordinator.loadedHTML = html
-        webView.load(Data(html.utf8), mimeType: "text/html", characterEncodingName: "utf-8", baseURL: URL(string: "about:blank")!)
+        let pages = PlainHTTPBlock.pages(on: controller) { [weak webView] page in
+            webView?.load(Data(page.utf8), mimeType: "text/html", characterEncodingName: "utf-8", baseURL: URL(string: "about:blank")!)
+        }
+        context.coordinator.pages = pages
+        pages.show(html)
         return webView
     }
 
@@ -742,7 +771,9 @@ struct HTMLWorkWebView: UIViewRepresentable {
             c.loadedKey = revisionKey
             c.loadedHTML = html
             c.isReady = false
-            webView.load(Data(html.utf8), mimeType: "text/html", characterEncodingName: "utf-8", baseURL: URL(string: "about:blank")!)
+            c.pages?.show(html)
+        } else if !(c.pages?.isRuled ?? true) {
+            c.pages?.retry()
         } else if c.isReady {
             c.syncPins(in: webView, annotations: annotations)
             if let pinId = scrollToPinId {
@@ -763,6 +794,8 @@ struct HTMLWorkWebView: UIViewRepresentable {
         var parent: HTMLWorkWebView
         var loadedKey: String = ""
         var loadedHTML: String = ""
+        /// Loads behind the plain-http rule (`PlainHTTPBlock`): nothing before it is on.
+        var pages: RuledPageLoader<WKContentRuleList>?
         var isReady = false
         private var lastPinsHash: Int?
 

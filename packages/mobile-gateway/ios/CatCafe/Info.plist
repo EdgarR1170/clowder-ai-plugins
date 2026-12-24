@@ -13,15 +13,18 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>看猫猫发来的图时，点分享里的「存储图像」，会把这张图存进你的相册。</string>
 	<!--
-	The gateway serves HTTPS with a self-signed certificate on the LAN, reached by IP or
-	by its .local name; the app accepts only the certificate whose SHA-256 matches the
-	pairing QR code (PinnedTrustDelegate). NSAllowsLocalNetworking lifts ATS only for
-	.local names, unqualified names and IP addresses, so every other host keeps full ATS.
-	NSAllowsArbitraryLoads is deliberately not set.
+	The gateway serves HTTPS with certificates no public authority issued: on the LAN (reached by IP
+	or its .local name) and on the relay line (a public address). The app accepts exactly one
+	certificate per address, by SHA-256 (PinnedTrustDelegate); only the tunnel's hostname gets the
+	system's usual check. ATS cannot stay on: on a public address it demands a publicly trusted
+	certificate whatever the delegate decides, so the relay line's handshake would always fail.
+	NSAllowsArbitraryLoads turns it off. NSAllowsLocalNetworking, NSAllowsArbitraryLoadsInWebContent
+	and NSAllowsArbitraryLoadsForMedia must stay out: any of them makes iOS ignore NSAllowsArbitraryLoads.
+	Cats' HTML in the web views still gets nothing over plain http (PlainHTTPBlock).
 	-->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsLocalNetworking</key>
+		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
 	<key>CFBundleURLTypes</key>

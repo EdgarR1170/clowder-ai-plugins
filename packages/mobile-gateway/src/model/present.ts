@@ -2,7 +2,7 @@ import { ALL_PAGE } from '../constants.js';
 import type { GatewayStore } from '../state/store.js';
 import { catHandle } from './cat-handle.js';
 import { foldedOf, listedStars, type HomeStar, type HomeWaitingItem } from './home-data.js';
-import type { CatRef, Conversation, ConversationStatus, GroupSlot, Home, MentionCat, StaleItem, Star, TalkingSlot, WaitingItem, WorkingItem } from './protocol.js';
+import type { CatRef, Conversation, ConversationStatus, GroupSlot, Home, MentionCat, Star, TalkingSlot, WaitingItem, WorkingItem } from './protocol.js';
 import { buildQuietView, descendantsOf, indexThreads, leadingCat, type QuietView, type QuietViewInput, type ThreadIndex } from './quiet-view.js';
 import { composeStatus, conversationStatusWithCat } from './status.js';
 
@@ -268,7 +268,7 @@ export class Presenter {
     };
   }
 
-  /** A waiting (or stale) item, named the way home names its conversation. */
+  /** A waiting item, named the way home names its conversation. */
   #item(w: HomeWaitingItem, names: ReadonlyMap<string, string>): WaitingItem {
     const cat = this.cat(w.catId);
     return {
@@ -284,7 +284,7 @@ export class Presenter {
       at: w.at,
       ...(w.after ? { after: { messages: w.after.messages, lastAt: w.after.lastAt } } : {}),
       ...(w.ask ? { ask: w.ask } : {}),
-      ...(w.judgement ? { judgement: { ...w.judgement } } : {}),
+      ...(w.sourceHash ? { sourceHash: w.sourceHash } : {}),
     };
   }
 
@@ -296,18 +296,6 @@ export class Presenter {
   waiting(): WaitingItem[] {
     const names = this.#starNames();
     return (this.store.homeData?.waiting ?? []).map((w) => this.#item(w, names));
-  }
-
-  /** The items left waiting for seven days or more, in the host's order. */
-  stale(): StaleItem[] {
-    const names = this.#starNames();
-    return (this.store.homeData?.stale ?? []).map((w) => ({ ...this.#item(w, names), staleSince: w.staleSince }));
-  }
-
-  /** The @s that ask nothing of him, oldest first. */
-  quiet(): WaitingItem[] {
-    const names = this.#starNames();
-    return (this.store.homeData?.quiet ?? []).map((w) => this.#item(w, names));
   }
 
   home(): Home {
@@ -332,8 +320,6 @@ export class Presenter {
       stars: homeOrdered(stars.map((s) => [this.#star(s), s.homeOrder] as const)),
       starsAsOf: data?.generatedAt ?? null,
       waiting: this.waiting(),
-      stale: this.stale(),
-      quiet: this.quiet(),
       allCount: data?.allCount ?? 0,
       composeTarget: target ? { conversationId: target.threadId, name: this.#starName(target) } : null,
       generalConversationId: generalId,

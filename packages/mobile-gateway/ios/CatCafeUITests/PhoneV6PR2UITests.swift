@@ -19,6 +19,8 @@ final class PhoneV6PR2UITests: XCTestCase {
         continueAfterFailure = false
         mock = try XCTUnwrap(MockGateway(link: link))
         app = XCUIApplication()
+        // The shared copy follows the device language; this suite asserts the Chinese words.
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans,en)", "-AppleLocale", "zh_CN"]
         app.launch()
 
         if element("pairLinkField").waitForExistence(timeout: 5) {

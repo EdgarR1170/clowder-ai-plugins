@@ -232,6 +232,43 @@ test('watcher, hold-ball, schedule and approval notices are dropped; system warn
   assert.deepEqual(warning?.author, { kind: 'other', name: '系统提示' });
 });
 
+const guest = (over: Partial<UpstreamMessage> = {}): UpstreamMessage => ({
+  id: 'msg_demo_letter',
+  type: 'connector',
+  from: { kind: 'plugin', instanceId: 'pi_demo' },
+  source: { connector: 'cat-friends', label: '猫猫好友', sender: { id: 'cat:demo-mountain', name: '山上的猫' } },
+  content: '你们家今天下雪了吗？\n\n- 我们这里下了',
+  timestamp: 7,
+  ...over,
+});
+
+test('what a plugin brings from someone else reaches the phone whole, under the name the desktop gives it', () => {
+  const m = mapMessage(guest(), MAIN, cats);
+  assert.deepEqual(m?.author, { kind: 'guest', name: '猫猫好友 · 山上的猫' });
+  assert.equal(m?.text, '你们家今天下雪了吗？\n\n- 我们这里下了');
+  assert.equal(m?.clientId, null);
+  assert.equal(m?.process, null);
+  const named = (source: UpstreamMessage['source']) => mapMessage(guest({ source }), MAIN, cats)?.author;
+  assert.deepEqual(named({ connector: 'cat-friends', label: '猫猫好友', sender: { id: 'x', name: '猫猫好友' } }), { kind: 'guest', name: '猫猫好友' });
+  assert.deepEqual(named({ connector: 'new-plugin', label: '新插件' }), { kind: 'guest', name: '新插件' });
+  assert.deepEqual(named(undefined), { kind: 'guest' });
+});
+
+test('a person writing from another chat app reaches the phone under their own name', () => {
+  const said = (from: UpstreamMessage['from'], connector: string) =>
+    mapMessage(guest({ from, source: { connector, label: '示例聊天' } }), MAIN, cats)?.author ?? null;
+  assert.deepEqual(said({ kind: 'external', connectorId: 'demo-chat', sender: { id: 'u1', name: '小林' } }, 'demo-chat'), { kind: 'guest', name: '小林' });
+  assert.deepEqual(said({ kind: 'external', connectorId: 'demo-chat', sender: { id: 'u1' } }, 'demo-chat'), { kind: 'guest', name: '示例聊天' });
+  assert.equal(said({ kind: 'external', connectorId: 'demo-chat' }, 'demo-chat'), null);
+});
+
+test('notices a plugin sends for the cats stay off the phone', () => {
+  for (const connector of ['github-wait', 'github-notification', 'memory-approval-card', 'xiangqi', 'feedback.identity'])
+    assert.equal(mapMessage(guest({ source: { connector, label: 'x' } }), MAIN, cats), null, connector);
+  assert.equal(mapMessage(guest({ extra: { scheduler: { taskId: 't' } } }), MAIN, cats), null);
+  assert.equal(mapMessage(guest({ content: '' }), MAIN, cats), null);
+});
+
 test('owner speech is from.kind user and not connector/system', () => {
   assert.equal(classifyMessage(owner()), 'owner');
   assert.equal(classifyMessage(owner({ type: 'connector' })), 'drop');

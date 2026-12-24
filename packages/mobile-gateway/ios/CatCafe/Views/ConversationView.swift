@@ -510,9 +510,10 @@ struct ConversationScreen: View {
                 // older paging is gated by ScrollEdges geometry (nearTop + pagingReady).
                 LazyVStack(alignment: .leading, spacing: 16) {
                     if store.hasMore { olderRow(proxy) }
-                    let rows = store.rows
+                    let layout = store.memoryLayout
+                    let rows = store.rows(layout)
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        rowView(row, previous: index > 0 ? rows[index - 1] : nil).id(row.id)
+                        rowView(row, previous: index > 0 ? rows[index - 1] : nil, folds: layout.folds).id(row.id)
                     }
                     Color.clear
                         .frame(height: 1)
@@ -642,21 +643,24 @@ struct ConversationScreen: View {
             store.toast = "那条消息太早了，手机上翻不到"
             return
         }
-        highlightId = messageId
+        // A folded memory receipt is drawn under the row that carries it.
+        let carrier = store.carrierId(of: messageId)
+        let target = store.messages.first { $0.id == carrier } ?? message
+        highlightId = target.id
         try? await Task.sleep(for: .milliseconds(150))
-        withAnimation { proxy.scrollTo(ConversationRow.message(message).id, anchor: .center) }
+        withAnimation { proxy.scrollTo(ConversationRow.message(target).id, anchor: .center) }
         try? await Task.sleep(for: .seconds(4))
         withAnimation(.easeOut(duration: 0.6)) { highlightId = nil }
     }
 
     // MARK: Rows
 
-    @ViewBuilder private func rowView(_ row: ConversationRow, previous: ConversationRow?) -> some View {
+    @ViewBuilder private func rowView(_ row: ConversationRow, previous: ConversationRow?, folds: [String: MemoryReceipts.Fold]) -> some View {
         switch row {
         case .divider(_, let text):
             TimeDivider(text: text)
         case .message(let message):
-            messageView(message, previous: previous)
+            memoryAwareMessage(message, previous: previous, fold: folds[message.id])
         case .pending(let pending):
             let pendingQuote = pending.quote.map { Quote(text: $0.text, sourceMessageId: $0.messageId) }
             let pendingBlocks: [MessageBlock] = pending.files.map { items in
@@ -670,6 +674,28 @@ struct ConversationScreen: View {
                           live: store.conversation?.status.kind.isActive ?? false, lead: presentation == .lead)
         case .thinking(let text):
             ThinkingRow(text: text)
+        }
+    }
+
+    /// A message with the memory receipts folded into it (web `MemoryReceiptFoldView`): under a reply, the turn's line;
+    /// in place, the line alone with the cat's name. A receipt that waits for a person stays its own card.
+    @ViewBuilder private func memoryAwareMessage(_ message: Message, previous: ConversationRow?, fold: MemoryReceipts.Fold?) -> some View {
+        if let fold, fold.inPlace {
+            MemoryReceiptFoldView(receipts: fold.receipts, reads: store.memoryReads, catLabel: Self.catRef(message.author)?.name)
+        } else if fold == nil, let card = MemoryReceipts.card(of: message) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let name = Self.catRef(message.author)?.name {
+                    Text(name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.muted)
+                }
+                MemoryGroupCardView(card: card, reads: store.memoryReads)
+            }
+        } else if let fold {
+            VStack(alignment: .leading, spacing: 4) {
+                messageView(message, previous: previous)
+                MemoryReceiptFoldView(receipts: fold.receipts, reads: store.memoryReads)
+            }
+        } else {
+            messageView(message, previous: previous)
         }
     }
 
@@ -696,6 +722,8 @@ struct ConversationScreen: View {
             } else {
                 CatMessageView(message: message, highlighted: highlighted, onLink: app.open, onQuote: quoteHandler)
             }
+        case .guest:
+            GuestMessageView(message: message, highlighted: highlighted, onLink: app.open, onQuote: quoteHandler)
         case .other, .unknown:
             SystemNotice(text: message.text)
         }

@@ -433,6 +433,63 @@ test('PR2: annotations stay read-only on open, replay identical retries idempote
   );
 });
 
+test('a task keeps the state the desktop shows, and only the host says whether it waits on the owner', async () => {
+  const now = Date.now();
+  const task = (id: string, status: string, ago: number, more: Record<string, unknown> = {}) => ({
+    id, kind: 'work', threadId: 'thread_demo_main', title: id, ownerCatId: 'opus55', status, why: '示例', createdAt: now - 90_000, updatedAt: now - ago, ...more,
+  });
+  const entrusted = (state: string, needsMe: string, more: Record<string, unknown> = {}) => ({
+    envelope: { revision: 1 },
+    brief: { current: { state }, needsMe: { state: needsMe }, ...more },
+    work: { progress: { summary: '接口写完了', nextStep: '等另一只猫的数据', ...(state === 'blocked' ? { blockerReason: '数据还没到' } : {}) } },
+    execution: { state: 'idle' },
+  });
+  const open = { entrustedWork: { revision: 1, closure: { state: 'open' } } };
+  await withGateway(
+    {
+      threads: [{ id: 'thread_demo_main', title: '示例线', participants: ['opus55'], createdAt: now, lastActiveAt: now }],
+      tasks: [
+        task('plain_doing', 'doing', 1000),
+        task('plain_blocked', 'blocked', 9000, { changeLog: [{ at: now - 9000, by: 'opus55', changes: [{ field: 'status', from: 'doing', to: 'blocked' }] }] }),
+        task('waits_on_a_cat', 'blocked', 8000, open),
+        task('something_ready', 'doing', 2000, open),
+        task('asks_him', 'blocked', 7000, open),
+        task('closed_after_asking', 'done', 500, { entrustedWork: { revision: 1, closure: { state: 'satisfied' } } }),
+        task('plain_todo', 'todo', 100),
+      ],
+      ownerReads: new Map<string, any>([
+        ['waits_on_a_cat', entrusted('blocked', 'not_needed')],
+        // A draft is ready, but nobody asked him to look at it: the desktop says 进行中 and nothing more.
+        ['something_ready', entrusted('doing', 'not_needed', { verifiedMilestone: { kind: 'artifact_ready' } })],
+        ['asks_him', entrusted('blocked', 'needed')],
+        ['closed_after_asking', { ...entrusted('done', 'needed'), terminal: { state: 'satisfied' } }],
+      ]),
+    },
+    async ({ client, deviceKey }) => {
+      const headers = { authorization: `Bearer ${deviceKey}` };
+      const { tasks } = (await client.get('/v1/conversations/thread_demo_main/tasks', headers)).json;
+      assert.deepEqual(tasks.map((t: any) => [t.id, t.status, t.statusLabel, t.needsMe]), [
+        ['asks_him', 'blocked', '受阻', true],
+        ['waits_on_a_cat', 'blocked', '受阻', false],
+        ['plain_blocked', 'blocked', '受阻', false],
+        ['plain_doing', 'doing', '进行中', false],
+        ['something_ready', 'doing', '进行中', false],
+        ['plain_todo', 'todo', '未开始', false],
+        ['closed_after_asking', 'done', '已完成', false],
+      ]);
+      const read = async (id: string) => (await client.get(`/v1/tasks/${id}`, headers)).json.task;
+      const waiting = await read('waits_on_a_cat');
+      assert.equal(waiting.blocker, '数据还没到');
+      assert.deepEqual(waiting.steps.map((step: any) => [step.title, step.status, step.note]), [
+        ['接口写完了', 'doing', undefined],
+        ['等另一只猫的数据', 'todo', undefined],
+        ['数据还没到', 'doing', '受阻'],
+      ]);
+      assert.deepEqual((await read('plain_blocked')).steps.map((step: any) => step.title), ['受阻']);
+    },
+  );
+});
+
 test('PR2: tasks attribute works strictly per task, parse real TaskChangeEntry, enforce revision binding, and never mark non-stoppable ordinary tasks done', async () => {
   const now = Date.now();
   const vidPath = `/api/content-publications/${encodeURIComponent(VID_REF)}/media/1`;

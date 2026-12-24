@@ -1,15 +1,15 @@
-/** Transient controls. The Host owns native placement, movement and hiding. */
+/** Transient controls. The Host owns native placement and hiding. */
 export function bindPetControls(client, {
-  action, error, changed, moved = () => {}, activate = () => false, escape = () => false,
+  action, error, changed, activate = () => false, escape = () => false,
 }) {
   const $ = id => document.getElementById(id);
   const body = $('pet');
-  const panelIds = ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'transcript', 'settings'];
+  const panelIds = ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'home', 'transcript', 'settings'];
   const callBubble = $('call-bubble');
   const managedIds = [...panelIds, 'call-bubble'];
   const desiredSizes = new WeakMap();
   // panel is the latest request; appliedPanel is the last one the Host actually placed.
-  let panel = 'none', appliedPanel = 'none', ambientPanel = 'none', layoutRevision = 0, layoutScheduled = false, drag, suppressClick = false;
+  let panel = 'none', appliedPanel = 'none', ambientPanel = 'none', layoutRevision = 0, layoutScheduled = false;
   const measure = node => {
     if (!node) return { width: 120, height: 130 };
     // Host placement is an applied cap, not the panel's desired geometry.
@@ -81,7 +81,6 @@ export function bindPetControls(client, {
         }
         if (next === 'transcript') $('call-message').focus({ preventScroll: true });
         if (next === 'settings') $('settings-back').focus({ preventScroll: true });
-        if (next === 'decisions') $('decision-reload').focus({ preventScroll: true });
         if (next === 'menu') $('menu').querySelector('button').focus({ preventScroll: true });
         changed(next);
       }
@@ -109,7 +108,6 @@ export function bindPetControls(client, {
     });
   }
   body.onclick = event => {
-    if (suppressClick) { suppressClick = false; return; }
     if (event.detail > 1) return;
     if (activate('click')) return;
     void show(panel === 'menu' ? 'none' : 'menu');
@@ -118,24 +116,6 @@ export function bindPetControls(client, {
   body.onkeydown = event => {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); void show('menu'); }
   };
-  body.onpointerdown = event => {
-    if (event.button !== 0) return;
-    const current = { id: event.pointerId, x: event.screenX, y: event.screenY, armed: false };
-    drag = current;
-    body.setPointerCapture(event.pointerId);
-    void client.drag('start').then(() => { if (drag === current) current.armed = true; }).catch(error);
-  };
-  body.onpointermove = event => {
-    if (!drag) return;
-    const dx = event.screenX - drag.x, dy = event.screenY - drag.y;
-    if (Math.hypot(dx, dy) < 6) return;
-    suppressClick = true;
-    if (drag.armed) moved(dx, dy);
-    drag.x = event.screenX; drag.y = event.screenY;
-  };
-  for (const name of ['pointerup', 'pointercancel']) body.addEventListener(name, () => {
-    drag = undefined; moved('stop'); void client.drag('end').catch(error);
-  });
   document.addEventListener('pointerdown', event => {
     if (!event.target.closest('#anchor, .floating')) void show('none');
   });
@@ -151,9 +131,9 @@ export function bindPetControls(client, {
     if (kind === 'write' || kind === 'history') { action(kind); void show('chat'); return; }
     if (kind === 'transcript') { void show('transcript'); return; }
     if (kind === 'settings') { void show('settings'); return; }
-    if (kind === 'decisions') { void show('decisions'); return; }
+    if (kind === 'decisions' || kind === 'home') { void show(kind); return; }
     if (kind === 'dismiss') { void show('none'); return; }
-    action(kind);
+    action(kind, button);
   });
   const observer = new MutationObserver(records => {
     const current = $(panel);
@@ -179,6 +159,6 @@ export function bindPetControls(client, {
       ambientPanel = next;
       return ambientPanels.includes(panel) ? show('none') : Promise.resolve();
     },
-    dismiss() { if (drag) suppressClick = true; void show('none'); },
+    dismiss() { void show('none'); },
   };
 }

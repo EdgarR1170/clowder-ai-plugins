@@ -7,13 +7,11 @@ import Foundation
 /// Homes and writes are ordered by the gateway's run (its starts, counted) and then the version within
 /// it, never by a clock or by when they arrived. An action is confirmed only by a home that orders above
 /// its write: that home was built after it. Nothing else counts.
-/// - Not now on its way hides its items; once it went through they stay hidden until confirmed, and
-///   show again if a later home lists them (three days on). When it failed, nothing is put back: the
-///   items show as the newest home lists them, or not at all.
+/// - An answer to what waits on its way hides its items; once it went through they stay hidden until
+///   confirmed, and show again if a later home lists them (three days on, or taken back). When it
+///   failed, nothing is put back: the items show as the newest home lists them, or not at all.
 /// - Pin actions are kept per conversation in the order asked (the app writes them one at a time);
 ///   each is kept until it fails or is confirmed, and the conversation shows the newest one kept.
-/// - Corrections of an @ (不用我做 / 要我做) are kept per item the same way; the item shows where the
-///   newest one kept puts it.
 public struct HomeLedger: Sendable {
     /// The gateway's newest home as it sent it, with later status events applied.
     public private(set) var server: HomeResponse?
@@ -34,8 +32,8 @@ public struct HomeLedger: Sendable {
 
         static func < (a: Stamp, b: Stamp) -> Bool { (a.run, a.version) < (b.run, b.version) }
     }
-    /// Not now that went through: item id → that write.
-    private var putOff: [String: Stamp] = [:]
+    /// Answers that went through: item id → that write.
+    private var answered: [String: Stamp] = [:]
     private struct PinAction: Sendable {
         let action: Int
         let pinned: Bool
@@ -43,12 +41,6 @@ public struct HomeLedger: Sendable {
         var written: Stamp?
     }
     private var pins: [String: [PinAction]] = [:]
-    private struct VerdictAction: Sendable {
-        let action: Int
-        let needsOwner: Bool
-        var written: Stamp?
-    }
-    private var verdicts: [String: [VerdictAction]] = [:]
     private struct GeneralAction: Sendable {
         let action: Int
         let conversationId: String
@@ -78,23 +70,18 @@ public struct HomeLedger: Sendable {
 
     /// What the app shows: the newest home with every unsettled action applied.
     public var shown: HomeResponse? {
-        compose(hiding: onTheirWay.union(putOff.keys), pins: pins.compactMapValues { $0.last?.pinned },
-                verdicts: verdicts.compactMapValues { $0.last?.needsOwner }, general: generals.last)
+        compose(hiding: onTheirWay.union(answered.keys), pins: pins.compactMapValues { $0.last?.pinned }, general: generals.last)
     }
 
     /// What the cache keeps: the newest home with the actions that went through applied, not the
     /// ones still on their way (if the app is closed meanwhile, their result is unknown).
     public var settled: HomeResponse? {
-        compose(hiding: Set(putOff.keys), pins: pins.compactMapValues { $0.last { $0.written != nil }?.pinned },
-                verdicts: verdicts.compactMapValues { $0.last { $0.written != nil }?.needsOwner },
+        compose(hiding: Set(answered.keys), pins: pins.compactMapValues { $0.last { $0.written != nil }?.pinned },
                 general: generals.last { $0.written != nil })
     }
 
-    private func compose(hiding: Set<String>, pins: [String: Bool], verdicts: [String: Bool], general: GeneralAction?) -> HomeResponse? {
+    private func compose(hiding: Set<String>, pins: [String: Bool], general: GeneralAction?) -> HomeResponse? {
         guard var home = server else { return nil }
-        for (id, needsOwner) in verdicts.sorted(by: { $0.key < $1.key }) {
-            home.applyVerdict(id, needsOwner: needsOwner, nowMs: home.serverTime)
-        }
         home.removeWaiting(hiding)
         for (id, pinned) in pins { home.setHomePinned(pinned, for: id) }
         if let general { home.setGeneral(general.conversationId, conversation: general.conversation) }
@@ -107,30 +94,27 @@ public struct HomeLedger: Sendable {
     }
 
     private mutating func confirm(by home: HomeResponse) {
-        putOff = putOff.filter { !shows(home, $0.value) }
+        answered = answered.filter { !shows(home, $0.value) }
         pins = pins.compactMapValues { actions in
-            let kept = actions.filter { action in !(action.written.map { shows(home, $0) } ?? false) }
-            return kept.isEmpty ? nil : kept
-        }
-        verdicts = verdicts.compactMapValues { actions in
             let kept = actions.filter { action in !(action.written.map { shows(home, $0) } ?? false) }
             return kept.isEmpty ? nil : kept
         }
         generals = generals.filter { action in !(action.written.map { shows(home, $0) } ?? false) }
     }
 
-    // MARK: Not now
+    // MARK: What waits for him
 
     public mutating func begin(_ ids: some Sequence<String>) {
         onTheirWay.formUnion(ids)
     }
 
-    /// Went through as the write of `version` in `run`.
-    public mutating func succeeded(_ ids: some Sequence<String>, run: Int64, version: Int64) {
-        let write = Stamp(run: run, version: version)
+    /// They no longer wait: the homes that order above `write` show it. Without one (he had answered it elsewhere, or the
+    /// gateway did not say), the next home after the one in hand does.
+    public mutating func succeeded(_ ids: some Sequence<String>, write: HomeWrite?) {
+        let write = write.map { Stamp(run: $0.run, version: $0.version) } ?? server.map(Stamp.init) ?? Stamp(run: 0, version: 0)
         for id in ids {
             onTheirWay.remove(id)
-            if server.map({ !shows($0, write) }) ?? true { putOff[id] = write }
+            if server.map({ !shows($0, write) }) ?? true { answered[id] = write }
         }
     }
 
@@ -157,28 +141,6 @@ public struct HomeLedger: Sendable {
     public mutating func pinFailed(_ id: String, action: Int) {
         pins[id]?.removeAll { $0.action == action }
         if pins[id]?.isEmpty == true { pins[id] = nil }
-    }
-
-    // MARK: Corrections of an @
-
-    /// Starts a correction of one waiting, stale or quiet item; its number settles it later.
-    public mutating func beginVerdict(_ id: String, needsOwner: Bool) -> Int {
-        lastAction += 1
-        verdicts[id, default: []].append(VerdictAction(action: lastAction, needsOwner: needsOwner, written: nil))
-        return lastAction
-    }
-
-    /// Went through as the write of `version` in `run`.
-    public mutating func verdictSucceeded(_ id: String, action: Int, run: Int64, version: Int64) {
-        guard let index = verdicts[id]?.firstIndex(where: { $0.action == action }) else { return }
-        verdicts[id]![index].written = Stamp(run: run, version: version)
-        if let server { confirm(by: server) }
-    }
-
-    /// Did not go through: the item shows as the newest home (or a correction still kept) has it.
-    public mutating func verdictFailed(_ id: String, action: Int) {
-        verdicts[id]?.removeAll { $0.action == action }
-        if verdicts[id]?.isEmpty == true { verdicts[id] = nil }
     }
 
     // MARK: 「总」 conversation

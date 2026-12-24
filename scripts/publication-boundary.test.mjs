@@ -102,9 +102,9 @@ globalThis.fetch = async url => {
   let result = check(); assert.notEqual(result.status, 0); assert.match(result.stderr, /declare first publication and package-level trust/u);
   await writeFile(join(root, 'catalog/publication-readiness.json'), JSON.stringify({ schemaVersion: 1, packages: [{
     directory: 'packages/new', packageName: '@clowder-ai/new', owner: 'codex61-sol',
-    firstPublication: { version: '0.1.0-alpha.1', integrity: 'sha512-exact', evidenceRef: 'https://github.com/zts212653/clowder-ai-plugins/actions/runs/123' },
-    trustedPublisher: { repository: 'zts212653/clowder-ai-plugins', workflow: 'contract-ci.yml', environment: null,
-      permissions: ['createPackage'], evidenceRef: 'https://github.com/zts212653/clowder-ai-plugins/actions/runs/123' },
+    firstPublication: { version: '0.1.0-alpha.1', integrity: 'sha512-exact', evidenceRef: 'https://github.com/zts212653/cat-cafe-plugins/actions/runs/123' },
+    trustedPublisher: { repository: 'zts212653/cat-cafe-plugins', workflow: 'contract-ci.yml', environment: null,
+      permissions: ['createPackage'], evidenceRef: 'https://github.com/zts212653/cat-cafe-plugins/actions/runs/123' },
   }] }));
   result = check(); assert.equal(result.status, 0, result.stdout + result.stderr);
 });

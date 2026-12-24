@@ -19,12 +19,12 @@ final class PhoneLearningUITests: XCTestCase {
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: file)
     }
 
-    private func launch(interruptWorks: Bool = false) throws {
+    private func launch(interruptWorks: Bool = false, plainText: Bool = false) throws {
         continueAfterFailure = false
         guard let link = env["CATCAFE_PAIR_LINK"] else { throw XCTSkip("Requires the local DevMock") }
         mock = try XCTUnwrap(MockGateway(link: link))
         mock.call("POST", "dev/inbox-arrival", body: ["reset": true])
-        mock.call("POST", "dev/learning", body: ["interruptWorks": interruptWorks])
+        mock.call("POST", "dev/learning", body: ["interruptWorks": interruptWorks, "plainText": plainText])
         app.launchArguments = ["-AppleLanguages", "(zh-Hans,en)", "-AppleLocale", "zh_CN"]
         app.launchEnvironment["CATCAFE_UI_LANGUAGE"] = "zh"
         app.launch()
@@ -66,6 +66,9 @@ final class PhoneLearningUITests: XCTestCase {
         openRow(document)
         wait(element("markdownTable"))
         wait(app.staticTexts["大问题"])
+        // The document opens at its heading; its leading frontmatter is not shown as prose.
+        wait(app.staticTexts["Reading plan"])
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "doc_kind")).firstMatch.exists)
         try shot("works-table")
         let beforeRead = mock.lastSeq()
         app.buttons["listenWork"].tap()
@@ -100,6 +103,20 @@ final class PhoneLearningUITests: XCTestCase {
         wait(app.webViews.firstMatch)
         wait(app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "底栏保持三格")).firstMatch)
         try shot("works-html")
+        app.buttons["workViewerClose"].tap()
+    }
+
+    /// A `.txt` work is not Markdown: its words show as written, first lines included.
+    func testPlainTextWorkShowsAsWritten() throws {
+        try launch(plainText: true)
+        app.buttons["tabWorks"].tap()
+        openRow(document)
+        let written = element("workWrittenText")
+        wait(written)
+        XCTAssertTrue(written.label.hasPrefix("---\ndoc_kind: study"))
+        XCTAssertTrue(written.label.contains("# Reading plan"))
+        XCTAssertFalse(element("markdownTable").exists)
+        try shot("works-plain-text")
         app.buttons["workViewerClose"].tap()
     }
 
@@ -295,5 +312,33 @@ final class PhoneLearningUITests: XCTestCase {
         try shot("inbox-return")
         mock.call("POST", "dev/inbox-arrival")
         XCTAssertFalse(banner.waitForExistence(timeout: 3), "A replay cannot announce the same row again")
+    }
+
+    /// The conversation he is looking at keeps its own @ out of the arrival banner, and other conversations' @ still
+    /// arrive. The inbox lists it as it stands on the Mac, there and after he leaves.
+    func testTheConversationOnScreenKeepsItsOwnMentionsOutOfTheBanner() throws {
+        try launch()
+        element("star-thread_demo_main").tap()
+        wait(element("composerField"))
+        mock.call("POST", "dev/inbox-arrival", body: ["id": "msg_demo_here", "threadId": "thread_demo_main", "threadTitle": "Here"])
+        let here = "mention:msg_demo_here"
+        XCTAssertFalse(app.buttons["inboxArrival-\(here)"].waitForExistence(timeout: 4), "no banner for this conversation's own @")
+        mock.call("POST", "dev/inbox-arrival")
+        let elsewhere = app.buttons["inboxArrival-mention:msg_demo_live_mention"]
+        wait(elsewhere)
+        try shot("inbox-quiet-here-banner-elsewhere")
+
+        app.buttons["openTodoButton"].tap()
+        wait(element("todoMentionToggle-mention:msg_demo_live_mention"))
+        wait(element("todoMentionToggle-\(here)"))
+        try shot("inbox-quiet-here-sheet")
+        app.buttons["todoCloseButton"].tap()
+        wait(element("composerField"))
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        wait(app.buttons["openTodoButton"])
+        app.buttons["openTodoButton"].tap()
+        wait(element("todoMentionToggle-\(here)"))
+        try shot("inbox-quiet-left-listed")
     }
 }

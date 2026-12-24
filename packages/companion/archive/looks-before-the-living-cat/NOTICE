@@ -1,0 +1,9 @@
+The original companion atlases originate in Clowder AI (MIT). See source-lock.json
+in this directory for their exact public source revision and content hashes.
+The legacy ragdoll-v1 and yarn-ball stills are AI-assisted derivatives of the
+listed public reference, restoring the complete cat silhouette and transparent
+background. Their reference and resulting hashes are recorded separately.
+The xianxian-living layers and clips are F317 assets: CVO-generated source video,
+keyframes by codex-astra, and deterministic extraction/alignment by opus55.
+source-lock.json pins the distributable files, their geometry file and the source
+package manifest digest. Source video and private workspace paths are not included.

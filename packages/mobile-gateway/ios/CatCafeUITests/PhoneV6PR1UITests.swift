@@ -1,7 +1,7 @@
 import XCTest
 
 /// End-to-end UI regression and 390pt screenshot suite for v6 Phone App PR1:
-/// 1. Home (top ≤2 cards, pinned-first rows + separator, bottom 3 tabs, no orange button)
+/// 1. Home (the host's order, bottom 3 tabs, no orange button)
 /// 2. Left Drawer (search, 「更多」, 置顶/全部, bottom 新对话 + 设置) & Settings
 /// 3. 「总」 tab (picker when untagged without title guessing, tagging via PUT /general, live Screen 3)
 /// 4. New Conversation + `@` mention picker (desktop order + pinyin) + `+` attachment menu
@@ -20,6 +20,8 @@ final class PhoneV6PR1UITests: XCTestCase {
         continueAfterFailure = false
         mock = try XCTUnwrap(MockGateway(link: link))
         app = XCUIApplication()
+        // The shared copy follows the device language; this suite asserts the Chinese words.
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans,en)", "-AppleLocale", "zh_CN"]
         app.launch()
 
         // Pair if needed.
@@ -33,23 +35,11 @@ final class PhoneV6PR1UITests: XCTestCase {
         // --- 1. Screen 1: Home ---
         let mainRow = element("star-thread_demo_main")
         must(mainRow, 20)
-        must(element("waitingCard"), 5)
-        must(element("shelvedCard"), 5)
         must(element("bottomTabBar"), 5)
-        must(element("pinnedSeparator"), 5)
         XCTAssertFalse(app.buttons["homeComposeButton"].exists, "orange home composer removed in v6")
         XCTAssertFalse(app.buttons["allButton"].exists, "top-right 全部 removed in v6")
         sleep(2)
         shot("v6-01-home")
-
-        // Verify 「忽略」 on shelved card dismisses the first stale item cleanly.
-        let seqBeforeLeave = mock.lastSeq()
-        app.buttons["shelvedLeave"].tap()
-        sleep(1)
-        let dismissed = mock.requests(since: seqBeforeLeave).contains { $0.path == "/v1/stale/dismiss" }
-        XCTAssertTrue(dismissed, "忽略 dismisses the shelved item")
-        mock.call("POST", "dev/reset-home")
-        must(element("shelvedCard"), 10)
 
         // --- 2. Screen 2: Left Drawer + More + Settings ---
         app.buttons["drawerButton"].tap()
@@ -251,6 +241,8 @@ final class PhoneV6PR1UITests: XCTestCase {
         continueAfterFailure = false
         mock = try XCTUnwrap(MockGateway(link: link))
         app = XCUIApplication()
+        // The shared copy follows the device language; this suite asserts the Chinese words.
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans,en)", "-AppleLocale", "zh_CN"]
         app.launch()
         if element("pairLinkField").waitForExistence(timeout: 5) {
             let field = element("pairLinkField")

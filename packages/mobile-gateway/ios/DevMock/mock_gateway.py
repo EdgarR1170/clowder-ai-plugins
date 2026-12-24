@@ -21,13 +21,13 @@ Dev-only behaviour, to reach every state of the app from the simulator:
 - A message containing 慢 makes the streamed reply slow (about 20 seconds).
 - Stop answers 200 for the current run; a message containing 新一轮 starts a new
   run behind the app's back, so the next stop gets 409 execution_replaced.
-- A message containing 清空首页 empties the stars and the waiting card (the empty
+- A message containing 清空首页 empties the stars and what waits on them (the empty
   state); one containing 旧主机 also drops `starsAsOf` (a host without home data).
 - PUT /v1/conversations/:id/home {"onHome": bool} pins or unpins the conversation
   (homePinned everywhere it shows; a star past the first twelve folds again when
   unpinned) and pushes a home event, like the gateway's 「首页」 label.
-- POST /v1/waiting/snooze {"ids"} (1 to 200, like the gateway) takes those waiting
-  items off home (Not now) and pushes a home event.
+- POST /v1/todo/actions on what waits on home (`home_asks_fixture.py`) answers it as the mailbox does: off home, with
+  a home event, `x-home-run` / `x-home-version` on the answer, and an undo for 处理了 and 忽略.
 - Lead presentation: every message carries `bubbles` and `process` (made up from
   its earlier parts); GET .../messages/:mid/process answers after a short pause
   with up to 5 made-up steps and counts the rest in `more`; PUT .../process-view
@@ -41,15 +41,30 @@ Dev-only behaviour, to reach every state of the app from the simulator:
 Dev-only endpoints (no device key; for the UI test and for poking by hand):
 - GET /dev/requests[?since=<seq>]: every request the app made, in order
   ({"requests": [{"seq", "method", "path", "body"}]}).
+- POST /dev/memory-receipts {"conversationId"?}: a reply that wrote memory (a written and a failed receipt of its
+  turn) and a receipt with no reply to sit under; answers their ids. GET /v1/memory/matters/<id>/write-receipt reads them.
+- POST /dev/guest-letter {"conversationId"?}: a letter from a friend's cat, the reply our cat sent and what he says
+  about it, a person writing from another chat app, and a notice; answers their message ids.
+- POST /dev/dispatch-slip {"conversationId"?}: three approved open-thread cards with the slips of the conversations
+  they opened (working with a saved work, waiting for the owner, quiet with a work its message carries); GET /v1/glance
+  answers their last words and works. POST /dev/dispatch-slip-says {"conversationId"?, "text"?}: the cat on it says
+  something new (its line and its time as a moon on home move; who runs it stays).
+- POST /dev/choices {"conversationId"?}: choices a cat asks (alone, a pair answered together, a whisper, a card grid,
+  one bound to a runtime decision); answers their message ids. PATCH …/messages/<id>/block-state saves an answer.
+- POST /dev/widgets {"conversationId"?, "set"?}: HTML widgets a cat made (a short one with a button, a tall one past
+  720 px; with "set": "height", one whose height follows the box's and one whose button hides most of it, seeded once
+  per conversation); answers their message ids. GET …/messages/<id>/widgets/<blockId> reads a widget's page as the host's block route does.
 - POST /dev/draft {"conversationId", "text"}: changes the host draft as the desktop
   would (bumps the revision), so the phone's next save gets 409 draft_changed.
 - POST /dev/process-fail {"messageId"}: the next process detail fetch of that
   message answers 503 once (the card's error line and 重试).
-- POST /dev/reset-home: home as the fixture has it again (after 清空首页, Not now, pins).
+- POST /dev/reset-home: home as the fixture has it again (after 清空首页, answers, pins).
 - POST /dev/many-waiting {"count", "conversationId"}: that many made-up waiting items.
-- POST /dev/snooze-delay {"ms"}: the next Not now answers after ms, pushing a home that still
+- POST /dev/ask-delay {"ms"}: the next answer to what waits on home takes ms, pushing a home that still
   lists its items halfway through (a home sent while the request is on its way).
-- POST /dev/snooze-fail: the next Not now answers 503 upstream_unavailable.
+- POST /dev/ask-fail {"how"}: that answer is "refused" (still open), "lost" (503, nothing written) or "landed" (503,
+  but written).
+- POST /dev/ask-edit {"id", "text"}: the cat edited what it asks; no home says so until the app reads one.
 - POST /dev/pin-delay {"ms"}: the next pin or unpin is written that late.
 - POST /dev/offline {"seconds"}: drops every connection for that long, like 断网.
 - POST /dev/home-delay {"ms"}: the next GET /v1/home takes the home as it is when the request
@@ -60,8 +75,6 @@ Dev-only endpoints (no device key; for the UI test and for poking by hand):
 - POST /dev/cancel-next {"status": "canceled" | "removed"}: the next first send answers 503 (its outcome
   unknown); its retry then finds the host's receipt says that (withdrawn or deleted on another device
   meanwhile) and answers 202 with it, adding no message.
-- POST /dev/dismiss-fail {"ms"}: the next 忽略 answers 503 upstream_unavailable after ms.
-- POST /dev/verdict-fail: the next 不用我做 or 要我做 answers 503 upstream_unavailable.
 - POST /dev/send-delay {"ms"}: the next send waits that long before it is answered (to pick more pictures while
   one is on its way).
 - POST /dev/pictures {"conversationId"}: a cat posts two made-up pictures with a title, then one alone
@@ -83,6 +96,7 @@ Dev-only endpoints (no device key; for the UI test and for poking by hand):
 """
 
 import home_activity_fixture as home_activity
+import home_asks_fixture as home_asks
 import argparse
 import base64
 import copy
@@ -119,7 +133,7 @@ def load_fixture(name):
         return json.load(f) if name.endswith(".json") else f.read()
 
 
-TIME_KEYS = {"at", "lastActiveAt", "lastHumanAt", "oldestAt", "asOf", "startedAt", "starsAsOf", "serverTime", "staleSince", "lastAt"}
+TIME_KEYS = {"at", "lastActiveAt", "lastHumanAt", "oldestAt", "asOf", "startedAt", "starsAsOf", "serverTime", "lastAt"}
 
 
 def shift_times(node, delta):
@@ -331,10 +345,18 @@ def ensure_cert(cert_dir, host_name):
 # State
 
 
-class State:
+class State(home_asks.HomeAsks):
     def __init__(self):
+        # Matter write receipts the phone reads for memory receipt rows: (matterId, actorKey, requestId) -> snapshot.
+        self.matter_writes = {}
+        # GET /v1/glance: what each dispatched conversation is up to (seeded by /dev/dispatch-slip).
+        self.glances = {}
+        # HTML widget pages the phone reads when it shows a widget: (conversationId, messageId, blockId) -> host block.
+        self.widget_pages = {}
+        self.height_widgets = {}
         self.lock = threading.Condition()
-        self.home = load_fixture("home.json")
+        self.home = home_asks.with_source_hashes(load_fixture("home.json"))
+        self.start_asks()
         self.home_removed = set()
         self.primary_cats = {}
         self.primary_portraits = {}
@@ -362,8 +384,7 @@ class State:
         self.process_views = {}       # id -> "brief" | "detail"
         self.drafts = {}              # id -> {"text", "revision"}
         self.process_fail_once = set()  # message ids whose next process fetch fails
-        self.snooze_delay_ms = 0          # dev: the next Not now answers after this long
-        self.home_delay_ms = 0
+        self.home_delay_ms = 0            # dev: the next home read answers this late, with the home of when it came
         # Host uploads by path (made-up pictures and the ones sent from the phone): (mime, bytes).
         self.media = {}
         self.send_delay_ms = 0
@@ -373,15 +394,12 @@ class State:
         # clock in seconds (each mock start orders after the last), then counts up on /dev/restart.
         self.run = int(time.time())
         self.home_version = 0
-        self.snooze_fail_once = False     # dev: the next Not now answers 503
-        self.dismiss_fail_ms = None       # dev: the next 忽略 answers 503 after this long
         self.focus_fail_delay_ms = None   # dev: the next POST /v1/focus answers 503 after this long
-        self.verdict_fail_once = False    # dev: the next correction answers 503
         self.preview_delay_ms = 0         # dev: routing previews answer this late
         self.reroute_once = False         # dev: the next expectTo check finds other cats
         self.cancel_next = None           # dev: the next first send fails, and its retry's receipt says this
         self.cancel_ids = {}              # dev: client id -> the receipt status its retry finds
-        self.pin_delay_ms = 0             # dev: the next pin or unpin is written this late            # dev: the next home read answers this late, with the home of when it came
+        self.pin_delay_ms = 0             # dev: the next pin or unpin is written this late
         self.slow_media = {}              # dev: host path -> ms each read of it answers late (until /dev/slow-off)
         self.requests = []            # what the app asked, for GET /dev/requests
         self.children = {}            # id -> [Conversation]
@@ -390,6 +408,7 @@ class State:
         self.full_page_cids = set()     # dev: conversations whose GET returns all messages (e.g. 250-msg scroll test)
         self.speech_ready = False       # phone dictation: whether the Mac recognizer is on
         self.prepare_gate = None        # threading.Event: /v1/speech/prepare waits for it while set
+        self.speech_windows = {}        # phone dictation: the window being spoken into, as sent in parts
         self.listen_position = {}
         self.learning = False
         self.continuation = None
@@ -624,8 +643,9 @@ h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F47
                 "id": "task_demo_review",
                 "title": "手机端作品格与任务页（PR2）",
                 "plan": "补齐底栏作品格、全屏查看与划字批注、视频按需播放，以及对话里的任务页和重命名。",
-                "status": "awaiting_review",
-                "statusLabel": "等你看",
+                "status": "doing",
+                "statusLabel": "进行中",
+                "needsMe": True,
                 "updatedAt": t - 90_000,
                 "threadId": "thread_demo_main",
                 "targetThreadId": "thread_demo_phone",
@@ -650,6 +670,7 @@ h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F47
                 "plan": "合盖唤醒后只补拉有变动的线程，避免全量重扫。",
                 "status": "doing",
                 "statusLabel": "进行中",
+                "needsMe": False,
                 "updatedAt": t - 360_000,
                 "threadId": "thread_demo_main",
                 "targetThreadId": "thread_demo_reconnect",
@@ -798,7 +819,7 @@ h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F47
     def home_body(self):
         with self.lock:
             body = copy.deepcopy(self.home)
-            body["stars"] = [star for star in body["stars"] if star["id"] not in self.home_removed]
+            body["stars"] = home_asks.in_his_order([s for s in body["stars"] if s["id"] not in self.home_removed])
             body["run"] = self.run
             body["version"] = self.next_version()
         body["serverTime"] = now_ms()
@@ -826,12 +847,7 @@ h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F47
             self.run += 1
             self.home_version = 0
             self.home["waiting"] = [w for w in self.home["waiting"] if w["id"] not in put_off]
-            for star in self.home["stars"]:
-                left = [w for w in self.home["waiting"] if w["conversationId"] == star["id"]]
-                star["needsYou"] = len(left)
-                star["waiting"] = {"count": len(left), "oldestAt": min(w["at"] for w in left)} if left else None
-                if not left:
-                    star["why"] = [w for w in star["why"] if w["kind"] != "waiting"]
+            self.recount_waiting()
         if push:
             self.emit("home", self.home_body())
 
@@ -929,6 +945,303 @@ h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F47
                 }
                 self.conversations[cid] = convo
                 self.messages.setdefault(cid, [])
+
+    def seed_guest_letter(self, cid="thread_demo_main"):
+        """Words from outside this home, as the gateway passes them on (all made up)."""
+        now = now_ms()
+        rows = {
+            "letter": ({"kind": "guest", "name": "猫猫好友 · 山上的猫"},
+                       "你们家今天下雪了吗？\n\n我们这里从昨晚下到现在，院子里只剩一串脚印：\n\n- 去的时候是四只脚\n- 回来的时候是**三只**，有一只揣在肚子底下"),
+            "sent": ({"kind": "guest", "name": "猫猫好友"},
+                     "宪宪给山上的猫咖家山上的猫的回信，已寄到：\n\n没下，我们这里晒得肚皮发烫。那只脚暖和过来了吗？"),
+            "cat": (author(XIANXIAN), "回好了，他家下雪，我们家晒太阳。"),
+            "person": ({"kind": "guest", "name": "小林"}, "周五那顿饭改到六点，可以吗？"),
+            "notice": ({"kind": "other", "name": "系统提示"}, "示例：这条是系统提示"),
+        }
+        ids = {}
+        for i, (key, (who, text)) in enumerate(rows.items()):
+            ids[key] = "msg_demo_guest_%s_%d" % (key, now)
+            self.messages.setdefault(cid, []).append(message(cid, ids[key], who, text, now - 5_000 + i * 500))
+        return ids
+
+    def seed_memory_receipts(self, cid="thread_demo_main"):
+        """A reply that wrote memory, as the host writes it: the reply (its turn's response), a receipt that wrote a
+        matter page and one that failed, both of that turn; then a receipt of a stopped turn with no reply to sit under."""
+        now = now_ms()
+        turn = "inv_demo_mem_%d" % now
+        reply = message(cid, "msg_demo_mem_reply_%d" % now, author(XIANXIAN), "示例：读书计划我改好了，顺手把结论记进了事情页。", now - 3_000)
+        reply["replyTurn"] = {"invocationId": turn, "response": True, "canHostMemory": True}
+
+        def receipt(mid, at, rows, turn_id=None):
+            group = {"v": 1, "groupId": "remember_" + mid, "rows": rows}
+            if turn_id:
+                group["turnInvocationId"] = turn_id
+            msg = message(cid, mid, author(XIANXIAN), "这次提交的 %d 项记忆" % len(rows), at,
+                          blocks=[{"kind": "card", "title": "这次记忆提交结果", "body": "",
+                                   "meta": {"kind": "memory_group", "memoryGroup": group}}])
+            msg["replyTurn"] = {"invocationId": turn_id or "inv_demo_mem_other", "response": False, "canHostMemory": False}
+            return msg
+
+        plan_ref = {"actorKey": "agent:opus55", "requestId": "req_demo_mem_%d_1" % now, "operation": "append", "revision": 3}
+        note_ref = {"actorKey": "agent:opus55", "requestId": "req_demo_mem_%d_2" % now, "operation": "create", "revision": 1}
+        written = receipt("msg_demo_mem_ok_%d" % now, now - 2_000, [{
+            "itemId": "item_1", "target": "matter", "statusCode": 200, "status": "applied",
+            "resultRef": "matter_demo_plan", "matterWriteRef": plan_ref, "turnInvocationId": turn}], turn)
+        failed = receipt("msg_demo_mem_fail_%d" % now, now - 1_500, [{
+            "itemId": "item_1", "target": "matter", "statusCode": 409, "error": "示例：这页刚被改过，没有写入"}], turn)
+        alone = receipt("msg_demo_mem_alone_%d" % now, now - 1_000, [{
+            "itemId": "item_1", "target": "matter", "statusCode": 201, "status": "applied",
+            "resultRef": "matter_demo_note", "matterWriteRef": note_ref}])
+        source = {"threadId": cid, "messageId": reply["id"], "sourceRevision": "1",
+                  "author": {"kind": "user", "userId": "default-user"}, "timestamp": now - 60_000}
+        with self.lock:
+            self.matter_writes[("matter_demo_plan", plan_ref["actorKey"], plan_ref["requestId"])] = {
+                "operation": "append", "matter": {"matterId": "matter_demo_plan", "title": "示例：十二月读书计划", "revision": 3},
+                "recordedAt": now - 2_000, "writer": {"kind": "agent", "catId": "opus55"},
+                "entries": [{"entryId": "entry_demo_1", "status": "active", "source": source, "sourceStatus": "current",
+                             "summary": "示例：读书计划改成每周两篇，周末复盘一次。",
+                             "summaryAuthor": {"kind": "agent", "catId": "opus55"}, "recordedAt": now - 2_000,
+                             "quote": "示例：一周两篇就够了，周末我们一起复盘。", "attribution": "author"}],
+            }
+            self.matter_writes[("matter_demo_note", note_ref["actorKey"], note_ref["requestId"])] = {
+                "operation": "create", "matter": {"matterId": "matter_demo_note", "title": "示例：听读稿的写法", "revision": 1},
+                "recordedAt": now - 1_000, "writer": {"kind": "agent", "catId": "opus55"},
+                "descriptionChange": {"before": "", "after": "示例：听读稿先讲结论，再讲来源。", "author": {"kind": "agent", "catId": "opus55"}},
+                "entries": [{"entryId": "entry_demo_2", "status": "active",
+                             "source": {"kind": "thread", "threadId": cid, "origin": "invocation"},
+                             "sourceStatus": "thread_only", "recordedAt": now - 1_000, "attribution": "author"}],
+            }
+        for msg in (reply, written, failed, alone):
+            self.add_message(msg)
+        return {"reply": reply["id"], "written": written["id"], "failed": failed["id"], "alone": alone["id"]}
+
+    def seed_dispatch_slip(self, cid="thread_demo_main"):
+        """Three approved open-thread cards in `cid`, each with the slip of the conversation it opened: one a cat is
+        working in (it delivered a saved work), one waiting for the owner, one quiet whose last work came in its
+        message. Home says which runs and which waits; GET /v1/glance says their last words and works."""
+        now = now_ms()
+        kids = [
+            ("thread_demo_slip_run", "示例：派活条子施工", XIAOXINGXING),
+            ("thread_demo_slip_wait", "示例：手机同款", NAIGAI),
+            ("thread_demo_slip_quiet", "示例：大窗收尾", XIANXIAN),
+        ]
+        work_ref = "work:" + "b" * 64
+        glances = {
+            kids[0][0]: {"conversationId": kids[0][0],
+                         "line": {"cat": XIAOXINGXING, "text": "示例：条子接上了，等你和在做都跟侧栏同一处判断。",
+                                  "at": now - 180_000, "messageId": "msg_demo_slip_run_1"},
+                         "work": {"title": "示例：派活条子稿", "messageId": "msg_demo_slip_run_2", "at": now - 120_000,
+                                  "block": {"kind": "work", "contentRef": work_ref, "ownerRevision": 1,
+                                            "title": "示例：派活条子稿", "mediaKind": "html", "mime": "text/html"}}},
+            kids[1][0]: {"conversationId": kids[1][0],
+                         "line": {"cat": NAIGAI, "text": "示例：两种做法我都试了，选哪种要你定。",
+                                  "at": now - 900_000, "messageId": "msg_demo_slip_wait_1"},
+                         "work": None},
+            kids[2][0]: {"conversationId": kids[2][0],
+                         "line": {"cat": XIANXIAN, "text": "示例：大窗收好了，截图在下面。",
+                                  "at": now - 7_200_000, "messageId": "msg_demo_slip_quiet_1"},
+                         "work": {"title": "示例截图.png", "messageId": "msg_demo_slip_quiet_1", "at": now - 7_200_000}},
+        }
+        cards = []
+        for i, (kid, title, c) in enumerate(kids):
+            self._make(kid, title, c, "idle", "安静")
+            self.add_message(message(kid, glances[kid]["line"]["messageId"], author(c), glances[kid]["line"]["text"],
+                                     glances[kid]["line"]["at"]))
+            cards.append(message(cid, "msg_demo_slip_card_%d_%d" % (i, now), author(XIANXIAN), "示例：这件我派出去了。",
+                                 now - 3_600_000 + i * 1_000, blocks=[{
+                                     "kind": "card", "title": "新对话：" + title, "tone": "decision",
+                                     "body": "示例：派一只猫去做这件。",
+                                     "meta": {"approval": {"producerId": "F128", "canonicalProposalId": "prop_demo_slip_%d" % i}},
+                                     "resolution": {"status": "approved", "threadId": kid, "threadTitle": title,
+                                                    "decidedAt": now - 3_500_000}}]))
+        with self.lock:
+            self.glances.update(glances)
+            # The three are moons of `cid`'s star, as the host lists a conversation's children; their times move home.
+            star = next((x for x in self.home["stars"] if x["id"] == cid), None)
+            if star is not None:
+                ids = {k for k, _, _ in kids}
+                star["kids"] = [{"id": k, "title": t, "lastActiveAt": glances[k]["line"]["at"], "running": i == 0,
+                                 "waiting": i == 1} for i, (k, t, _) in enumerate(kids)] + \
+                               [k for k in star.get("kids", []) if k["id"] not in ids]
+            self.home["working"] = [w for w in self.home["working"] if w["id"] != kids[0][0]] + [{
+                "id": kids[0][0], "title": kids[0][1], "parentId": cid, "cat": XIAOXINGXING, "startedAt": now - 60_000}]
+            self.home["waiting"] = [w for w in self.home["waiting"] if w["conversationId"] != kids[1][0]] + [{
+                "id": "wait_demo_slip", "kind": "mention", "conversationId": kids[1][0], "conversationName": kids[1][1],
+                "cat": NAIGAI, "line": "示例：选哪种？", "text": glances[kids[1][0]]["line"]["text"],
+                "messageId": "msg_demo_slip_wait_1", "at": now - 900_000, "sourceHash": "demo-slip-wait-v1"}]
+        for card in cards:
+            self.add_message(card)
+        self.emit("home", self.home_body())
+        return {"cards": [c["id"] for c in cards], "conversations": [k for k, _, _ in kids], "work": work_ref}
+
+    def dispatch_slip_says(self, kid, text):
+        """The cat on `kid` says something new: its last line moves and so does its time as a moon on home (the
+        gateway reads home again when a moon speaks); the state (who runs it, whether it waits) stays as it was."""
+        now = now_ms()
+        with self.lock:
+            glance = self.glances.get(kid)
+            if glance is None or glance.get("line") is None:
+                return None
+            mid = "msg_demo_slip_more_%d" % now
+            glance["line"] = dict(glance["line"], text=text, at=now, messageId=mid)
+            who = glance["line"]["cat"]
+            for star in self.home["stars"]:
+                for moon in star.get("kids", []):
+                    if moon["id"] == kid:
+                        moon["lastActiveAt"] = now
+        self.add_message(message(kid, mid, author(who), text, now))
+        self.emit("home", self.home_body())
+        return {"messageId": mid}
+
+    def seed_choices(self, cid="thread_demo_main"):
+        """Choices a cat asks, as the gateway passes the host's interactive blocks: one alone (with a custom answer), two
+        side by side (answered together), a whisper, a card grid with a draw, and one bound to a runtime decision."""
+        now = now_ms()
+        alone = message(cid, "msg_demo_choice_alone_%d" % now, author(XIANXIAN), "示例：午饭吃什么？", now - 5_000, blocks=[{
+            "kind": "interactive", "id": "choice_lunch", "interactiveType": "select", "title": "示例：午饭",
+            "options": [{"id": "noodle", "label": "示例：面"}, {"id": "rice", "label": "示例：饭", "description": "示例：多加一份菜"},
+                        {"id": "other", "label": "示例：别的", "customInput": True, "customInputPlaceholder": "示例：想吃什么"}]}])
+        pair = message(cid, "msg_demo_choice_pair_%d" % now, author(XIANXIAN), "示例：这两件一起定。", now - 4_000, blocks=[
+            {"kind": "interactive", "id": "choice_tools", "interactiveType": "multi-select", "title": "示例：用哪些工具",
+             "maxSelect": 2, "options": [{"id": "pen", "label": "示例：笔", "emoji": "✏️"}, {"id": "ruler", "label": "示例：尺"},
+                                         {"id": "glue", "label": "示例：胶水"}]},
+            {"kind": "interactive", "id": "choice_ship", "interactiveType": "confirm", "title": "示例：今天上线？",
+             "options": [{"id": "__confirm__", "label": "示例：上线"}, {"id": "__cancel__", "label": "示例：再等等"}]}])
+        whisper = message(cid, "msg_demo_choice_whisper_%d" % now, author(XIANXIAN), "示例：悄悄问一句", now - 3_000, blocks=[{
+            "kind": "interactive", "id": "choice_secret", "interactiveType": "select",
+            "options": [{"id": "yes", "label": "示例：好"}, {"id": "no", "label": "示例：不好"}]}])
+        whisper["whisperTo"] = ["opus55"]
+        grid = message(cid, "msg_demo_choice_grid_%d" % now, author(XIANXIAN), "示例：抽一张今天的任务卡", now - 2_000, blocks=[{
+            "kind": "interactive", "id": "choice_cards", "interactiveType": "card-grid", "allowRandom": True,
+            "options": [{"id": "read", "label": "示例：读一篇", "emoji": "📖", "group": "示例：轻松"},
+                        {"id": "walk", "label": "示例：散步", "emoji": "🚶", "group": "示例：轻松"},
+                        {"id": "fix", "label": "示例：修一个小毛病", "emoji": "🔧", "group": "示例：认真"},
+                        {"id": "draw", "label": "示例：画一张图", "emoji": "🎨", "group": "示例：认真"}]}])
+        runtime = message(cid, "msg_demo_choice_runtime_%d" % now, author(XIANXIAN), "示例：这一步要你定", now - 1_000, blocks=[{
+            "kind": "interactive", "id": "choice_runtime", "interactiveType": "select", "runtimeDecision": True,
+            "options": [{"id": "keep", "label": "示例：保留"}, {"id": "drop", "label": "示例：去掉"}]}])
+        for msg in (alone, pair, whisper, grid, runtime):
+            self.add_message(msg)
+        return {"alone": alone["id"], "pair": pair["id"], "whisper": whisper["id"], "grid": grid["id"], "runtime": runtime["id"]}
+
+    def seed_settled_cards(self, cid="thread_demo_main"):
+        """Two approval cards a cat posted, both decided and gone from To-do, as the host stamps them (`meta.approval`):
+        a schedule approved whose record proves the task was created, and a taste rejected. The host's settled record of
+        each is read by id (`/v1/todo/items/approval:<producer>:<id>`), as desktop's chat receipt reads it."""
+        now = now_ms()
+        schedule_id, taste_id = "schedule-proposal-demo-settled", "taste-proposal-demo-settled"
+        proof = f"schedule-proposal:{schedule_id}:checkpoint:create:dyn-demo-water"
+        cards = message(cid, "msg_demo_settled_cards_%d" % now, author(XIANXIAN), "示例：这两件请你定一下。", now - 2_000, blocks=[
+            {"kind": "card", "title": "提议创建定时任务：示例：每天早上提醒喝水", "tone": "info",
+             "body": "批准后才会创建并注册该任务；当前尚未产生调度副作用。",
+             "fields": [{"label": "Task ID", "value": "dyn-demo-water"}, {"label": "Template", "value": "reminder"}],
+             "actions": [{"label": "批准并创建", "action": "schedule:approve", "payload": {"proposalId": schedule_id}},
+                         {"label": "驳回", "action": "schedule:reject", "payload": {"proposalId": schedule_id}}],
+             "meta": {"approval": {"producerId": "F139", "canonicalProposalId": schedule_id}}},
+            {"kind": "card", "title": "提议捕捉品味信号：示例：说明能删就删", "tone": "info",
+             "actions": [{"label": "同意", "action": "taste:approve", "payload": {"proposalId": taste_id}},
+                         {"label": "拒绝", "action": "taste:reject", "payload": {"proposalId": taste_id}}],
+             "meta": {"approval": {"producerId": "F221", "canonicalProposalId": taste_id}}},
+        ])
+        settled = {
+            f"approval:F139:{schedule_id}": {
+                "proposalId": schedule_id, "sourceFeatureId": "F139", "ownerUserId": "owner_demo",
+                "requesterCatId": "opus55", "summary": "提议创建定时任务：示例：每天早上提醒喝水",
+                "resolution": "accepted", "decidedAt": now - 60_000, "decidedBy": "owner_demo",
+                "detail": {"mutationKind": "create", "taskId": "dyn-demo-water", "canonicalEffectProofRef": proof},
+                "materialization": {"state": "succeeded", "effectProofRef": proof},
+            },
+            f"approval:F221:{taste_id}": {
+                "proposalId": taste_id, "sourceFeatureId": "F221", "ownerUserId": "owner_demo",
+                "requesterCatId": "opus55", "summary": "提议捕捉品味信号：示例：说明能删就删",
+                "resolution": "rejected", "decidedAt": now - 30_000, "decidedBy": "owner_demo",
+                "detail": {}, "materialization": {"state": "not_started"},
+            },
+        }
+        with self.lock:
+            if not hasattr(self, "todo_settled_by_item_id"):
+                self.todo_settled_by_item_id = {}
+            self.todo_settled_by_item_id.update(settled)
+        self.add_message(cards)
+        return {"message": cards["id"]}
+
+    def seed_widgets(self, cid="thread_demo_main", which=None):
+        """HTML widgets as the gateway passes them (no HTML in the list), their pages kept for the widget route: a short
+        one whose button changes its own words (the page's script runs), and a tall one past the 720 px fold.
+
+        The pages name PingFang SC first, as the works viewer does for a Chinese page: the iOS 26.3 simulator's web
+        views cannot fall back to it from the system stack (its file sits in the Mac's font assets), so they would draw
+        the Chinese as boxes there. Real phones have it."""
+        if which == "height":
+            return self.seed_height_widgets(cid)
+        now = now_ms()
+        short_html = ("<!doctype html><html><body style='margin:0;font:16px PingFang SC,-apple-system;padding:12px'>"
+                      "<p id='words'>示例：今天读了 3 篇</p>"
+                      "<button id='more' style='font:inherit'>示例：再读一篇</button>"
+                      "<script>var n=3;document.getElementById('more').addEventListener('click',function(){"
+                      "n+=1;document.getElementById('words').textContent='示例：今天读了 '+n+' 篇';});</script>"
+                      "</body></html>")
+        tall_html = ("<!doctype html><html><body style='margin:0;font:16px PingFang SC,-apple-system'>"
+                     "<div style='height:1200px;background:linear-gradient(#f6efe3,#e9dcc6);padding:12px;box-sizing:border-box'>"
+                     "<p>示例：很长的一页</p></div><p style='margin:8px 12px'>示例：最底下</p></body></html>")
+        short = message(cid, "msg_demo_widget_short_%d" % now, author(XIANXIAN), "示例：今天的读书进度。", now - 2_000,
+                        blocks=[{"kind": "html_widget", "id": "widget_reading", "title": "示例：读书进度", "height": 160}])
+        tall = message(cid, "msg_demo_widget_tall_%d" % now, author(XIANXIAN), "示例：一张很长的图表。", now - 1_000,
+                       blocks=[{"kind": "html_widget", "id": "widget_tall", "height": 400}])
+        with self.lock:
+            for msg, html in ((short, short_html), (tall, tall_html)):
+                block = dict(msg["blocks"][0], v=1, html=html)
+                self.widget_pages[(cid, msg["id"], block["id"])] = {"threadId": cid, "messageId": msg["id"], "block": block}
+        for msg in (short, tall):
+            self.add_message(msg)
+        return {"short": short["id"], "tall": tall["id"]}
+
+    def seed_height_widgets(self, cid):
+        """Two pages whose height the box must not simply follow: one at least as tall as the box (min-height:100vh with
+        the default margins, so always taller by its margins), and one whose button hides most of it. Both are the
+        conversation's own cat's: another cat's message is folded to a line, its widget not drawn until it is opened.
+        The first page says the viewport it is laid out in, and the width it was first laid out at. Seeded once per
+        conversation, so each test can ask for it."""
+        if cid in self.height_widgets:
+            return self.height_widgets[cid]
+        now = now_ms()
+        who = author(self.conversations.get(cid, {}).get("cat") or XIANXIAN)
+        screen_html = ("<!doctype html><html><head><script>var w0=innerWidth;</script></head>"
+                       "<body style='min-height:100vh;font:16px PingFang SC,-apple-system'>"
+                       "<p id='vp'>示例：铺满一屏的页面</p><script>setInterval(function(){"
+                       "document.getElementById('vp').textContent='示例：铺满一屏的页面，视口 '+innerHeight+'，起始宽 '+w0;},250);"
+                       "</script></body></html>")
+        shrink_html = ("<!doctype html><html><body style='margin:0;font:16px PingFang SC,-apple-system;padding:12px'>"
+                       "<button id='hide' style='font:inherit'>示例：收起这一段</button>"
+                       "<div id='part' style='height:400px;background:#f6efe3'>示例：可以收起的一段</div>"
+                       "<script>document.getElementById('hide').addEventListener('click',function(){"
+                       "document.getElementById('part').style.display='none';});</script>"
+                       "</body></html>")
+        screen = message(cid, "msg_demo_widget_screen_%d" % now, who, "示例：铺满一屏的小工具。", now - 2_000,
+                         blocks=[{"kind": "html_widget", "id": "widget_screen", "height": 200}])
+        shrink = message(cid, "msg_demo_widget_shrink_%d" % now, who, "示例：能收起一段的小工具。", now - 1_000,
+                         blocks=[{"kind": "html_widget", "id": "widget_shrink", "height": 120}])
+        with self.lock:
+            for msg, html in ((screen, screen_html), (shrink, shrink_html)):
+                block = dict(msg["blocks"][0], v=1, html=html)
+                self.widget_pages[(cid, msg["id"], block["id"])] = {"threadId": cid, "messageId": msg["id"], "block": block}
+        for msg in (screen, shrink):
+            self.add_message(msg)
+        self.height_widgets[cid] = {"screen": screen["id"], "shrink": shrink["id"]}
+        return self.height_widgets[cid]
+
+    def save_choice(self, cid, mid, body):
+        """PATCH …/block-state: the host's answered state on the choice, as the web's patchBlockState leaves it."""
+        block_id, selected = body.get("blockId"), body.get("selectedIds")
+        if not isinstance(block_id, str) or not block_id or not isinstance(selected, list) or not selected:
+            return 400, {"code": "bad_request", "message": "blockId and selectedIds are required"}
+        with self.lock:
+            msg = next((m for m in self.messages.get(cid, []) if m["id"] == mid), None)
+            block = next((b for b in (msg or {}).get("blocks", []) if b.get("kind") == "interactive" and b.get("id") == block_id), None)
+            if block is None:
+                return 404, {"code": "not_found", "message": "Block not found"}
+            block["disabled"], block["selectedIds"] = True, list(selected)
+        return 200, {"ok": True}
 
     def seed_long_thread(self, cid="thread_demo_long", count=250):
         with self.lock:
@@ -1834,105 +2147,13 @@ h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F47
         self.emit("attention", {"snapshotVersion": ver, "generatedAt": now})
         return {"ok": True, "proposalIds": list(proposal_ids), "messageId": ask_obj["messageId"]}
 
-    def add_waiting(self, count, cid):
-        """Dev: many made-up waiting items in one conversation, for putting off a long list."""
-        with self.lock:
-            star = next((x for x in self.home["stars"] if x["id"] == cid), None)
-            base = now_ms() - 3600_000
-            for i in range(count):
-                self.home["waiting"].append({
-                    "id": f"wait_demo_bulk_{i:04d}", "kind": "mention", "conversationId": cid,
-                    "conversationName": star["name"] if star else cid, "cat": star["cat"] if star else None,
-                    "line": f"示例：第 {i + 1} 件", "text": f"示例：第 {i + 1} 件等你看。", "messageId": None, "at": base - i * 1000,
-                })
-            if star:
-                own = [w for w in self.home["waiting"] if w["conversationId"] == cid]
-                star["needsYou"] = len(own)
-                star["waiting"] = {"count": len(own), "oldestAt": min(w["at"] for w in own)}
-        self.emit("home", self.home_body())
-
-    def dismiss_stale(self, ids):
-        """忽略: the items leave home, stale or waiting (the host closes them like the inbox's ignore; no cat
-        wakes). Ids not on the lists are ignored. Answers what left, and the write's version."""
-        with self.lock:
-            dismissed = [w["id"] for key in ("stale", "quiet") for w in self.home.get(key, []) if w["id"] in ids]
-            for key in ("stale", "quiet"):
-                self.home[key] = [w for w in self.home.get(key, []) if w["id"] not in ids]
-        waiting = [w["id"] for w in self.home["waiting"] if w["id"] in ids]
-        if waiting:
-            # Off the waiting card as a Not now takes them, but for good.
-            _, version = self.snooze(waiting)
-            return dismissed + waiting, version
-        version = self.next_version()
-        self.emit("home", self.home_body())
-        return dismissed, version
-
-    def verdict(self, item_id, needs_owner):
-        """His correction of one cat's @, like the gateway's `withVerdict`: not needed moves it to quiet (its
-        ask dropped), needed moves it back to waiting, or to stale once it has waited a week. Either way the
-        judgement becomes his. None when no listed @ has that id (approvals are not corrected)."""
-        with self.lock:
-            lists = ("waiting", "stale") if not needs_owner else ("quiet",)
-            found = next(((key, w) for key in lists for w in self.home.get(key, []) if w["id"] == item_id and w["kind"] == "mention"), None)
-            if not found:
-                return None
-            key, item = found
-            self.home[key] = [w for w in self.home[key] if w["id"] != item_id]
-            now = now_ms()
-            item = dict(item)
-            item["judgement"] = {"needsOwner": needs_owner, "reason": (item.get("judgement") or {}).get("reason", ""),
-                                 "by": "owner", "at": now}
-            if not needs_owner:
-                item.pop("ask", None)
-                item.pop("staleSince", None)
-                target = "quiet"
-            elif now - item["at"] >= 7 * 24 * 3600 * 1000:
-                item["staleSince"] = item["at"] + 7 * 24 * 3600 * 1000
-                target = "stale"
-            else:
-                target = "waiting"
-            rows = self.home.setdefault(target, [])
-            # Like the gateway: by time among quiet or stale; at the end of waiting (the host orders it next read).
-            later = len(rows) if target == "waiting" else next((i for i, w in enumerate(rows) if w["at"] > item["at"]), len(rows))
-            rows.insert(later, item)
-            for star in self.home["stars"]:
-                if star["id"] != item["conversationId"]:
-                    continue
-                own = [w for w in self.home["waiting"] if w["conversationId"] == star["id"]]
-                star["needsYou"] = len(own)
-                star["waiting"] = {"count": len(own), "oldestAt": min(w["at"] for w in own)} if own else None
-                kinds = [w for w in star["why"] if w["kind"] != "waiting"]
-                star["why"] = kinds + ([{"kind": "waiting"}] if own else [])
-                for kid in star.get("kids", []):
-                    kid["waiting"] = any(w["conversationId"] == kid["id"] for w in self.home["waiting"])
-        version = self.next_version()
-        self.emit("home", self.home_body())
-        return version
-
     def reset_home(self):
         """Home as the fixture has it again (times moved to now), for a test that needs the stars."""
         with self.lock:
-            self.home = load_fixture("home.json")
+            self.home = home_asks.with_source_hashes(load_fixture("home.json"))
+            self.start_asks()
             shift_times(self.home, self.time_shift)
         self.emit("home", self.home_body())
-
-    def snooze(self, ids):
-        """Not now: the waiting items leave home (the host would bring them back in three days)."""
-        with self.lock:
-            gone = [w for w in self.home["waiting"] if w["id"] in ids]
-            self.home["waiting"] = [w for w in self.home["waiting"] if w["id"] not in ids]
-            for star in self.home["stars"]:
-                left = [w for w in self.home["waiting"] if w["conversationId"] == star["id"]]
-                if any(w["conversationId"] == star["id"] for w in gone):
-                    star["needsYou"] = len(left)
-                    star["waiting"] = {"count": len(left), "oldestAt": min(w["at"] for w in left)} if left else None
-                    if not left:
-                        star["why"] = [w for w in star["why"] if w["kind"] != "waiting"]
-                for kid in star.get("kids", []):
-                    kid["waiting"] = any(w["conversationId"] == kid["id"] for w in self.home["waiting"])
-        version = self.next_version()
-        self.emit("home", self.home_body())
-        return now_ms() + 3 * 24 * 3600 * 1000, version
 
     def add_message(self, msg, replaces=None):
         if msg["author"].get("kind") == "cat":
@@ -1953,6 +2174,8 @@ h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F47
 
     def log_request(self, method, path, body):
         with self.lock:
+            if isinstance(body, dict) and isinstance(body.get("__raw__"), (bytes, bytearray)):
+                body = {"bytes": len(body["__raw__"])}
             self.requests.append({"seq": len(self.requests) + 1, "method": method, "path": path, "body": body})
 
     def play_fixture_once(self):
@@ -2061,9 +2284,11 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- helpers ----------------------------------------------------------
 
-    def send_json(self, status, body):
+    def send_json(self, status, body, headers=None):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -2074,7 +2299,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         length = int(self.headers.get("Content-Length") or 0)
-        return json.loads(self.rfile.read(length) or b"{}") if length else {}
+        raw = self.rfile.read(length) if length else b""
+        if (self.headers.get("Content-Type") or "").startswith("application/octet-stream"):
+            return {"__raw__": raw}
+        return json.loads(raw or b"{}") if raw else {}
 
     def offline(self):
         if time.time() < STATE.offline_until:
@@ -2182,6 +2410,16 @@ class Handler(BaseHTTPRequestHandler):
                                         "sessionId": "example-session"})
         if parts == ["v1", "cats"]:
             return self.send_json(200, {"cats": MENTION_CATS})
+        if parts == ["v1", "glance"]:
+            # What the conversations of the slips on screen are up to; ids it does not know are left out.
+            ids = [i for i in (query.get("ids") or "").split(",") if i]
+            if not ids or len(ids) > 24:
+                return self.send_json(400, {"code": "bad_request", "message": "ids must be 1–24 conversation ids"})
+            with STATE.lock:
+                return self.send_json(200, {"items": [copy.deepcopy(STATE.glances[i]) for i in ids if i in STATE.glances]})
+        if parts == ["v1", "routes"]:
+            # No relay line here: the mock is one address (protocol "Relay line").
+            return self.send_json(200, {"relay": None})
         if parts == ["v1", "ui", "shell-copy"]:
             if self.headers.get("If-None-Match") == STATE.shell_copy_etag:
                 self.send_response(304)
@@ -2200,6 +2438,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, STATE.todo_snapshot())
         if len(parts) == 4 and parts[:3] == ["v1", "todo", "items"]:
             item_id = parts[3]
+            asked = STATE.read_ask(item_id)
+            if asked:
+                return self.send_json(200, asked)
             now = now_ms()
             with STATE.lock:
                 found = next((it for it in STATE.todo_items if it["id"] == item_id), None)
@@ -2295,6 +2536,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"installed": True, "ready": STATE.speech_ready, "starting": False})
         if parts == ["v1", "works"]:
             return self.list_works(query)
+        if len(parts) == 5 and parts[:3] == ["v1", "memory", "matters"] and parts[4] == "write-receipt":
+            # The fixed record of one matter write (gateway passthrough to the host's write receipt).
+            with STATE.lock:
+                snapshot = STATE.matter_writes.get((parts[3], query.get("actorKey"), query.get("requestId")))
+            return self.send_json(200, snapshot) if snapshot else self.send_json(404, {"code": "not_found", "message": "No such write"})
+        if len(parts) == 7 and parts[:2] == ["v1", "conversations"] and parts[3] == "messages" and parts[5] == "widgets":
+            # One HTML widget's page (gateway passthrough to the host's block route).
+            with STATE.lock:
+                found = STATE.widget_pages.get((parts[2], parts[4], parts[6]))
+            return self.send_json(200, found) if found else self.send_json(404, {"error": "widget_block_unavailable"})
         if len(parts) >= 3 and parts[:2] == ["v1", "works"]:
             ref = parts[2]
             if len(parts) == 3:
@@ -2349,12 +2600,15 @@ class Handler(BaseHTTPRequestHandler):
             STATE.continuation = "fail-once" if body.get("interruptWorks") else None
             STATE.disconnect_next_stream = bool(body.get("disconnectNextStream"))
             STATE.listen_position = {}
-            doc = "# Reading plan\n\n| 大问题 | 原来的题目 | 笔记 |\n|---|---|---|\n| 为什么 | 1、4 | **问题 A** |\n| 怎么做 | 2、3 | 练习 B |\n\n> Check this example.\n\n- First\n  - Nested\n\n```\nlet answer = 42\n```"
+            # Leading frontmatter, as cats write it on study notes: the reader starts at the heading.
+            doc = "---\ndoc_kind: study\ncreated: 2026-12-20\ntopics: [reading, plan]\n---\n\n# Reading plan\n\n| 大问题 | 原来的题目 | 笔记 |\n|---|---|---|\n| 为什么 | 1、4 | **问题 A** |\n| 怎么做 | 2、3 | 练习 B |\n\n> Check this example.\n\n- First\n  - Nested\n\n```\nlet answer = 42\n```"
+            # {"plainText": true}: the same words as a .txt file, which the reader shows as written.
+            doc_name, doc_mime = ("阅读计划.txt", "text/plain") if body.get("plainText") else ("阅读计划.md", "text/markdown")
             STATE.works[DEMO_DOC_REF] = {
-                "title": "阅读计划.md", "contentRef": DEMO_DOC_REF, "kind": "document", "mime": "text/markdown",
+                "title": doc_name, "contentRef": DEMO_DOC_REF, "kind": "document", "mime": doc_mime,
                 "currentOwnerRevision": 1, "revisions": [1], "threadId": "thread_demo_main",
                 "threadTitle": "家里的大事", "cat": XIANXIAN, "updatedAt": now_ms(),
-                "contents": {1: ("text/markdown; charset=utf-8", doc.encode())},
+                "contents": {1: (doc_mime + "; charset=utf-8", doc.encode())},
             }
             return self.send_json(200, {})
         if parts == ["dev", "new-message"]:
@@ -2398,9 +2652,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["dev", "pin-delay"]:
             STATE.pin_delay_ms = int(body.get("ms", 0))
             return self.send_json(200, {})
-        if parts == ["dev", "snooze-fail"]:
-            STATE.snooze_fail_once = True
+        if parts == ["dev", "ask-fail"]:
+            STATE.ask_fail = body.get("how") or "refused"
             return self.send_json(200, {})
+        if parts == ["dev", "ask-edit"]:
+            return self.send_json(200 if STATE.edit_ask(body.get("id"), body.get("text") or "") else 404, {})
         if parts == ["dev", "offline"]:
             STATE.offline_until = time.time() + float(body.get("seconds", 25))
             with STATE.lock:
@@ -2409,8 +2665,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["dev", "home-delay"]:
             STATE.home_delay_ms = int(body.get("ms", 0))
             return self.send_json(200, {})
-        if parts == ["dev", "snooze-delay"]:
-            STATE.snooze_delay_ms = int(body.get("ms", 0))
+        if parts == ["dev", "ask-delay"]:
+            STATE.ask_delay_ms = int(body.get("ms", 0))
             return self.send_json(200, {})
         if parts == ["dev", "reset-home"]:
             STATE.reset_home()
@@ -2424,12 +2680,6 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["dev", "cancel-next"]:
             STATE.cancel_next = body.get("status") or "canceled"
             return self.send_json(200, {})
-        if parts == ["dev", "verdict-fail"]:
-            STATE.verdict_fail_once = True
-            return self.send_json(200, {})
-        if parts == ["dev", "dismiss-fail"]:
-            STATE.dismiss_fail_ms = int(body.get("ms", 0))
-            return self.send_json(200, {})
         if parts == ["dev", "focus-fail-delay"]:
             STATE.focus_fail_delay_ms = int(body.get("ms", 0))
             return self.send_json(200, {})
@@ -2442,6 +2692,22 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["dev", "general"]:
             STATE.set_general(body.get("conversationId"))
             return self.send_json(200, {"generalConversationId": STATE.home.get("generalConversationId")})
+        if parts == ["dev", "memory-receipts"]:
+            # A reply with its turn's memory receipts (one written, one failed) and a receipt with no reply to sit under.
+            return self.send_json(200, STATE.seed_memory_receipts(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "guest-letter"]:
+            return self.send_json(200, STATE.seed_guest_letter(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "choices"]:
+            return self.send_json(200, STATE.seed_choices(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "settled-cards"]:
+            return self.send_json(200, STATE.seed_settled_cards(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "dispatch-slip"]:
+            return self.send_json(200, STATE.seed_dispatch_slip(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "dispatch-slip-says"]:
+            said = STATE.dispatch_slip_says(body.get("conversationId") or "thread_demo_slip_run", body.get("text") or "示例：又说了一句。")
+            return self.send_json(200, said) if said else self.send_json(404, {"code": "not_found", "message": "No such slip"})
+        if parts == ["dev", "widgets"]:
+            return self.send_json(200, STATE.seed_widgets(body.get("conversationId") or "thread_demo_main", body.get("set")))
         if parts == ["dev", "long-thread"]:
             convo = STATE.seed_long_thread(body.get("conversationId") or "thread_demo_long", int(body.get("count") or 250))
             return self.send_json(200, {"conversation": convo})
@@ -2468,7 +2734,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not any(row["id"] == item_id for row in STATE.todo_items):
                         STATE.todo_items.append({
                             "id": item_id, "version": "v1", "group": "mentions", "kind": "mention",
-                            "threadId": "thread_demo_phone", "threadTitle": "Another conversation",
+                            "threadId": body.get("threadId", "thread_demo_phone"),
+                            "threadTitle": body.get("threadTitle", "Another conversation"),
                             "catId": "codex63-astra", "at": now, "ask": "Can you review this?",
                             "mention": {"messageId": message_id, "content": "@you Can you review this?",
                                         "thread": {"leadId": item_id, "open": 1}},
@@ -2532,6 +2799,15 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["v1", "speech", "input", "transcribe"]:
             if not STATE.speech_ready:
                 return self.error(503, "speech_unavailable", "Speech recognition on the Mac is not available")
+            if "__raw__" in body:
+                # Window parts, as the gateway takes them: samples from `from` on; the window is rebuilt here.
+                query = parse_qs(urlparse(self.path).query)
+                name, start = query.get("window", [""])[0], int(query.get("from", ["0"])[0])
+                held = STATE.speech_windows.get(name)
+                if held is None and start != 0 or held is not None and start * 2 > len(held):
+                    return self.error(409, "window_restart", "Send this recording window again from its start")
+                STATE.speech_windows = {name: (held or bytearray())[:start * 2] + body["__raw__"]}
+                return self.send_json(200, {"text": "Review the reading plan"})
             try:
                 audio = base64.b64decode(body.get("audio", ""), validate=True)
             except Exception:
@@ -2584,7 +2860,8 @@ class Handler(BaseHTTPRequestHandler):
             STATE.focus = body.get("conversationId")
             return self.send_json(200, {})
         if parts == ["v1", "todo", "actions"]:
-            return self.send_json(200, STATE.todo_action(body))
+            answer = STATE.answer_asks(body)
+            return self.send_json(*answer) if answer else self.send_json(200, STATE.todo_action(body))
         if parts == ["v1", "todo", "history", "mentions", "restore"]:
             msg_id = body.get("messageId")
             thread_id = body.get("threadId") or "thread_demo_main"
@@ -2657,46 +2934,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, STATE.todo_settle_proposal("F221", parts[2], "accepted"))
             if parts[3] == "reject":
                 return self.send_json(200, STATE.todo_settle_proposal("F221", parts[2], "rejected"))
-        if parts == ["v1", "stale", "dismiss"]:
-            ids = body.get("ids")
-            reason = body.get("reason")
-            if not isinstance(ids, list) or not 1 <= len(set(ids)) <= 200 or not all(isinstance(i, str) and 0 < len(i) <= 600 for i in ids):
-                return self.error(400, "bad_request", "ids must be 1 to 200 stale ids of at most 600 characters")
-            if reason is not None and (not isinstance(reason, str) or len(reason.strip()) > 500):
-                return self.error(400, "bad_request", "reason must be a string of at most 500 characters")
-            if STATE.dismiss_fail_ms is not None:
-                delay, STATE.dismiss_fail_ms = STATE.dismiss_fail_ms, None
-                time.sleep(delay / 1000)
-                return self.error(503, "upstream_unavailable", "Cat Café is not reachable on this Mac right now")
-            dismissed, version = STATE.dismiss_stale(set(ids))
-            return self.send_json(200, {"dismissed": dismissed, "run": STATE.run, "version": version})
-        if parts == ["v1", "ask", "verdict"]:
-            item_id, needs_owner = body.get("id"), body.get("needsOwner")
-            if not isinstance(item_id, str) or not 0 < len(item_id) <= 600 or not isinstance(needs_owner, bool):
-                return self.error(400, "bad_request", "id must be a string of at most 600 characters and needsOwner a boolean")
-            if STATE.verdict_fail_once:
-                STATE.verdict_fail_once = False
-                return self.error(503, "upstream_unavailable", "Cat Café is not reachable on this Mac right now")
-            version = STATE.verdict(item_id, needs_owner)
-            if version is None:
-                return self.error(404, "ask_not_listed", "That @ is not listed on home")
-            return self.send_json(200, {"id": item_id, "needsOwner": needs_owner, "run": STATE.run, "version": version})
-        if parts == ["v1", "waiting", "snooze"]:
-            ids = body.get("ids")
-            if not isinstance(ids, list) or not 1 <= len(set(ids)) <= 200 or not all(isinstance(i, str) and 0 < len(i) <= 600 for i in ids):
-                return self.error(400, "bad_request", "ids must be 1 to 200 waiting ids of at most 600 characters")
-            delay = STATE.snooze_delay_ms
-            if delay:
-                # Dev: a slow Not now, with a home pushed meanwhile that still lists the items.
-                STATE.snooze_delay_ms = 0
-                time.sleep(delay / 2000)
-                STATE.emit("home", STATE.home_body())
-                time.sleep(delay / 2000)
-            if STATE.snooze_fail_once:
-                STATE.snooze_fail_once = False
-                return self.error(503, "upstream_unavailable", "Cat Café is not reachable on this Mac right now")
-            until, version = STATE.snooze(set(ids))
-            return self.send_json(200, {"snoozedUntil": until, "run": STATE.run, "version": version})
         if parts == ["v1", "conversations"]:
             delay, STATE.create_delay_ms = STATE.create_delay_ms, 0
             if delay:
@@ -2791,6 +3028,9 @@ class Handler(BaseHTTPRequestHandler):
         STATE.log_request("PATCH", path, body)
         if not self.authorized():
             return
+        if len(parts) == 6 and parts[:2] == ["v1", "conversations"] and parts[3] == "messages" and parts[5] == "block-state":
+            status, answer = STATE.save_choice(parts[2], parts[4], body)
+            return self.send_json(status, answer) if status == 200 else self.error(status, answer["code"], answer["message"])
         if len(parts) == 4 and parts[:2] == ["v1", "conversations"] and parts[3] == "home":
             cid = parts[2]
             with STATE.lock:
@@ -3104,10 +3344,10 @@ class Handler(BaseHTTPRequestHandler):
             items = []
             for t in STATE.tasks.values():
                 if t["threadId"] == cid or t["targetThreadId"] == cid:
-                    items.append({k: t[k] for k in ("id", "title", "plan", "status", "statusLabel", "updatedAt",
+                    items.append({k: t[k] for k in ("id", "title", "plan", "status", "statusLabel", "needsMe", "updatedAt",
                                                     "threadId", "targetThreadId", "targetThreadTitle", "ownerCat", "isEntrusted")})
-            rank = {"awaiting_review": 0, "doing": 1, "todo": 2, "done": 3, "cancelled": 4}
-            items.sort(key=lambda x: (rank.get(x["status"], 9), -x["updatedAt"]))
+            order = ("blocked", "doing", "todo", "done", "cancelled")
+            items.sort(key=lambda x: (not x["needsMe"], order.index(x["status"]), -x["updatedAt"]))
         self.send_json(200, {"tasks": items})
 
     def get_task(self, tid):
@@ -3146,6 +3386,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error(409, "task_running", "还在运行中，暂时不能收下")
             task["status"] = "done"
             task["statusLabel"] = "已完成"
+            task["needsMe"] = False
             task["canAccept"] = False
             task["canStop"] = False
             task["blocker"] = None
@@ -3172,6 +3413,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error(409, "task_not_stoppable", "没有正在等待的操作，无法停下")
             task["status"] = "cancelled"
             task["statusLabel"] = "已停下"
+            task["needsMe"] = False
             task["canAccept"] = False
             task["canStop"] = False
             task["blocker"] = None
@@ -3457,8 +3699,6 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE.lock:
                     STATE.home["stars"] = []
                     STATE.home["waiting"] = []
-                    STATE.home["stale"] = []
-                    STATE.home["quiet"] = []
                     STATE.home["composeTarget"] = None
                     if "旧主机" in text:
                         STATE.home["starsAsOf"] = None

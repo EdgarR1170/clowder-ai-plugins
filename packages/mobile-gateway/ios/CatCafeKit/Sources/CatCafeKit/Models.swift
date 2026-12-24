@@ -21,7 +21,7 @@ public struct CatRef: Codable, Hashable, Sendable {
     public var name: String
     public var model: String?
     public var avatarUrl: String?
-    /// On waiting and stale items: the @ that reaches this cat on the host now; nil when it cannot be
+    /// On waiting items: the @ that reaches this cat on the host now; nil when it cannot be
     /// reached (or the gateway does not say).
     public var handle: String?
 
@@ -350,33 +350,14 @@ public struct WaitingItem: Codable, Hashable, Sendable, Identifiable {
     public var text: String
     public var messageId: String?
     public var at: EpochMs
-    /// On a `stale` item: when it had waited seven days. Nil on a `waiting` item.
-    public var staleSince: EpochMs?
     /// How much the conversation moved after this @; nil when the host does not say.
     public var after: After?
     /// What he is asked to do, one line, written by the host's status cat; shown before `line`. Nil until
-    /// judged, on approvals, and after his correction unless both he and the status cat say he is needed.
+    /// judged and on approvals.
     public var ask: String?
-    /// Whether this @ asks anything of him, and who said so; nil until judged and on approvals.
-    public var judgement: Judgement?
-
-    public struct Judgement: Codable, Hashable, Sendable {
-        public var needsOwner: Bool
-        /// The status cat's reason (kept on his correction); may be empty.
-        public var reason: String
-        /// `status-cat`, or `owner` once he corrected it.
-        public var by: String
-        public var at: EpochMs
-
-        public var byOwner: Bool { by == "owner" }
-
-        public init(needsOwner: Bool, reason: String, by: String, at: EpochMs) {
-            self.needsOwner = needsOwner
-            self.reason = reason
-            self.by = by
-            self.at = at
-        }
-    }
+    /// The mark of the cat's whole words (or the approval) this was drawn from; the mailbox's item for the same id has it
+    /// too, so an answer is only written for what he read. Nil from an older host: then it is not answered here.
+    public var sourceHash: String?
 
     public struct After: Codable, Hashable, Sendable {
         public var messages: Int
@@ -389,8 +370,7 @@ public struct WaitingItem: Codable, Hashable, Sendable, Identifiable {
     }
 
     public init(id: String, kind: String, conversationId: String, conversationName: String, cat: CatRef?, line: String, text: String,
-                messageId: String?, at: EpochMs, staleSince: EpochMs? = nil, after: After? = nil, ask: String? = nil,
-                judgement: Judgement? = nil) {
+                messageId: String?, at: EpochMs, after: After? = nil, ask: String? = nil, sourceHash: String? = nil) {
         self.id = id
         self.kind = kind
         self.conversationId = conversationId
@@ -400,10 +380,9 @@ public struct WaitingItem: Codable, Hashable, Sendable, Identifiable {
         self.text = text
         self.messageId = messageId
         self.at = at
-        self.staleSince = staleSince
         self.after = after
         self.ask = ask
-        self.judgement = judgement
+        self.sourceHash = sourceHash
     }
 }
 
@@ -414,45 +393,8 @@ extension WaitingItem {
         return line
     }
 
-    /// An @-mention he can correct (不用我做 / 要我做); approvals are not judged.
-    public var correctable: Bool { kind == "mention" }
-
-    /// What 「问问」 writes into the composer: the cat's handle alone on the first line, then an excerpt of
-    /// its words as a Markdown quote and an empty line, after which the owner writes his question.
-    /// - The handle comes first so nothing before it can hide it from the host's routing (the host skips
-    ///   an @ inside quotes, quote lines and code, all of which open after it). It is plain text the
-    ///   owner can change. Without a handle (the cat cannot be reached) there is no first line.
-    /// - The excerpt keeps the cat's words exactly, at most three lines and `quoteLimit` characters, and
-    ///   ends in "…" when anything was cut, by the phone or by the host (which cuts `text` at
-    ///   `hostTextLimit` code points without a mark). An @ in a quote line routes nowhere on the host.
-    public var replyDraft: String {
-        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let source = words.isEmpty ? line : words
-        let lines = source.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        var cut = lines.count > 3 || text.unicodeScalars.count >= Self.hostTextLimit
-        var budget = Self.quoteLimit
-        var kept: [String] = []
-        for line in lines.prefix(3) {
-            if budget == 0 { cut = true; break }
-            if line.count > budget {
-                kept.append(String(line.prefix(budget)))
-                cut = true
-                break
-            }
-            kept.append(line)
-            budget -= line.count
-        }
-        if cut, let last = kept.popLast() { kept.append(last + "…") }
-        let who = cat.map { "\($0.name)：" } ?? ""
-        let quote = kept.enumerated().map { "> " + ($0.offset == 0 ? who : "") + $0.element }.joined(separator: "\n")
-        let address = cat?.handle.map { $0 + "\n" } ?? ""
-        return address + quote + "\n\n"
-    }
-
-    /// The most characters of the cat's words 「问问」 quotes.
-    public static let quoteLimit = 200
-    /// The host cuts `text` at this many Unicode code points, without a mark.
-    public static let hostTextLimit = 600
+    /// An @ can be said done or not his to do; an approval is decided on its own card.
+    public var isMention: Bool { kind == "mention" }
 }
 
 public struct WorkingItem: Codable, Hashable, Sendable, Identifiable {
@@ -560,13 +502,9 @@ public struct HomeResponse: Codable, Hashable, Sendable {
     public var stars: [HomeStar]
     /// When the host computed the stars; nil when the gateway has not got them (an older host).
     public var starsAsOf: EpochMs?
-    /// The merged waiting card, in the host's order.
+    /// What waits for him, in the host's order. The week-old and what the host's status cat read as asking nothing of him
+    /// are the mailbox's.
     public var waiting: [WaitingItem]
-    /// Items left waiting for seven days or more (they woke no cat), in the host's order; not in `waiting`.
-    public var stale: [WaitingItem]
-    /// The @s that ask nothing of him (the host's status cat read them, or he said so), oldest first; in
-    /// neither list above and on no star.
-    public var quiet: [WaitingItem]
     public var allCount: Int
     /// Where the home composer sends: the star the owner spoke in last, or nil.
     public var composeTarget: ComposeTarget?
@@ -578,7 +516,7 @@ public struct HomeResponse: Codable, Hashable, Sendable {
     public var working: [WorkingItem]
 
     enum CodingKeys: String, CodingKey {
-        case v, serverTime, run, version, stars, starsAsOf, waiting, stale, quiet, allCount, composeTarget
+        case v, serverTime, run, version, stars, starsAsOf, waiting, allCount, composeTarget
         case generalConversationId, generalConversation, talking, working
     }
 
@@ -591,8 +529,6 @@ public struct HomeResponse: Codable, Hashable, Sendable {
         stars = try c.decodeIfPresent([HomeStar].self, forKey: .stars) ?? []
         starsAsOf = try c.decodeIfPresent(EpochMs.self, forKey: .starsAsOf)
         waiting = try c.decodeIfPresent([WaitingItem].self, forKey: .waiting) ?? []
-        stale = try c.decodeIfPresent([WaitingItem].self, forKey: .stale) ?? []
-        quiet = try c.decodeIfPresent([WaitingItem].self, forKey: .quiet) ?? []
         allCount = try c.decodeIfPresent(Int.self, forKey: .allCount) ?? 0
         composeTarget = try c.decodeIfPresent(ComposeTarget.self, forKey: .composeTarget)
         generalConversationId = try c.decodeIfPresent(String.self, forKey: .generalConversationId)
@@ -606,21 +542,8 @@ public struct HomeResponse: Codable, Hashable, Sendable {
     /// Stars folded under "更多".
     public var more: [HomeStar] { stars.filter(\.folded) }
 
-    /// v6 Home list top section: pinned conversations first, newest activity first (tie-break rank).
-    public var v6PinnedRows: [HomeStar] {
-        stars.filter(\.homePinned).sorted {
-            if $0.lastActiveAt != $1.lastActiveAt { return $0.lastActiveAt > $1.lastActiveAt }
-            return $0.rank < $1.rank
-        }
-    }
-
-    /// v6 Home list main section: unpinned visible home conversations, newest activity first (tie-break rank).
-    public var v6UnpinnedRows: [HomeStar] {
-        stars.filter { !$0.homePinned && !$0.folded }.sorted {
-            if $0.lastActiveAt != $1.lastActiveAt { return $0.lastActiveAt > $1.lastActiveAt }
-            return $0.rank < $1.rank
-        }
-    }
+    /// Every pinned conversation, folded ones last, in the order Home shows them.
+    public var pinned: [HomeStar] { (rows + more).filter(\.homePinned) }
 
     /// How many different cats are waiting (a waiting item without a cat counts once).
     public var waitingCats: Int {
@@ -632,10 +555,8 @@ public struct HomeResponse: Codable, Hashable, Sendable {
         waiting.filter { $0.conversationId == conversationId }
     }
 
-    /// Takes waiting, stale or quiet items out at once (Not now, 忽略); the next home is the truth.
+    /// Takes answered items out at once; the next home is the truth.
     public mutating func removeWaiting(_ ids: Set<String>) {
-        stale.removeAll { ids.contains($0.id) }
-        quiet.removeAll { ids.contains($0.id) }
         let gone = waiting.filter { ids.contains($0.id) }
         guard !gone.isEmpty else { return }
         waiting.removeAll { ids.contains($0.id) }
@@ -660,38 +581,6 @@ public struct HomeResponse: Codable, Hashable, Sendable {
                 stars[index].kids[k].waiting = waiting.contains { $0.conversationId == stars[index].kids[k].id }
             }
         }
-    }
-
-    /// His correction of one @ (不用我做 / 要我做), as the gateway applies it once the host took it: not
-    /// needed moves it from waiting or stale into quiet; needed moves it from quiet into waiting, or into
-    /// stale once it has waited seven days. The judgement becomes his and keeps the status cat's reason; the
-    /// status cat's `ask` stays only when he says needed. An id in none of the lists changes nothing.
-    public mutating func applyVerdict(_ id: String, needsOwner: Bool, nowMs: EpochMs) {
-        guard var item = (waiting + stale + quiet).first(where: { $0.id == id }) else { return }
-        let wasWaiting = waiting.contains { $0.id == id }
-        waiting.removeAll { $0.id == id }
-        stale.removeAll { $0.id == id }
-        quiet.removeAll { $0.id == id }
-        item.judgement = WaitingItem.Judgement(needsOwner: needsOwner, reason: item.judgement?.reason ?? "", by: "owner", at: nowMs)
-        item.staleSince = nil
-        if !needsOwner {
-            item.ask = nil
-            Self.insertInTimeOrder(&quiet, item)
-        } else if nowMs - item.at >= Self.staleAfterMs {
-            item.staleSince = item.at + Self.staleAfterMs
-            Self.insertInTimeOrder(&stale, item)
-        } else {
-            waiting.append(item)
-        }
-        if wasWaiting || waiting.contains(where: { $0.id == id }) { recountWaiting(in: [item.conversationId]) }
-    }
-
-    /// An item that has waited this long is stale, as the host lists it.
-    public static let staleAfterMs: EpochMs = 7 * 86_400_000
-
-    /// Before the first item that came after it; the host's order of the rest stays.
-    private static func insertInTimeOrder(_ list: inout [WaitingItem], _ item: WaitingItem) {
-        list.insert(item, at: list.firstIndex { $0.at > item.at } ?? list.endIndex)
     }
 
     /// Pins or unpins a star at once; a star past the first twelve folds again when unpinned.
@@ -778,12 +667,15 @@ public struct GroupDetail: Codable, Hashable, Sendable {
 public struct Author: Codable, Hashable, Sendable {
     public enum Kind: Hashable, Sendable, Codable {
         case user, cat, other
+        /// Neither him nor a cat of this home: a friend's cat through a plugin, a person in another chat app.
+        case guest
         case unknown(String)
 
         public init(from decoder: Decoder) throws {
             switch try decoder.singleValueContainer().decode(String.self) {
             case "user": self = .user
             case "cat": self = .cat
+            case "guest": self = .guest
             case "other": self = .other
             case let raw: self = .unknown(raw)
             }
@@ -794,6 +686,7 @@ public struct Author: Codable, Hashable, Sendable {
             switch self {
             case .user: try container.encode("user")
             case .cat: try container.encode("cat")
+            case .guest: try container.encode("guest")
             case .other: try container.encode("other")
             case .unknown(let raw): try container.encode(raw)
             }
@@ -836,6 +729,10 @@ public enum MessageBlock: Codable, Hashable, Sendable {
     case images(Images)
     /// Generic files attached to a message.
     case files(Files)
+    /// A choice the cat asks (see `Choices`).
+    case choice(Choice)
+    /// A small HTML page the cat made (see `Widgets.swift`).
+    case widget(Widget)
     case unsupported(title: String?)
 
     public struct Work: Codable, Hashable, Sendable {
@@ -960,9 +857,19 @@ public enum MessageBlock: Codable, Hashable, Sendable {
         public var links: [Link]?
         public var actions: [Action]?
         public var resolution: Resolution?
+        /// The host card's `meta` as written: a memory receipt's rows are `meta.memoryGroup` (see `MemoryReceipts`).
+        public var meta: JSONValue?
+
+        /// The approval this card asks for, as the host stamps it (`meta.approval`, `buildApprovalCardBlock`).
+        public var approval: (producerId: String, proposalId: String)? {
+            guard let producerId = meta?["approval"]?["producerId"]?.stringValue, !producerId.isEmpty,
+                  let proposalId = meta?["approval"]?["canonicalProposalId"]?.stringValue, !proposalId.isEmpty
+            else { return nil }
+            return (producerId, proposalId)
+        }
 
         public init(title: String, body: String? = nil, tone: String? = nil, fields: [Field]? = nil,
-                    links: [Link]? = nil, actions: [Action]? = nil, resolution: Resolution? = nil) {
+                    links: [Link]? = nil, actions: [Action]? = nil, resolution: Resolution? = nil, meta: JSONValue? = nil) {
             self.title = title
             self.body = body
             self.tone = tone
@@ -970,6 +877,7 @@ public enum MessageBlock: Codable, Hashable, Sendable {
             self.links = links
             self.actions = actions
             self.resolution = resolution
+            self.meta = meta
         }
     }
 
@@ -1013,6 +921,10 @@ public enum MessageBlock: Codable, Hashable, Sendable {
             self = .images(images)
         } else if kind == "files", let files = try? Files(from: decoder), !files.items.isEmpty {
             self = .files(files)
+        } else if kind == "interactive", let choice = try? Choice(from: decoder), !choice.options.isEmpty {
+            self = .choice(choice)
+        } else if kind == "html_widget", let widget = try? Widget(from: decoder), !widget.id.isEmpty {
+            self = .widget(widget)
         } else {
             self = .unsupported(title: try? c.decodeIfPresent(String.self, forKey: .title))
         }
@@ -1033,6 +945,12 @@ public enum MessageBlock: Codable, Hashable, Sendable {
         case .files(let files):
             try c.encode("files", forKey: .kind)
             try files.encode(to: encoder)
+        case .choice(let choice):
+            try c.encode("interactive", forKey: .kind)
+            try choice.encode(to: encoder)
+        case .widget(let widget):
+            try c.encode("html_widget", forKey: .kind)
+            try widget.encode(to: encoder)
         case .unsupported(let title):
             try c.encode("unsupported", forKey: .kind)
             try c.encodeIfPresent(title, forKey: .title)
@@ -1066,10 +984,15 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     /// Cat replies only: what the cat did on the way, or `nil` when it had no earlier parts
     /// and no tool calls (and on older events).
     public var process: ProcessSummary?
+    /// Cat replies only: the turn the reply answers, for folding that turn's memory receipts under it.
+    /// `nil` for a reply that answers no turn of its own, and on older gateways.
+    public var replyTurn: ReplyTurn?
+    /// A whisper's recipients (`nil` for ordinary messages): an answer to a choice in a whisper stays a whisper.
+    public var whisperTo: [String]?
 
     public init(id: String, clientId: String? = nil, conversationId: String, author: Author, text: String,
                 at: EpochMs, quote: Quote? = nil, blocks: [MessageBlock] = [], earlier: [EarlierPart] = [],
-                bubbles: [String] = [], process: ProcessSummary? = nil) {
+                bubbles: [String] = [], process: ProcessSummary? = nil, replyTurn: ReplyTurn? = nil, whisperTo: [String]? = nil) {
         self.id = id
         self.clientId = clientId
         self.conversationId = conversationId
@@ -1081,9 +1004,13 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
         self.earlier = earlier
         self.bubbles = bubbles
         self.process = process
+        self.replyTurn = replyTurn
+        self.whisperTo = whisperTo
     }
 
-    enum CodingKeys: String, CodingKey { case id, clientId, conversationId, author, text, at, quote, blocks, earlier, bubbles, process, bodyPositions }
+    enum CodingKeys: String, CodingKey {
+        case id, clientId, conversationId, author, text, at, quote, blocks, earlier, bubbles, process, bodyPositions, replyTurn, whisperTo
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1099,6 +1026,24 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
         bodyPositions = try c.decodeIfPresent(ReplyPositions.self, forKey: .bodyPositions)
         bubbles = try c.decodeIfPresent([String].self, forKey: .bubbles) ?? []
         process = try c.decodeIfPresent(ProcessSummary.self, forKey: .process)
+        replyTurn = try? c.decodeIfPresent(ReplyTurn.self, forKey: .replyTurn)
+        let whispered: [String]? = (try? c.decodeIfPresent([String].self, forKey: .whisperTo)) ?? nil
+        whisperTo = whispered?.isEmpty == false ? whispered : nil
+    }
+}
+
+/// The turn a cat reply answers (gateway `replyTurn`), as the web reads it for folding memory receipts.
+public struct ReplyTurn: Codable, Hashable, Sendable {
+    public var invocationId: String
+    /// The turn's own response; a turn without one is represented by its last reply.
+    public var response: Bool
+    /// An ordinary reply showing words and no card or choice: it can carry the turn's folded receipts.
+    public var canHostMemory: Bool
+
+    public init(invocationId: String, response: Bool, canHostMemory: Bool) {
+        self.invocationId = invocationId
+        self.response = response
+        self.canHostMemory = canHostMemory
     }
 }
 
@@ -1215,6 +1160,8 @@ public struct SendMessageRequest: Codable, Hashable, Sendable {
     public var files: [OutgoingFile]? = nil
     /// Message excerpt quoted by the owner (host v1 `contextAttachments` quote). Left out when none.
     public var quote: OutgoingQuote? = nil
+    /// Sends the words as a whisper to these cats (an answer to a choice asked in a whisper). Left out otherwise.
+    public var whisperTo: [String]? = nil
 }
 
 /// A picture the owner sends: JPEG or PNG bytes (base64 on the wire, as `Data` encodes).
@@ -1466,48 +1413,6 @@ public struct SetHomeRequest: Codable, Hashable, Sendable {
     public var onHome: Bool
 }
 
-struct SnoozeRequest: Encodable {
-    var ids: [String]
-}
-
-struct DismissRequest: Encodable {
-    var ids: [String]
-    /// Left out when nil.
-    var reason: String?
-}
-
-public struct SnoozeResponse: Codable, Hashable, Sendable {
-    /// Until when the host hides them.
-    public var snoozedUntil: EpochMs
-    /// The run and version of this write: every home built after it orders above them.
-    public var run: Int64
-    public var version: Int64
-}
-
-public struct DismissResponse: Codable, Hashable, Sendable {
-    /// What left the list: can be more than was sent (the host closes older @-mentions in the same
-    /// conversation with it).
-    public var dismissed: [String]
-    /// The run and version of this write: every home built after it orders above them.
-    public var run: Int64
-    public var version: Int64
-
-    public init(dismissed: [String], run: Int64, version: Int64) {
-        self.dismissed = dismissed
-        self.run = run
-        self.version = version
-    }
-
-    enum CodingKeys: String, CodingKey { case dismissed, run, version }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        dismissed = try c.decodeIfPresent([String].self, forKey: .dismissed) ?? []
-        run = try c.decode(Int64.self, forKey: .run)
-        version = try c.decode(Int64.self, forKey: .version)
-    }
-}
-
 public struct SetHomeResponse: Codable, Hashable, Sendable {
     public var conversationId: String
     public var onHome: Bool
@@ -1518,26 +1423,6 @@ public struct SetHomeResponse: Codable, Hashable, Sendable {
     public init(conversationId: String, onHome: Bool, run: Int64, version: Int64) {
         self.conversationId = conversationId
         self.onHome = onHome
-        self.run = run
-        self.version = version
-    }
-}
-
-struct VerdictRequest: Encodable {
-    var id: String
-    var needsOwner: Bool
-}
-
-public struct VerdictResponse: Codable, Hashable, Sendable {
-    public var id: String
-    public var needsOwner: Bool
-    /// The run and version of this write: every home built after it orders above them.
-    public var run: Int64
-    public var version: Int64
-
-    public init(id: String, needsOwner: Bool, run: Int64, version: Int64) {
-        self.id = id
-        self.needsOwner = needsOwner
         self.run = run
         self.version = version
     }
@@ -1930,7 +1815,7 @@ public struct RenameConversationResponse: Codable, Hashable, Sendable {
 public enum TaskStatusKind: Hashable, Sendable, Codable {
     case todo
     case doing
-    case awaitingReview
+    case blocked
     case done
     case cancelled
     case unknown(String)
@@ -1939,7 +1824,7 @@ public enum TaskStatusKind: Hashable, Sendable, Codable {
         switch rawValue {
         case "todo": self = .todo
         case "doing": self = .doing
-        case "awaiting_review": self = .awaitingReview
+        case "blocked": self = .blocked
         case "done": self = .done
         case "cancelled": self = .cancelled
         default: self = .unknown(rawValue)
@@ -1950,7 +1835,7 @@ public enum TaskStatusKind: Hashable, Sendable, Codable {
         switch self {
         case .todo: "todo"
         case .doing: "doing"
-        case .awaitingReview: "awaiting_review"
+        case .blocked: "blocked"
         case .done: "done"
         case .cancelled: "cancelled"
         case .unknown(let raw): raw
@@ -1998,6 +1883,8 @@ public struct TaskSummary: Codable, Hashable, Sendable, Identifiable {
     public var plan: String
     public var status: TaskStatusKind
     public var statusLabel: String
+    /// The host says it waits on him now. A blocked task may wait on a cat or on something outside instead.
+    public var needsMe: Bool
     public var updatedAt: EpochMs
     public var threadId: String
     public var targetThreadId: String
@@ -2005,7 +1892,7 @@ public struct TaskSummary: Codable, Hashable, Sendable, Identifiable {
     public var ownerCat: CatRef?
     public var isEntrusted: Bool
 
-    public init(id: String, title: String, plan: String = "", status: TaskStatusKind = .doing, statusLabel: String = "进行中",
+    public init(id: String, title: String, plan: String = "", status: TaskStatusKind = .doing, statusLabel: String = "进行中", needsMe: Bool = false,
                 updatedAt: EpochMs = 0, threadId: String, targetThreadId: String, targetThreadTitle: String = "",
                 ownerCat: CatRef? = nil, isEntrusted: Bool = false) {
         self.id = id
@@ -2013,6 +1900,7 @@ public struct TaskSummary: Codable, Hashable, Sendable, Identifiable {
         self.plan = plan
         self.status = status
         self.statusLabel = statusLabel
+        self.needsMe = needsMe
         self.updatedAt = updatedAt
         self.threadId = threadId
         self.targetThreadId = targetThreadId
@@ -2022,7 +1910,7 @@ public struct TaskSummary: Codable, Hashable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, plan, status, statusLabel, updatedAt, threadId, targetThreadId, targetThreadTitle, ownerCat, isEntrusted
+        case id, title, plan, status, statusLabel, needsMe, updatedAt, threadId, targetThreadId, targetThreadTitle, ownerCat, isEntrusted
     }
 
     public init(from decoder: Decoder) throws {
@@ -2032,6 +1920,7 @@ public struct TaskSummary: Codable, Hashable, Sendable, Identifiable {
         plan = try c.decodeIfPresent(String.self, forKey: .plan) ?? ""
         status = try c.decodeIfPresent(TaskStatusKind.self, forKey: .status) ?? .doing
         statusLabel = try c.decodeIfPresent(String.self, forKey: .statusLabel) ?? ""
+        needsMe = try c.decodeIfPresent(Bool.self, forKey: .needsMe) ?? false
         updatedAt = try c.decodeIfPresent(EpochMs.self, forKey: .updatedAt) ?? 0
         threadId = try c.decodeIfPresent(String.self, forKey: .threadId) ?? ""
         targetThreadId = try c.decodeIfPresent(String.self, forKey: .targetThreadId) ?? threadId
@@ -2130,6 +2019,8 @@ public struct TaskDetail: Codable, Hashable, Sendable, Identifiable {
     public var plan: String
     public var status: TaskStatusKind
     public var statusLabel: String
+    /// The host says it waits on him now. A blocked task may wait on a cat or on something outside instead.
+    public var needsMe: Bool
     public var updatedAt: EpochMs
     public var threadId: String
     public var targetThreadId: String
@@ -2147,7 +2038,7 @@ public struct TaskDetail: Codable, Hashable, Sendable, Identifiable {
     public var stopAction: TaskStopActionKind?
     public var entrustedRevision: Int?
 
-    public init(id: String, title: String, plan: String = "", status: TaskStatusKind = .doing, statusLabel: String = "进行中",
+    public init(id: String, title: String, plan: String = "", status: TaskStatusKind = .doing, statusLabel: String = "进行中", needsMe: Bool = false,
                 updatedAt: EpochMs = 0, threadId: String, targetThreadId: String, targetThreadTitle: String = "",
                 ownerCat: CatRef? = nil, isEntrusted: Bool = false, steps: [TaskStep] = [], works: [WorkSummary] = [],
                 threadWorks: [WorkSummary] = [], blocker: String? = nil, nextStep: String? = nil,
@@ -2158,6 +2049,7 @@ public struct TaskDetail: Codable, Hashable, Sendable, Identifiable {
         self.plan = plan
         self.status = status
         self.statusLabel = statusLabel
+        self.needsMe = needsMe
         self.updatedAt = updatedAt
         self.threadId = threadId
         self.targetThreadId = targetThreadId
@@ -2176,7 +2068,7 @@ public struct TaskDetail: Codable, Hashable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, plan, status, statusLabel, updatedAt, threadId, targetThreadId, targetThreadTitle, ownerCat, isEntrusted
+        case id, title, plan, status, statusLabel, needsMe, updatedAt, threadId, targetThreadId, targetThreadTitle, ownerCat, isEntrusted
         case steps, works, threadWorks, blocker, nextStep, canAccept, canStop, stopAction, entrustedRevision
     }
 
@@ -2187,6 +2079,7 @@ public struct TaskDetail: Codable, Hashable, Sendable, Identifiable {
         plan = try c.decodeIfPresent(String.self, forKey: .plan) ?? ""
         status = try c.decodeIfPresent(TaskStatusKind.self, forKey: .status) ?? .doing
         statusLabel = try c.decodeIfPresent(String.self, forKey: .statusLabel) ?? ""
+        needsMe = try c.decodeIfPresent(Bool.self, forKey: .needsMe) ?? false
         updatedAt = try c.decodeIfPresent(EpochMs.self, forKey: .updatedAt) ?? 0
         threadId = try c.decodeIfPresent(String.self, forKey: .threadId) ?? ""
         targetThreadId = try c.decodeIfPresent(String.self, forKey: .targetThreadId) ?? threadId

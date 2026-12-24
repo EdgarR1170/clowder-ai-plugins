@@ -63,14 +63,86 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Every check of `pnpm gate:ci` (scripts/ci-gate.mjs), one machine per lane.
+  # On one machine they took about 35 minutes. The lanes are defined there;
+  # scripts/ci-gate.test.mjs fails when this list and the script disagree.
+  checks:
+    name: Checks (${{ matrix.lane }})
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      # One red lane must not hide what the others would have found.
+      fail-fast: false
+      matrix:
+        lane: [contract, plugins-1, plugins-2, mobile, collective, inventory, fresh-consumer, catalog, pack]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.ARTIFACT_NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Gate lane
+        run: pnpm gate:ci --lane ${{ matrix.lane }}
+
+  # Browser journeys need Playwright's Chromium and are not part of gate:ci.
+  browser:
+    name: Browser journeys
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.ARTIFACT_NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install and build
+        run: pnpm install --frozen-lockfile && pnpm --filter @clowder-ai/plugin-contract build && pnpm --filter @clowder-ai/plugin-sdk build && pnpm --filter @clowder-ai/xiangqi build
+
+      - name: Companion browser layout contract
+        run: pnpm --filter @clowder-ai/companion exec playwright install chromium && pnpm --filter @clowder-ai/companion test:browser
+
+      - name: Xiangqi browser journey
+        run: pnpm --filter @clowder-ai/xiangqi test:browser
+
+  # The one status that main requires, and what publication waits for.
+  # `always()` is load-bearing: without it a red lane would skip this job, and
+  # GitHub counts a skipped required check as passed.
   validate:
     name: Typecheck + Conformance
-    if: github.event_name != 'workflow_dispatch'
+    needs: [checks, browser]
+    if: always() && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
     steps:
+      - name: Require every check
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "checks, browser: $RESULTS"
+          [ "$RESULTS" = 'success success' ]
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -116,38 +188,8 @@ jobs:
           pnpm catalog:release-check -- --base-sha "$RELEASE_BASE_SHA"
           pnpm publication:check -- --base-sha "$RELEASE_BASE_SHA"
 
-      # Local gate replica: `pnpm gate:ci` (scripts/ci-gate.mjs) runs the
-      # artifact-toolchain check, install, and every check through pack:gate
-      # in this job's former order. The workflow delegates to the script so
-      # local pre-push runs and CI cannot drift apart; edit steps there.
-      - name: Local gate (toolchain to pack:gate)
-        run: pnpm gate:ci
-
-      - name: Companion browser layout contract
-        run: pnpm --filter @clowder-ai/companion exec playwright install chromium && pnpm --filter @clowder-ai/companion test:browser
-
-      # Pure package checks also run in gate:ci. Keep the browser journey
-      # explicit alongside this workflow's package checks, mirroring main.
-      - name: Xiangqi package tests and build
-        run: pnpm --filter @clowder-ai/xiangqi test && pnpm --filter @clowder-ai/xiangqi lint && pnpm --filter @clowder-ai/xiangqi build
-
-      - name: Xiangqi browser journey
-        run: pnpm --filter @clowder-ai/xiangqi test:browser
-
-      - name: Loopback fixture typecheck
-        run: pnpm --filter @clowder-ai/loopback-fixture-plugin typecheck
-
-      - name: Loopback fixture tests
-        run: pnpm --filter @clowder-ai/loopback-fixture-plugin test
-
-      - name: Loopback fixture lint
-        run: pnpm --filter @clowder-ai/loopback-fixture-plugin lint
-
-      - name: Loopback fixture build
-        run: pnpm --filter @clowder-ai/loopback-fixture-plugin build
-
-      - name: Conformance runner
-        run: pnpm --filter @clowder-ai/plugin-contract conformance
+      - name: Install and build the packed packages
+        run: pnpm install --frozen-lockfile && pnpm --filter @clowder-ai/plugin-contract build && pnpm --filter @clowder-ai/plugin-sdk build
 
       - name: Capture exact-head pack evidence
         env:

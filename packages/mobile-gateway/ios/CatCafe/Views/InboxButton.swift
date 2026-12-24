@@ -91,8 +91,11 @@ struct ConversationInboxBanner: View {
         .animation(.easeOut(duration: 0.2), value: queue.first)
         .onChange(of: app.todo.snapshot?.snapshotVersion) { _, _ in
             guard app.isForegroundVisible(conversationId) else { queue = []; return }
-            let live = Set((app.todo.snapshot?.items ?? []).map(\.id))
-            queue = queue.filter(live.contains) + app.todo.arrivedIds
+            let items = app.todo.snapshot?.items ?? []
+            let live = Set(items.map(\.id))
+            // An @ from this very conversation is already in front of him: no banner for it.
+            let here = Set(items.filter { $0.isMention(in: conversationId) }.map(\.id))
+            queue = queue.filter(live.contains) + app.todo.arrivedIds.filter { !here.contains($0) }
         }
         .onChange(of: app.isForegroundVisible(conversationId)) { _, visible in
             if !visible { queue.removeAll() }

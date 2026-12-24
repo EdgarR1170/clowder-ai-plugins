@@ -5,6 +5,8 @@ import { createRequire } from 'node:module';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readRegistryIntegrity } from './registry-publish-compatibility.mjs';
+import { PACKAGE_REPOSITORY_URL, REPOSITORY } from './repository-identity.mjs';
 
 export function buildForPublication(manifest) {
   assert.match(manifest.name, /^@clowder-ai\/[a-z0-9-]+$/u);
@@ -15,12 +17,21 @@ export function buildForPublication(manifest) {
   }
 }
 
+/** Published bytes keep the repository they were signed from; a new version names this one. */
+export function assertPreparedRepository(manifest, publishedIntegrity) {
+  if (publishedIntegrity !== undefined) return;
+  assert.equal(manifest.repository?.url, PACKAGE_REPOSITORY_URL,
+    `${manifest.name}@${manifest.version}: repository.url must name the repository that publishes it`);
+}
+
 /** Observe a real package-specific exchange; never return or persist credentials. */
 export async function inspectPackageTrust(packageName, { env = process.env, fetchFn = fetch } = {}) {
   assert.match(packageName, /^@clowder-ai\/[a-z0-9-]+$/u);
   assert.equal(env.GITHUB_ACTIONS, 'true', 'Trust must be checked on an actual GitHub runner');
-  assert.equal(env.GITHUB_REPOSITORY, 'zts212653/clowder-ai-plugins');
-  assert.match(env.GITHUB_WORKFLOW_REF ?? '', /^zts212653\/clowder-ai-plugins\/\.github\/workflows\/contract-ci\.yml@refs\/heads\/[a-zA-Z0-9/_.-]+$/u);
+  assert.equal(env.GITHUB_REPOSITORY, REPOSITORY);
+  const [workflow, ref] = (env.GITHUB_WORKFLOW_REF ?? '').split('@');
+  assert.equal(workflow, `${REPOSITORY}/.github/workflows/contract-ci.yml`);
+  assert.match(ref ?? '', /^refs\/heads\/[a-zA-Z0-9/_.-]+$/u);
   assert.ok(env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'The runner needs id-token: write');
   const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   url.searchParams.set('audience', 'npm:registry.npmjs.org');
@@ -49,7 +60,7 @@ async function prepare(directory, output) {
   assert.notEqual(manifest.private, true, 'A private package cannot be prepared for public release');
   assert.match(manifest.name, /^@clowder-ai\/[a-z0-9-]+$/u);
   assert.match(manifest.version, /^\d+\.\d+\.\d+-[a-zA-Z0-9.-]+$/u, 'First-publication preparation is prerelease-only');
-  assert.equal(manifest.repository?.url, 'https://github.com/zts212653/clowder-ai-plugins.git');
+  assertPreparedRepository(manifest, await readRegistryIntegrity(manifest.name, manifest.version));
   buildForPublication(manifest);
   const packed = spawnSync(process.execPath, ['scripts/pack-publish-artifact.mjs', directory, output], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   assert.equal(packed.status, 0, packed.stderr);

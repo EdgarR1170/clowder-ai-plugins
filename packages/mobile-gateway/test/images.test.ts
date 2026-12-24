@@ -144,12 +144,17 @@ test('a work card maps HTML, image and video work_reference cards to tappable wo
     mime: 'video/mp4',
     coverSrc: `/v1/media?u=${encodeURIComponent(`/api/works/cover/image?contentRef=${encodeURIComponent(WORK_REF)}&ownerRevision=3&coverRevision=1`)}`,
   });
-  const card = { kind: 'card', title: '示例：海报', body: '示例：第三版' };
-  assert.deepEqual(mapBlock(work({ reference: { contentRef: 'video-project:demo', ownerRevision: 3 } })), card);
-  assert.deepEqual(mapBlock(work({ reference: { contentRef: WORK_REF, ownerRevision: 0 } })), card);
-  assert.deepEqual(mapBlock(work({ reference: { contentRef: WORK_REF, ownerRevision: 1.5 } })), card);
-  assert.deepEqual(mapBlock(work({ reference: null })), card);
-  assert.deepEqual(mapBlock(work({ kind: 'something_else' })), card);
+  // A work card the gateway cannot show as a work stays a card, its `meta` passed through as written.
+  for (const meta of [
+    { reference: { contentRef: 'video-project:demo', ownerRevision: 3 } },
+    { reference: { contentRef: WORK_REF, ownerRevision: 0 } },
+    { reference: { contentRef: WORK_REF, ownerRevision: 1.5 } },
+    { reference: null },
+    { kind: 'something_else' },
+  ]) {
+    const raw = work(meta);
+    assert.deepEqual(mapBlock(raw), { kind: 'card', title: '示例：海报', body: '示例：第三版', meta: raw.meta });
+  }
 });
 
 test('pictures attached to a message become one images block before its other blocks', () => {

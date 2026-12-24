@@ -130,22 +130,30 @@ test('the watch writes it by itself: a kept groom taken up and done is reported 
 // the same, on the engine: what waits keeps its own sheet (Terra #339: during the play a new sheet was laid elsewhere and
 // studied instead), and your hand only puts a groom off
 test('a draft that waits while he plays: no new sheet anywhere; after the play he goes back to his own sheet and studies it', () => {
-  const w = world({ seed: 7 });
-  w.engine.restoreScene(saved({ pose: { hub: 'FS', facing: 'right', x: 0.5 }, paper: { x: 0.56 }, ball: null, hat: { askew: true }, activity: { kind: 'draft', frame: 12 }, lastSolo: 'draft' }));
-  w.run(500);
-  w.engine.give('ball');
-  const sheet = w.engine.snapshot().paper.x;
-  let moved = 0, lost = 0;
-  const drafted = runUntil(w, 90000, i => {
-    const sn = w.engine.snapshot();
-    moved = Math.max(moved, Math.abs(sn.paper.x - sheet));
-    if (sn.activity.kind !== 'draft') lost++;
-    return i.clip === 'fs-draft';
-  });
-  assert.ok(drafted, 'he went back to it');
-  assert.ok(moved < 0.03, `his own sheet, where it lay (moved ${moved.toFixed(4)} of the floor at most)`);
-  assert.equal(lost, 0, 'saved as waiting the whole time');
-  assert.equal(w.brain.info().facing, w.engine.snapshot().paper.side, 'facing it');
+  // a chase ends anywhere (12-21). While the sheet waits it lies where it lay. As he takes it up, sat down nearer to it than
+  // his shortest walk, it is put under his paw (relayPaper): then, and by no more than that step
+  let still = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 74]) {
+    const w = world({ seed });
+    w.engine.restoreScene(saved({ pose: { hub: 'FS', facing: 'right', x: 0.5 }, paper: { x: 0.56 }, ball: null, hat: { askew: true }, activity: { kind: 'draft', frame: 12 }, lastSolo: 'draft' }));
+    w.run(500);
+    w.engine.give('ball');
+    const sheet = w.engine.snapshot().paper.x;
+    let waiting = 0, taken = null, lost = 0;
+    const drafted = runUntil(w, 90000, i => {
+      const sn = w.engine.snapshot(), moved = Math.abs(sn.paper.x - sheet) * w.engine.view.W;
+      if (sn.activity.kind !== 'draft') lost++;
+      if (i.clip !== 'fs-draft') { waiting = Math.max(waiting, moved); return false; }
+      taken = moved; return true;
+    });
+    assert.ok(drafted, `seed ${seed}: he went back to it`);
+    assert.equal(waiting, 0, `seed ${seed}: his own sheet, where it lay all the while it waited`);
+    assert.ok(taken < 0.88 * w.brain.S.size, `seed ${seed}: put under his paw from nearer than his shortest walk (0.88 of his height) (${Math.round(taken)} px)`);
+    if (taken === 0) still++;
+    assert.equal(lost, 0, `seed ${seed}: saved as waiting the whole time`);
+    assert.equal(w.brain.info().facing, w.engine.snapshot().paper.side, `seed ${seed}: facing it`);
+  }
+  assert.ok(still >= 8, `mostly taken up where it lay (${still} of 11)`);
 });
 
 test('a kept groom taken up, then your hand on him: he leans into it, the groom saved as put off, and he grooms again after', () => {

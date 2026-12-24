@@ -35,7 +35,8 @@ private final class MicrophoneConverter: @unchecked Sendable {
 }
 
 /// Keep at most one recognition request in flight. Previews never overwrite
-/// the actual draft. At stop, skip queued previews and finish the current tail.
+/// the actual draft. At stop, drop a preview still on its way and finish the current tail.
+/// Each sample is uploaded once: the gateway keeps the window and rebuilds it next to the recognizer.
 @Observable @MainActor
 final class MacDictation {
     enum State { case idle, starting, recording, finishing }
@@ -52,6 +53,12 @@ final class MacDictation {
     private var client: GatewayClient?
     private var generation = 0
     private var network: Task<Void, Never>?
+    /// The recognition request on its way; `number` tells a late answer from a cancelled one.
+    private var inflight: (task: Task<Void, Never>, number: Int, committed: Bool)?
+    private var requests = 0
+    /// Names this dictation's windows at the gateway; `seq` orders every request of it.
+    private var session = ""
+    private var seq = 0
     private var timing: DictationTiming?
     private var detected = false
     private var heard = false
@@ -65,6 +72,8 @@ final class MacDictation {
         self.insert = insert
         canEnable = false
         notice = nil
+        session = String(UUID().uuidString.prefix(8))
+        seq = 0
         generation += 1
         let ticket = generation
         state = .starting
@@ -141,22 +150,39 @@ final class MacDictation {
         timing?.stop()
         state = .finishing
         releaseMicrophone()
+        // A preview on its way would only be replaced by the final words: stop waiting for it.
+        if let preview = inflight, !preview.committed {
+            preview.task.cancel()
+            inflight = nil
+        }
         pump()
     }
 
     private func pump() {
-        guard network == nil, let client else { return }
+        guard network == nil, inflight == nil, let client else { return }
         guard let packet = window.take(finishing: state == .finishing) else {
             if state == .finishing {
                 finish(notice: confirmed.isEmpty ? "microphoneCopy.noTranscript" : nil)
             }
             return
         }
+        send(packet, to: client, again: false)
+    }
+
+    private func send(_ packet: SpeechWindow.Packet, to client: GatewayClient, again: Bool) {
         let ticket = generation
-        network = Task {
+        requests += 1
+        let number = requests
+        seq += 1
+        let order = seq
+        let name = "\(session)-\(packet.window)"
+        let task = Task {
             do {
-                let result = try await client.transcribe(packet.audio).trimmingCharacters(in: .whitespacesAndNewlines)
-                guard generation == ticket else { return }
+                let text = try await client.transcribe(window: name, seq: order, from: packet.from, pcm: packet.pcm)
+                guard generation == ticket, inflight?.number == number else { return }
+                inflight = nil
+                window.confirm(packet)
+                let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 let join = confirmed.last?.isASCII == true && result.first?.isASCII == true && result.first?.isLetter == true
                 preview = confirmed + (join ? " " : "") + result
                 if !heard, detected, !result.isEmpty {
@@ -164,12 +190,16 @@ final class MacDictation {
                     heard = true
                 }
                 if packet.committed { confirmed = preview }
-                network = nil
                 pump()
             } catch {
-                guard generation == ticket else { return }
+                guard generation == ticket, inflight?.number == number else { return }
+                inflight = nil
+                // The gateway lost this window, or took this packet but its answer was lost: send once more.
+                if let retry = packet.resend(after: error, again: again) {
+                    send(retry, to: client, again: true)
+                    return
+                }
                 if !packet.committed && state == .finishing {
-                    network = nil
                     pump()
                     return
                 }
@@ -177,6 +207,7 @@ final class MacDictation {
                 canEnable = (error as? GatewayError)?.code == "speech_unavailable"
             }
         }
+        inflight = (task, number, packet.committed)
     }
 
     private static func issue(_ error: Error) -> String {
@@ -203,6 +234,8 @@ final class MacDictation {
         enabling = false
         network?.cancel()
         network = nil
+        inflight?.task.cancel()
+        inflight = nil
         releaseMicrophone()
         let words = save ? preview : ""
         let deliver = insert

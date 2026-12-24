@@ -304,7 +304,7 @@ test('to-do passthrough: forwards owner-attention, approval-hub, shell-copy ETag
 
     // 9. SSE forwards `owner_attention_changed` as `attention` event.
     const sse = events(g.port, key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
     g.upstream.io.emit('owner_attention_changed', { ownerUserId: 'example-owner', snapshotVersion: 44, generatedAt: now + 100 });
     const ev = await sse.waitFor((e) => e.event === 'attention' && e.data.snapshotVersion === 44);
     assert.equal(ev.data.snapshotVersion, 44);

@@ -13,7 +13,7 @@ afterEach(() => {
   document.body.replaceChildren();
   window.history.replaceState({}, '', '/');
 });
-const actor = { kind: 'human' as const, humanId: 'human_aaaaaaaa', displayName: '吴浪' };
+const actor = { kind: 'human' as const, humanId: 'human_aaaaaaaa', displayName: '张三' };
 const fact = {
   value: '2026-10-30T15:59:59Z',
   timeZone: 'Asia/Shanghai',

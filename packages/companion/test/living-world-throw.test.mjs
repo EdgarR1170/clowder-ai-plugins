@@ -1,4 +1,4 @@
-// The paper ball in your hand (Landy 12-15: 「原来的纸团是允许让我丢的，我可以比如丢到天花板上，猫猫去拿」): a press on it
+// The paper ball in your hand (the owner 12-15: 「原来的纸团是允许让我丢的，我可以比如丢到天花板上，猫猫去拿」): a press on it
 // takes it, it follows your hand, let go it flies on with your hand's speed, bounces and rolls out, and he goes after it.
 // Set against the top edge slowly it sticks there, and he fetches it: up the wall, along under the top edge, knocks it
 // down and goes after it on the floor.

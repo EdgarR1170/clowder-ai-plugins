@@ -38,6 +38,8 @@ struct PendingMessage: Codable, Hashable, Identifiable {
     var replyTo: String? = nil
     /// Explicit target cats when overriding ordinary thread routing (mutually exclusive with `expectTo`).
     var mentions: [String]? = nil
+    /// A whisper to these cats (an answer to a choice asked in a whisper); nil for ordinary sends and older outboxes.
+    var whisperTo: [String]? = nil
     /// Whether it has gone out to the gateway at least once; nil in outboxes from older builds (taken as yes).
     /// After that, every send of it is a retry: the gateway finishes that send and says "not sent" only when certain.
     var transmitted: Bool? = nil
@@ -315,10 +317,21 @@ final class ConversationStore: TodoMentionReplySender {
 
     // MARK: Rows
 
-    var rows: [ConversationRow] {
+    /// Memory receipts folded as the web chat folds them (the owner's 11-27 choice, option A): under the reply of their turn, or in
+    /// place as one line. Reads of the receipts' matter writes are shared by the line and its opened cards.
+    var memoryLayout: MemoryReceipts.Layout { MemoryReceipts.fold(messages) }
+    let memoryReads = MatterWriteReads()
+    /// Choices answered from this phone, until the host's own block state arrives (see ChoiceViews).
+    let choiceAnswers = ChoiceAnswers()
+    /// HTML widget pages read in this conversation, and their heights (see HtmlWidgetView).
+    let widgetPages = WidgetPageCache()
+
+    var rows: [ConversationRow] { rows(memoryLayout) }
+
+    func rows(_ layout: MemoryReceipts.Layout) -> [ConversationRow] {
         var rows: [ConversationRow] = []
         var previousAt: EpochMs?
-        for message in messages {
+        for message in layout.rows {
             if let previousAt, message.at - previousAt > 30 * 60 * 1000 {
                 rows.append(.divider(id: message.id, text: TimeText.short(message.at)))
             }
@@ -432,8 +445,17 @@ final class ConversationStore: TodoMentionReplySender {
     }
 
     /// The delivered messages among these rows (ids as in `rows`), in timeline order.
+    /// The messages on screen: the visible rows, and the memory receipts folded into them (their line is on screen).
     func messageIds(inRows rowIds: Set<String>) -> [String] {
-        messages.filter { rowIds.contains(ConversationRow.message($0).id) }.map(\.id)
+        let folds = memoryLayout.folds
+        return messages.filter { rowIds.contains(ConversationRow.message($0).id) }.flatMap { message in
+            [message.id] + (folds[message.id]?.receipts.map(\.id).filter { $0 != message.id } ?? [])
+        }
+    }
+
+    /// The row a message is drawn in: its own, or the one its folded memory receipt sits under.
+    func carrierId(of messageId: String) -> String {
+        memoryLayout.folds.first { $0.value.receipts.contains { $0.id == messageId } }?.key ?? messageId
     }
 
     /// The screen is (re)appearing: remember the newest message held before focus is sent and
@@ -700,7 +722,7 @@ final class ConversationStore: TodoMentionReplySender {
     /// entry without touching this conversation's composer draft or toast, letting the caller keep its own draft.
     func sendAndAwait(_ raw: String, images: [OutgoingImage] = [], files: [OutgoingFile] = [], quote: OutgoingQuote? = nil,
                       draftRevision: Int? = nil, expectTo: [String]? = nil, replyTo: String? = nil, mentions: [String]? = nil,
-                      clientId explicitClientId: String? = nil,
+                      whisperTo: [String]? = nil, clientId explicitClientId: String? = nil,
                       returnToComposerOnRefusal: Bool = false) async -> SendDeliveryOutcome {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !images.isEmpty || !files.isEmpty || quote != nil else {
@@ -724,6 +746,7 @@ final class ConversationStore: TodoMentionReplySender {
                 if pending[index].transmitted == false {
                     pending[index].replyTo = replyTo
                     pending[index].mentions = mentions
+                    pending[index].whisperTo = whisperTo
                 } else {
                     persistOutbox()
                 }
@@ -733,7 +756,7 @@ final class ConversationStore: TodoMentionReplySender {
         }
         let message = PendingMessage(clientId: clientId, text: text, createdAt: Date().epochMs,
                                      state: .sending, draftRevision: draftRevision, expectTo: expectTo,
-                                     replyTo: replyTo, mentions: mentions, transmitted: false,
+                                     replyTo: replyTo, mentions: mentions, whisperTo: whisperTo, transmitted: false,
                                      images: images.isEmpty ? nil : images,
                                      files: files.isEmpty ? nil : files,
                                      quote: quote)
@@ -809,7 +832,8 @@ final class ConversationStore: TodoMentionReplySender {
             let response = try await client.send(id, clientId: clientId, text: message.text, images: message.images,
                                                  files: message.files, quote: message.quote,
                                                  draftRevision: message.draftRevision, expectTo: message.expectTo,
-                                                 replyTo: message.replyTo, mentions: message.mentions, retry: retry)
+                                                 replyTo: message.replyTo, mentions: message.mentions,
+                                                 whisperTo: message.whisperTo, retry: retry)
             // Where the host draft is now: the next save starts from it, after reading its text (a draft
             // another device changed since is left alone and reported the same way). Nil: the host
             // draft is unknown here; the next appear's conversation read brings it.
@@ -948,6 +972,7 @@ final class ConversationStore: TodoMentionReplySender {
         let authorName: String? = switch message.author.kind {
         case .user: "你"
         case .cat: message.author.name ?? message.author.catId
+        case .guest: message.author.name
         default: nil
         }
         setQuote(DraftQuote(
@@ -1080,21 +1105,6 @@ final class ConversationStore: TodoMentionReplySender {
         guard sentence != previous else { return }
         draftSync.edit(sentence)
         replacedDraft = previous.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : previous
-        persistPendingDraft()
-        draftSaveTask?.cancel()
-        startDraftSave()
-    }
-
-    /// 问问 on an item left waiting a week: the reply draft (`WaitingItem.replyDraft`: the cat's words
-    /// quoted, then its handle) goes into the composer ahead of what it holds, and into the host draft.
-    /// It never sends: the cat wakes when the owner sends.
-    func quote(_ item: WaitingItem) {
-        let reply = item.replyDraft
-        let previous = draftSync.text
-        guard !previous.hasPrefix(reply) else { return } // asked about twice
-        let rest = previous.trimmingCharacters(in: .whitespacesAndNewlines)
-        draftSync.edit(rest.isEmpty ? reply : reply + rest)
-        replacedDraft = nil
         persistPendingDraft()
         draftSaveTask?.cancel()
         startDraftSave()

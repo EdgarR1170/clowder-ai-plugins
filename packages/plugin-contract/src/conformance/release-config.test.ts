@@ -42,6 +42,15 @@ const releaseWorkflow = readFileSync(
 
 const localGate = readFileSync(new URL('../../../../scripts/ci-gate.mjs', import.meta.url), 'utf8');
 
+// Contract CI runs the gate as lanes in the `checks` job; `validate`, the required status, waits for them.
+// scripts/ci-gate.test.mjs proves that the lanes cover every step and that `validate` is red when one is not green.
+function assertRequiredStatusRunsTheGate(workflow = releaseWorkflow): void {
+  const checksJob = workflow.match(/^  checks:\n(?:    .*\n|\n)*/m)?.[0];
+  assert.ok(checksJob, 'checks job must be active');
+  assert.match(checksJob, /^        run: pnpm gate:ci --lane \$\{\{ matrix\.lane \}\}$/m);
+  assert.match(workflow, /^  validate:\n    name: Typecheck \+ Conformance\n    needs: \[checks, browser\]$/m);
+}
+
 const pluginCatalog = JSON.parse(
   readFileSync(new URL('../../../../catalog/candidate.json', import.meta.url), 'utf8'),
 ) as PluginCatalog;
@@ -183,14 +192,14 @@ function assertAuthorizedTokenPublicationBaseline(workflow: string, action = pre
   assert.ok(publishJob, 'publish job must be active');
   assert.equal(
     workflow.match(/uses: actions\/setup-node@v6/g)?.length,
-    4,
-    'validation, publication, follow-up and signed preparation must use setup-node v6',
+    6,
+    'gate lanes, browser journeys, validation, publication, follow-up and signed preparation must use setup-node v6',
   );
   assert.equal(
     workflow.match(
       /node-version: \$\{\{ env\.ARTIFACT_NODE_VERSION \}\}/g,
     )?.length,
-    4,
+    6,
     'all Node jobs must consume the exact artifact-producing Node pin',
   );
   assert.match(workflow, /^  ARTIFACT_NODE_VERSION: '24\.18\.0'$/m);
@@ -217,11 +226,7 @@ function assertAuthorizedTokenPublicationBaseline(workflow: string, action = pre
   assert.match(verifier, /execFileSync\('npm', \['--version'\]/);
   assert.match(verifier, /zlib: process\.versions\.zlib/);
   assert.match(verifier, /actual\[name\] !== expected\[name\]/);
-  assert.ok(
-    validateJob.indexOf('- name: Local gate (toolchain to pack:gate)') <
-      validateJob.indexOf('- name: Capture exact-head pack evidence'),
-    'validation must run the local gate before capturing pack evidence',
-  );
+  assertRequiredStatusRunsTheGate(workflow);
   assert.ok(
     publishJob.indexOf('Verify artifact toolchain') <
       publishJob.indexOf('- name: Build public packages'),
@@ -251,7 +256,7 @@ function assertAuthorizedTokenPublicationBaseline(workflow: string, action = pre
   }
   assert.match(namedActionStep(action, 'Publish prerelease to next'), /NODE_AUTH_TOKEN: \$\{\{ inputs\.npm-token \}\}/);
   assert.doesNotMatch(
-    validateJob,
+    workflow.slice(0, workflow.indexOf(publishJob)),
     /NPM_TOKEN|NODE_AUTH_TOKEN/,
     'pull-request validation must never receive the npm write token',
   );
@@ -407,7 +412,7 @@ function replaceNamedActionStepOnce(
 }
 
 test('package releases preserve the broker protocol version', () => {
-  assert.equal(contractPackage.version, '0.4.0-candidate.13');
+  assert.equal(contractPackage.version, '0.4.0-candidate.14');
   assert.equal(contractPackage.private, false);
   assert.equal(messagingBehaviorSuite._meta?.contractVersion, '0.1.0');
 });
@@ -838,8 +843,8 @@ test('immutable package identity guard rejects a fail-open workflow mutation', (
 
 test('reserved latest guard spans every workflow job', () => {
   const mutatedWorkflow = replaceWorkflowOnce(
-    '      - name: Conformance runner\n        run: pnpm --filter @clowder-ai/plugin-contract conformance',
-    '      - name: Conformance runner\n        run: pnpm --filter @clowder-ai/plugin-contract conformance\n\n      - name: Promote beta to latest\n        run: npm dist-tag add @clowder-ai/plugin-contract@0.1.0-beta.2 latest',
+    '      - name: Xiangqi browser journey\n        run: pnpm --filter @clowder-ai/xiangqi test:browser',
+    '      - name: Xiangqi browser journey\n        run: pnpm --filter @clowder-ai/xiangqi test:browser\n\n      - name: Promote beta to latest\n        run: npm dist-tag add @clowder-ai/plugin-contract@0.1.0-beta.2 latest',
   );
 
   assertReservedLatestUnchanged(`${releaseWorkflow}\n${prereleasePublishAction}`);
@@ -906,14 +911,8 @@ test('contract validation reports on every pull request', () => {
 });
 
 test('SDK changes execute pull-request validation', () => {
-  const validateJob = releaseWorkflow.match(/^  validate:\n[\s\S]*?(?=^  publish:)/m)?.[0];
-
-  assert.ok(validateJob, 'validation job must be active');
   assert.match(releaseWorkflow, /^  pull_request: \{\}$/m);
-  assert.match(
-    validateJob,
-    /^      - name: Local gate \(toolchain to pack:gate\)\n        run: pnpm gate:ci$/m,
-  );
+  assertRequiredStatusRunsTheGate();
   for (const command of [
     'pnpm --filter @clowder-ai/plugin-sdk typecheck',
     'pnpm --filter @clowder-ai/plugin-sdk test',
@@ -961,37 +960,21 @@ test('connector changes execute the aggregate package gate', () => {
 });
 
 test('loopback fixture changes execute pull-request validation', () => {
-  const validateJob = releaseWorkflow.match(/^  validate:\n[\s\S]*?(?=^  publish:)/m)?.[0];
-
-  assert.ok(validateJob, 'validation job must be active');
+  assertRequiredStatusRunsTheGate();
   assert.match(
-    validateJob,
-    /^      - name: Loopback fixture typecheck\n        run: pnpm --filter @clowder-ai\/loopback-fixture-plugin typecheck$/m,
-  );
-  assert.match(
-    validateJob,
-    /^      - name: Loopback fixture tests\n        run: pnpm --filter @clowder-ai\/loopback-fixture-plugin test$/m,
-  );
-  assert.match(
-    validateJob,
-    /^      - name: Loopback fixture lint\n        run: pnpm --filter @clowder-ai\/loopback-fixture-plugin lint$/m,
-  );
-  assert.match(
-    validateJob,
-    /^      - name: Loopback fixture build\n        run: pnpm --filter @clowder-ai\/loopback-fixture-plugin build$/m,
+    localGate,
+    /chain\('@clowder-ai\/loopback-fixture-plugin', \['typecheck', 'test', 'lint', 'build'\]\)/,
+    'local gate must run the loopback fixture typecheck, tests, lint, and build',
   );
   assert.ok(
-    validateJob.indexOf('- name: SDK build\n        run: pnpm --filter @clowder-ai/plugin-sdk build') <
-      validateJob.indexOf('- name: Loopback fixture typecheck\n        run: pnpm --filter @clowder-ai/loopback-fixture-plugin typecheck'),
+    localGate.indexOf('pnpm --filter @clowder-ai/plugin-sdk build') <
+      localGate.indexOf("chain('@clowder-ai/loopback-fixture-plugin'"),
     'loopback validation must run after its SDK dependency is built',
   );
 });
 
 test('official Feishu intake changes execute pull-request validation', () => {
-  const validateJob = releaseWorkflow.match(/^  validate:\n[\s\S]*?(?=^  publish:)/m)?.[0];
-
-  assert.ok(validateJob, 'validation job must be active');
-  assert.match(validateJob, /^      - name: Local gate \(toolchain to pack:gate\)\n        run: pnpm gate:ci$/m);
+  assertRequiredStatusRunsTheGate();
   assert.match(
     localGate,
     /chain\('@clowder-ai\/feishu-meeting-intake', \['typecheck', 'test', 'lint', 'build'\]\)/,
@@ -1010,10 +993,7 @@ test('official Feishu intake changes execute pull-request validation', () => {
 });
 
 test('official video analysis changes execute pull-request validation', () => {
-  const validateJob = releaseWorkflow.match(/^  validate:\n[\s\S]*?(?=^  publish:)/m)?.[0];
-
-  assert.ok(validateJob, 'validation job must be active');
-  assert.match(validateJob, /^      - name: Local gate \(toolchain to pack:gate\)\n        run: pnpm gate:ci$/m);
+  assertRequiredStatusRunsTheGate();
   assert.match(
     localGate,
     /chain\('@clowder-ai\/video-analysis', \['typecheck', 'test', 'lint', 'build'\]\)/,
@@ -1047,6 +1027,24 @@ test('public consumer packages contain no workspace protocol and CI installs pac
   }
   assert.match(npmrc, /^link-workspace-packages=true$/m);
   assert.match(localGate, /pnpm test:fresh-consumer/);
+});
+
+test('validation guards reject a dropped gate and a write token in any validation job', () => {
+  for (const [target, replacement] of [
+    ['\n  checks:\n', '\n  renamed:\n'],
+    ['    needs: [checks, browser]\n', ''],
+    ['    needs: [checks, browser]\n', '    needs: [browser]\n'],
+    ['        run: pnpm gate:ci --lane ${{ matrix.lane }}\n', '        run: true\n'],
+    ...['checks', 'browser', 'validate'].map((job) => [
+      `\n  ${job}:\n`,
+      `\n  ${job}:\n    env:\n      NODE_AUTH_TOKEN: \${{ secrets.NPM_TOKEN }}\n`,
+    ]),
+  ] as Array<[string, string]>) {
+    assert.throws(
+      () => assertAuthorizedTokenPublicationBaseline(replaceWorkflowOnce(target, replacement)),
+      `must reject ${JSON.stringify(target)} -> ${JSON.stringify(replacement)}`,
+    );
+  }
 });
 
 test('publication inspection guards reject token leakage and tag relaxation', () => {

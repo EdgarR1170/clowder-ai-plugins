@@ -1,4 +1,4 @@
-// 小导演's box on the desktop (F336, Landy 11-28: where you put the box is kept): you can take it and move it along the
+// 小导演's box on the desktop (F336, the owner 11-28: where you put the box is kept): you can take it and move it along the
 // floor while the Host stores it and this body's scene is read; what is saved is where it was put down, never where your
 // hand has it (Terra #267 round 2 P1, the card's rule, kept for the director).
 import assert from 'node:assert/strict';

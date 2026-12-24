@@ -7,6 +7,8 @@ struct TodoDecisionCardView: View {
     @Environment(AppModel.self) private var app
     let item: OwnerAttentionItem
     let onOpenThread: (String, String?) -> Void
+    /// Drawn inside this conversation: no link back to it.
+    var conversationInView: String? = nil
 
     @State private var showEditFields = false
     @State private var rejectingHandoff: HandoffRejectionDraft?
@@ -1047,7 +1049,7 @@ struct TodoDecisionCardView: View {
 
                 Spacer(minLength: 4)
 
-                if let threadId, !threadId.isEmpty {
+                if let threadId, !threadId.isEmpty, threadId != conversationInView {
                     Button {
                         onOpenThread(threadId, messageId)
                     } label: {

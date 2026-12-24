@@ -25,11 +25,20 @@ extension GatewayClient {
         guard try decode(Reply.self, data).ok else { throw GatewayError.decoding("Cannot start speech recognition") }
     }
 
-    /// One 16 kHz mono WAV window. The text only returns here; nothing is sent to a conversation.
-    public func transcribe(_ audio: Data) async throws -> String {
+    /// The recognizer's text for one 16 kHz mono window, of which this request carries the samples from
+    /// `from` on (16-bit little-endian PCM). The gateway holds what came before and rebuilds the window next
+    /// to the recognizer, so each sample is uploaded once. `seq` grows with every request of a dictation.
+    /// `window_restart` means the gateway lacks earlier samples: send the window again from 0.
+    /// The text only returns here; nothing is sent to a conversation.
+    public func transcribe(window: String, seq: Int, from: Int, pcm: Data) async throws -> String {
         struct Transcript: Decodable { var text: String }
-        let body = try encoder.encode(["audio": audio])
-        let (data, _) = try await perform("POST", path: ["v1", "speech", "input", "transcribe"], body: body, timeout: 12)
+        let query = [
+            URLQueryItem(name: "window", value: window),
+            URLQueryItem(name: "seq", value: String(seq)),
+            URLQueryItem(name: "from", value: String(from)),
+        ]
+        let (data, _) = try await perform("POST", path: ["v1", "speech", "input", "transcribe"], query: query, body: pcm,
+                                          headers: ["Content-Type": "application/octet-stream"], timeout: 12)
         return try decode(Transcript.self, data).text
     }
 }

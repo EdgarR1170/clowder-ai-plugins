@@ -22,7 +22,7 @@ final class ShellCopyTests: XCTestCase {
         XCTAssertTrue(restEn.contains("3"), "Expected count in en copy, got: \(restEn)")
         XCTAssertNotEqual(restZh, restEn)
 
-        XCTAssertEqual(store.currentVersion, "6e592175d0b35d458823ed1302b5e70018fbc40484a3af7b5bd5196d5b375b35")
+        XCTAssertEqual(store.currentVersion, "d2ce3a18aa62a96bb9e86637ec181c51db933642063c1e81ff5ca2064eff37f9")
         // Dictation in the composer reuses these desktop strings.
         for key in ["connectionCopy.open", "microphoneCopy.noTranscript", "microphoneCopy.opening", "microphoneCopy.recording"] {
             XCTAssertTrue(store.hasKey(key), key)

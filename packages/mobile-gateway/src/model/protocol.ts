@@ -142,20 +142,8 @@ export interface WaitingItem {
   readonly after?: { readonly messages: number; readonly lastAt: number | null };
   /** What he is asked to do, one line, shown before `line`; left out until judged and on approvals. */
   readonly ask?: string;
-  /** Whether this @ asks anything of him, and who said so; left out until judged and on approvals. */
-  readonly judgement?: {
-    readonly needsOwner: boolean;
-    /** The status cat's reason; may be empty. */
-    readonly reason: string;
-    /** `owner` once he corrected it. */
-    readonly by: 'status-cat' | 'owner';
-    readonly at: number;
-  };
-}
-
-/** An item left waiting for seven days or more: shaped like a waiting item, plus when it reached seven days. */
-export interface StaleItem extends WaitingItem {
-  readonly staleSince: number;
+  /** Of the cat's whole words, as the mailbox gives it: the app answers only the words its card showed. */
+  readonly sourceHash?: string;
 }
 
 export interface Home {
@@ -170,10 +158,6 @@ export interface Home {
   /** When the host computed the stars; null while the gateway has none. */
   readonly starsAsOf: number | null;
   readonly waiting: readonly WaitingItem[];
-  /** In the host's order; not repeated in `waiting`. */
-  readonly stale: readonly StaleItem[];
-  /** The @s that ask nothing of him (`judgement.needsOwner` false), oldest first; in neither list above. */
-  readonly quiet: readonly WaitingItem[];
   /** How many conversations the full list has (the host's count). */
   readonly allCount: number;
   /** The star the owner spoke in last (its `name`; the app words the button in its own language); null when there is none. */
@@ -189,6 +173,8 @@ export interface Home {
 export type MessageAuthor =
   | { readonly kind: 'user' }
   | { readonly kind: 'cat'; readonly catId: string; readonly name: string; readonly model?: string }
+  /** Someone who is neither him nor a cat of this home: a friend's cat through a plugin, a person in another chat app. */
+  | { readonly kind: 'guest'; readonly name?: string }
   | { readonly kind: 'other'; readonly name?: string };
 
 export interface CardLink {
@@ -232,11 +218,62 @@ export type MessageBlock =
       readonly links?: readonly CardLink[];
       readonly actions?: ReadonlyArray<{ readonly label: string }>;
       readonly resolution?: CardResolution;
+      /** The host card's `meta`, as written (a memory receipt's `memoryGroup` lives here). */
+      readonly meta?: Readonly<Record<string, unknown>>;
     }
   | WorkBlock
   | { readonly kind: 'images'; readonly title?: string; readonly items: readonly ImageItem[] }
   | { readonly kind: 'files'; readonly items: readonly FileItem[] }
+  | InteractiveBlock
+  | HtmlWidgetBlock
   | { readonly kind: 'unsupported'; readonly title: string };
+
+/**
+ * A small HTML page the cat made (host `RichHtmlWidgetBlock`), without its HTML: up to 500k characters each, so lists stay
+ * light and the phone reads the page when it shows the widget (`GET /v1/conversations/:id/messages/:mid/widgets/:blockId`).
+ */
+export interface HtmlWidgetBlock {
+  readonly kind: 'html_widget';
+  readonly id: string;
+  readonly title?: string;
+  /** The height the cat asked for, 50-2000 px (the web shows at most 720 before 「展开完整内容」). */
+  readonly height?: number;
+}
+
+/**
+ * A choice the cat asks the owner (host `RichInteractiveBlock`), passed through as the host validates it. The phone answers
+ * it as the web does: the selection goes to the asking cat as a message, then the block's answered state is saved.
+ */
+export interface InteractiveBlock {
+  readonly kind: 'interactive';
+  readonly id: string;
+  readonly interactiveType: 'select' | 'multi-select' | 'card-grid' | 'confirm';
+  readonly title?: string;
+  readonly description?: string;
+  readonly options: readonly InteractiveOption[];
+  readonly maxSelect?: number;
+  readonly allowRandom?: boolean;
+  readonly messageTemplate?: string;
+  readonly disabled?: boolean;
+  readonly selectedIds?: readonly string[];
+  readonly autoGroup?: boolean;
+  readonly groupId?: string;
+  /** Answered through a runtime conversation decision on the desktop, not by a chat message: read-only here. */
+  readonly runtimeDecision?: boolean;
+}
+
+export interface InteractiveOption {
+  readonly id: string;
+  readonly label: string;
+  readonly emoji?: string;
+  readonly icon?: string;
+  readonly description?: string;
+  readonly group?: string;
+  readonly customInput?: boolean;
+  readonly customInputPlaceholder?: string;
+  /** A direct host action instead of a chat message; the web does not submit these from the chat. */
+  readonly action?: { readonly type: string; readonly endpoint?: string };
+}
 
 export type WorksFilter = 'recent' | 'placed' | 'html' | 'image' | 'video' | 'document';
 
@@ -285,7 +322,8 @@ export interface WorkAnnotation {
   readonly resolved: boolean;
 }
 
-export type TaskStatusKind = 'todo' | 'doing' | 'awaiting_review' | 'done' | 'cancelled';
+/** The task's own state, as the desktop shows it; whether it waits on the owner is `needsMe`. */
+export type TaskStatusKind = 'todo' | 'doing' | 'blocked' | 'done' | 'cancelled';
 
 export interface TaskStep {
   readonly title: string;
@@ -300,6 +338,8 @@ export interface TaskSummary {
   readonly plan: string;
   readonly status: TaskStatusKind;
   readonly statusLabel: string;
+  /** The host says it waits on the owner now. A blocked task may wait on a cat or on something outside instead. */
+  readonly needsMe: boolean;
   readonly updatedAt: number;
   readonly threadId: string;
   readonly targetThreadId: string;
@@ -367,6 +407,18 @@ export interface Message {
   readonly bubbles: readonly string[];
   /** The folded process card (cat replies with earlier parts or tool calls); null otherwise. */
   readonly process: MessageProcess | null;
+  /** The turn a cat reply answers, for folding that turn's memory receipts under it (see reply-turn.ts). */
+  readonly replyTurn?: ReplyTurn;
+  /** Who a whisper was sent to; absent for ordinary messages. An answer to a choice in a whisper stays a whisper. */
+  readonly whisperTo?: readonly string[];
+}
+
+export interface ReplyTurn {
+  readonly invocationId: string;
+  /** The turn's own response (host lifecycle `response`); a turn without one is represented by its last reply. */
+  readonly response: boolean;
+  /** An ordinary reply showing words and no card or choice: it can carry the turn's folded memory receipts. */
+  readonly canHostMemory: boolean;
 }
 
 export interface MessageProcess {

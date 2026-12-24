@@ -15,6 +15,7 @@ export function createMobileGatewayPlugin(options: GatewayOptions = {}) {
           return createSettings(host, {
             status: () => gateway?.status() ?? null,
             deviceRevoked: (deviceId) => gateway?.deviceRevoked(deviceId),
+            relay: () => gateway?.relay.view() ?? null,
           });
         },
         async start(host: GatewayHost) {
@@ -23,7 +24,7 @@ export function createMobileGatewayPlugin(options: GatewayOptions = {}) {
           await started.start();
           return {
             actions: {},
-            /** A changed port or public address takes effect without turning the plugin off and on. */
+            /** A changed port, public address or relay setting takes effect without turning the plugin off and on. */
             async configRefresh() {
               try {
                 const next = await configuredPort(host.config);
@@ -31,7 +32,11 @@ export function createMobileGatewayPlugin(options: GatewayOptions = {}) {
                 const running = started.status();
                 const same =
                   'port' in next && 'host' in publicHost && running.port === next.port && running.publicHost === publicHost.host;
-                if (running.state === 'running' && same) return;
+                if (running.state === 'running' && same) {
+                  // Only the relay settings may have changed: the gateway keeps running, the relay follows them.
+                  await started.relay.apply();
+                  return;
+                }
                 await started.stop();
                 await started.start();
               } catch (error) {

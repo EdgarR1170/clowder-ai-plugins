@@ -7,17 +7,27 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { validateManifest } from '../packages/plugin-contract/dist/index.js';
 import { assertPublishedArchive } from './catalog-activation.mjs';
+import { readHostContractCatalogs } from './catalog-host-contracts.mjs';
 import { assertReleasePlans } from './catalog-release.mjs';
 import { OFFICIAL_NPM_REGISTRY } from './registry-publish-compatibility.mjs';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+
+/** The catalog row names the repository this archive says it was built from. */
+function packedRepository(bytes) {
+  const tar = spawnSync('tar', ['-xOzf', '-', 'package/package.json'], {
+    input: bytes, encoding: 'utf8', maxBuffer: 1024 * 1024, timeout: 10_000,
+  });
+  assert.equal(tar.status, 0, `cannot read packed package.json: ${tar.stderr}`);
+  return JSON.parse(tar.stdout).repository?.url?.replace(/^git\+/u, '').replace(/\.git$/u, '');
+}
 
 // Use pack-publish-artifact.mjs receipts or Contract CI publication-preparation artifact.json.
 // Keep each receipt next to its canonical registry tarball.
 export async function stageCatalogCandidates({ root = repoRoot, request, receiptDirectory = process.cwd(), now = Date.now() }) {
   assert.ok(Array.isArray(request?.packReceipts) && request.packReceipts.length > 0
     && request.packReceipts.every(path => typeof path === 'string' && path.length > 0), 'Pack receipts are required');
-  const { owner, reviewBy, sourceRef, reason, condition, packReceipts } = request;
+  const { owner, reviewBy, sourceRef, hostContract, reason, condition, packReceipts } = request;
   const candidatePath = join(root, 'catalog/candidate.json');
   const plansPath = join(root, 'catalog/release-plans.json');
   const [candidate, live, plans] = await Promise.all(
@@ -64,20 +74,24 @@ export async function stageCatalogCandidates({ root = repoRoot, request, receipt
     const artifact = {
       kind: 'npm', packageName: pack.name, version,
       tarballUrl: `${OFFICIAL_NPM_REGISTRY}/${pack.name}/-/${pack.name.split('/').at(-1)}-${version}.tgz`,
-      integrity: pack.integrity, shasum: pack.shasum, provenance: previous.artifact.provenance,
+      integrity: pack.integrity, shasum: pack.shasum,
+      provenance: { ...previous.artifact.provenance,
+        repository: packedRepository(bytes) ?? previous.artifact.provenance.repository },
     };
     const row = { version, contractVersion, manifestPath: 'plugin.yaml', artifact };
     if (previous.version === version) assert.deepEqual(previous, row, `${pluginId}: cannot replace candidate bytes`);
     else entry.versions.unshift(row);
     Object.assign(entry, { name, description, icon });
 
-    const plan = { pluginId, version, integrity: artifact.integrity, disposition: 'defer', owner, reviewBy, sourceRef, reason, condition };
+    const plan = { pluginId, version, integrity: artifact.integrity, disposition: 'defer', owner, reviewBy, sourceRef,
+      ...(hostContract === undefined ? {} : { hostContract }), reason, condition };
     const existing = nextPlans.releases.find(release => release.pluginId === pluginId && release.version === version);
     if (existing) assert.deepEqual(existing, plan, `${pluginId}: existing release plan differs`);
     else nextPlans.releases.unshift(plan);
     staged.push(`${pluginId}@${version}`);
   }
-  assertReleasePlans(next, live, nextPlans, { now, baseCandidate: candidate, basePlans: plans });
+  assertReleasePlans(next, live, nextPlans, { now, baseCandidate: candidate, basePlans: plans,
+    hostCatalogs: await readHostContractCatalogs(root) });
   await writeFile(candidatePath, `${JSON.stringify(next, null, 2)}\n`);
   await writeFile(plansPath, `${JSON.stringify(nextPlans, null, 2)}\n`);
   return staged;

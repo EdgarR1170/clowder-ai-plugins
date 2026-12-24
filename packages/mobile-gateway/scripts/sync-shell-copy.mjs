@@ -12,13 +12,25 @@ const namespaces = new Set([
   'approvalEffectCopy', 'approvalHistoryCopy', 'approvalMemberCopy', 'approvalResultLineCopy',
   'chatApprovalReceiptCopy', 'chatComposerCopy', 'clipboardCopy', 'composerContextCopy', 'composerRoutingCopy',
   'conversationViewCopy', 'decisionResultCopy', 'domainApprovalCopy', 'effortCopy', 'handledHistoryCopy',
-  'headerCountsCopy', 'homeConstellationCopy', 'humanDispositionCopy', 'listenModeCopy', 'mailboxEntryCopy',
+  'headerCountsCopy', 'homeConstellationCopy', 'humanDispositionCopy', 'listenModeCopy', 'mailboxEntryCopy', 'memoryGroupCopy',
   'mailboxRuntimeCopy', 'mailboxV2Copy', 'mailboxV2RoundCopy', 'messageActionsCopy', 'messageReadingCopy',
   'newConversationCopy', 'originalApprovalCopy', 'processTalkCopy', 'proposalCardCopy', 'proposalResultCopy',
   'replyBodyCopy', 'replyLayersCopy', 'scheduleApprovalCopy', 'threadActionsCopy', 'threadProposalCopy',
   'workConversationCopy', 'worksPanelCopy', 'workspaceToolsCopy',
 ]);
 const individualKeys = new Set([
+  // A task's state and whether it waits on him, as the desktop's schedule words them.
+  'scheduleCopy.needsJudgment', 'scheduleCopy.status.blocked', 'scheduleCopy.status.doing', 'scheduleCopy.status.done',
+  'scheduleCopy.status.todo',
+
+  // Memory receipts in a conversation (Task 640 ②): the source lines of a matter write, as the desktop words them.
+  'memoryMatterDetailCopy.by', 'memoryMatterDetailCopy.citation', 'memoryMatterDetailCopy.conversation',
+  'memoryMatterDetailCopy.external', 'memoryMatterDetailCopy.location', 'memoryMatterDetailCopy.message',
+  'memoryMatterDetailCopy.missing', 'memoryMatterDetailCopy.pointer', 'memoryMatterDetailCopy.quoted',
+  'memoryMatterDetailCopy.replaced', 'memoryMatterDetailCopy.retiredEntry', 'memoryMatterDetailCopy.thread',
+  'memoryMatterDetailCopy.threadOnly', 'memoryMatterDetailCopy.unknownAuthor', 'memoryMatterDetailCopy.watcher',
+  'memoryMatterDetailCopy.you', 'memoryNotesLabels.watcherSummary', 'memoryNotesWords.sourceChanged',
+
   // Phone dictation (F124 1372) reuses the desktop microphone wording.
   'connectionCopy.open', 'microphoneCopy.noTranscript', 'microphoneCopy.opening', 'microphoneCopy.recording',
   'memorySearchWords.close', 'trajectoryCopy.error', 'trajectoryCopy.hidden',
@@ -165,7 +177,14 @@ const individualKeys = new Set([
 const selected = Object.entries(entries).filter(([key]) => namespaces.has(key.split('.')[0]) || individualKeys.has(key));
 const included = new Set(selected.map(([key]) => key.split('.')[0]));
 for (const name of namespaces) if (!included.has(name)) throw new Error('Missing namespace ' + name);
-for (const key of individualKeys) if (!entries[key]) throw new Error('Missing key ' + key);
+// A key the desktop has dropped stays as bundled while the app still draws it; say so, so its view gets moved over.
+const bundled = JSON.parse(readFileSync(target, 'utf8')).entries;
+for (const key of individualKeys) {
+  if (entries[key]) continue;
+  if (!bundled[key]) throw new Error('Missing key ' + key);
+  selected.push([key, bundled[key]]);
+  console.warn('Dropped by the desktop, still drawn here:', key);
+}
 const snapshot = JSON.stringify({ v, version, entries: Object.fromEntries(selected) }, null, 2) + '\n';
 if (mode === '--check') {
   if (readFileSync(target, 'utf8') !== snapshot) throw new Error('Rebuild the mobile shell-copy subset');

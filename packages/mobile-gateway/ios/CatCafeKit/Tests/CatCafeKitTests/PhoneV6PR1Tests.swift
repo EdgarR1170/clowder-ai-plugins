@@ -6,23 +6,20 @@ final class PhoneV6PR1Tests: XCTestCase {
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
 
-    func testHomeFixtureDecodesGeneralAndV6PinnedFirstSorting() throws {
+    func testHomeKeepsTheHostsOrderAndListsEveryPin() throws {
         var home = try decoder.decode(HomeResponse.self, from: Fixtures.data("home.json"))
         XCTAssertEqual(home.generalConversationId, "thread_demo_main")
         XCTAssertEqual(home.generalConversation?.isGeneral, true)
 
-        // Ensure pinned rows always come first, sorted by lastActiveAt desc, and unpinned visible rows by lastActiveAt desc.
-        let pinned = home.v6PinnedRows
-        let unpinned = home.v6UnpinnedRows
-        XCTAssertFalse(pinned.isEmpty)
-        XCTAssertTrue(pinned.allSatisfy(\.homePinned))
-        XCTAssertTrue(unpinned.allSatisfy { !$0.homePinned && !$0.folded })
-        for i in 1..<pinned.count {
-            XCTAssertGreaterThanOrEqual(pinned[i - 1].lastActiveAt, pinned[i].lastActiveAt)
-        }
-        for i in 1..<unpinned.count {
-            XCTAssertGreaterThanOrEqual(unpinned[i - 1].lastActiveAt, unpinned[i].lastActiveAt)
-        }
+        // The rows are the host's, in its order: a pin does not come first by itself.
+        XCTAssertEqual(home.rows.map(\.id), home.stars.filter { !$0.folded }.map(\.id))
+        XCTAssertEqual(home.pinned.map(\.id), (home.rows + home.more).filter(\.homePinned).map(\.id))
+        XCTAssertFalse(home.pinned.isEmpty)
+        let index = home.stars.firstIndex { !$0.homePinned && !$0.folded }!
+        home.stars[index].homePinned = true
+        home.stars[index].folded = true
+        XCTAssertEqual(home.pinned.last?.id, home.stars[index].id, "a pin the host folds is still listed as pinned, last")
+        XCTAssertFalse(home.rows.contains { $0.id == home.stars[index].id })
 
         // Switching general updates generalConversationId and isGeneral flags cleanly.
         home.setGeneral("thread_demo_learning")

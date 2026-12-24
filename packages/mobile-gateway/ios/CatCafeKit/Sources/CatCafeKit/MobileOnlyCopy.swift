@@ -107,14 +107,6 @@ public enum MobileOnlyCopy {
             zh: "%@ 找你：%@", en: "%@ needs you: %@"
         ),
         MobileCopyEntry(
-            key: "mobile.home.snoozeWaitingPreview",
-            platform: .ios,
-            scene: "One-tap action for all items in the compact Home waiting preview",
-            reason: "The narrow Home preview has a bulk shortcut for the same three-day Not now action.",
-            zh: "全部先不看",
-            en: "Not now for all"
-        ),
-        MobileCopyEntry(
             key: "mobile.todo.unsupportedCardNotice",
             platform: .ios,
             scene: "Read-only fallback approval card when producerId is not implemented on iOS or host cardContractVersion mismatches",

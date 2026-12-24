@@ -408,8 +408,46 @@ struct CatMessageView: View {
     }
 }
 
+/// Words from outside this home (a friend's cat, a person in another chat app): a sheet of paper of its own under
+/// the writer's name. Replies in the plain presentation carry no name, so without an edge a letter would read on
+/// into the cat's answer.
+struct GuestMessageView: View {
+    let message: Message
+    var highlighted = false
+    var onLink: (InAppLink) -> Void
+    var onQuote: ((QuoteSelection) -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let name = message.author.name {
+                    Text(name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.body)
+                }
+                Text(TimeText.short(message.at))
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("guestName-\(message.id)")
+            if let quote = message.quote { QuoteBlock(text: quote.text) }
+            MessageContent(message: message, onLink: onLink, onQuote: onQuote)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(highlighted ? Palette.warning : Palette.hairlineStrong, lineWidth: highlighted ? 1.5 : 1)
+        }
+        .contextMenu { MessageTextActions(text: message.text, onQuote: onQuote, message: message) }
+    }
+}
+
 /// The body of a cat reply in the plain presentation: the earlier parts, then the final part,
-/// as consecutive messages, then its cards (their actions shown but not pressable).
+/// as consecutive messages, then its cards (an approval's is its To-do card).
 struct MessageContent: View {
     let message: Message
     var fontSize: CGFloat = 16
@@ -432,15 +470,7 @@ struct MessageContent: View {
             let authorCat: CatRef? = message.author.catId.map {
                 CatRef(id: $0, name: message.author.name ?? $0, model: message.author.model, avatarUrl: "/v1/avatars/\($0)")
             }
-            ForEach(Array(message.blocks.enumerated()), id: \.offset) { _, block in
-                BlockView(
-                    block: block,
-                    conversationId: message.conversationId,
-                    sourceMessageId: message.id,
-                    authorCat: authorCat,
-                    onLink: onLink
-                )
-            }
+            MessageBlocksView(message: message, authorCat: authorCat, onLink: onLink)
         }
     }
 }
@@ -545,6 +575,8 @@ struct OtherCatFold: View {
         case .work(let work): work.title
         case .images(let images): images.title ?? String(localized: "图片")
         case .files(let files): files.items.first?.name ?? String(localized: "文件")
+        case .choice(let choice): choice.title ?? String(localized: "选择")
+        case .widget(let widget): widget.title ?? String(localized: "小工具")
         case .unsupported(let title): title ?? ""
         }
     }
@@ -565,7 +597,26 @@ struct BlockView: View {
     var body: some View {
         switch block {
         case .card(let card):
-            CardView(card: card, onLink: onLink, choices: choices)
+            if card.resolution == nil, let stamp = card.approval,
+               let item = app.todo.approvalItem(producerId: stamp.producerId, proposalId: stamp.proposalId) {
+                // The To-do card itself, decided right here (desktop draws the producer's card in the conversation too).
+                TodoDecisionCardView(item: item, onOpenThread: { id, messageId in
+                    app.open(conversationId: id, title: app.knownConversation(id)?.title ?? "", focusMessageId: messageId)
+                }, conversationInView: conversationId)
+            } else if card.resolution == nil, let stamp = card.approval, stamp.producerId != "F128" {
+                // Its row has left To-do: the host's settled record says what came of it, in the line desktop draws
+                // under a decided approval. An open-thread card's result stays the gateway's read (`card.resolution`).
+                let settled = app.todo.settledApproval(producerId: stamp.producerId, proposalId: stamp.proposalId)
+                CardView(card: card, onLink: onLink, result: settled.flatMap { ApprovalResultLine(settled: $0) })
+                    .task(id: "\(stamp.producerId):\(stamp.proposalId)") {
+                        await app.todo.readSettledApproval(
+                            producerId: stamp.producerId, proposalId: stamp.proposalId, client: app.client
+                        )
+                    }
+            } else {
+                // An approval's actions are decisions, never a sentence for the composer.
+                CardView(card: card, onLink: onLink, choices: card.approval == nil ? choices : nil)
+            }
         case .work(let work):
             WorkCardView(
                 title: work.title,
@@ -583,6 +634,16 @@ struct BlockView: View {
             ImagesBlockView(images: images)
         case .files(let files):
             FileBlockView(files: files, conversationId: conversationId, sourceMessageId: sourceMessageId)
+        case .choice(let choice):
+            // Drawn with its message by MessageBlocksView, which answers it; a lone block has no message to answer.
+            UnsupportedLine(title: choice.title ?? String(localized: "选择"))
+        case .widget(let widget):
+            if let conversationId, let sourceMessageId {
+                HtmlWidgetView(widget: widget, conversationId: conversationId, messageId: sourceMessageId)
+            } else {
+                // Its page is read by message; without one there is nothing to read.
+                UnsupportedLine(title: widget.title ?? String(localized: "小工具"))
+            }
         case .unsupported(let title):
             UnsupportedLine(title: title)
         }
@@ -673,6 +734,8 @@ struct CardView: View {
     let card: MessageBlock.Card
     var onLink: (InAppLink) -> Void
     var choices: Choices?
+    /// A decided approval's line from the host's settled record, when the card itself carries no resolution.
+    var result: ApprovalResultLine?
 
     struct Choices {
         /// The composer holds this card's sentence for this choice now.
@@ -726,6 +789,8 @@ struct CardView: View {
             }
             if let resolution = card.resolution {
                 cardResolutionView(resolution)
+            } else if let result {
+                settledResultView(result)
             }
             if card.resolution == nil, let choices, let actions = card.actions, !actions.isEmpty {
                 VStack(spacing: 6) {
@@ -747,7 +812,8 @@ struct CardView: View {
                     }
                 }
             }
-            if card.resolution == nil, choices == nil, let actions = card.actions, !actions.isEmpty {
+            // Other cards' actions (the host's own, such as retrying speech) are still done on the desktop.
+            if card.resolution == nil, card.approval == nil, choices == nil, let actions = card.actions, !actions.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     FlowLayout(spacing: 8) {
                         ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
@@ -809,6 +875,11 @@ struct CardView: View {
                 }
                 Spacer(minLength: 0)
             }
+            if resolution.status == .approved, let threadId = resolution.threadId, !threadId.isEmpty {
+                // The slip of the conversation this card opened (F124 b+d②), as the desktop hangs it under the result.
+                DispatchSlipView(conversationId: threadId, fallbackTitle: resolution.threadTitle, onLink: onLink)
+                    .padding(.top, 4)
+            }
             if resolution.status == .rejected, let reason = resolution.reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
                 Text(app.todo.t("proposalResultCopy.reason") + reason)
                     .font(.system(size: 13))
@@ -820,6 +891,31 @@ struct CardView: View {
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cardResolution")
+    }
+
+    /// Desktop `approvalResultLine`: what was decided and what its record proves came of it, when, and by whom.
+    @ViewBuilder
+    private func settledResultView(_ result: ApprovalResultLine) -> some View {
+        let words = result.wordKeys.map { app.todo.t($0) }
+            + (result.decidedAt.map { [TimeText.decided($0)] } ?? [])
+            + (result.decidedByOwner.map {
+                [app.todo.t($0 ? "approvalResultLineCopy.you" : "approvalResultLineCopy.deciderUnavailable")]
+            } ?? [])
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Circle()
+                .fill(result.tone == .accepted ? Palette.success : result.tone == .rejected ? Palette.critical : Palette.muted)
+                .frame(width: 7, height: 7)
+                .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 3 }
+            Text(words.joined(separator: " · "))
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Palette.body)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 9)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("cardSettledResult")
     }
 
     private func resolutionDotColor(_ status: MessageBlock.Card.Resolution.Status) -> Color {

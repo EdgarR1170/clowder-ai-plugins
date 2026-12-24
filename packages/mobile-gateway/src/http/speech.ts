@@ -4,7 +4,7 @@ import { WORK_REF } from '../model/images.js';
 import type { DeviceRecord } from '../pairing/devices.js';
 import { UpstreamError } from '../upstream/http.js';
 import { readCatalogueEntry, readCatalogueText } from './catalogue-works.js';
-import { HttpError, readJson, sendJson, str, upstreamFailure } from './io.js';
+import { edgeOf, HttpError, readJson, sendJson, str, upstreamFailure } from './io.js';
 import type { RouteServices } from './routes.js';
 import { readHtmlBody } from './works-routes.js';
 
@@ -28,10 +28,18 @@ async function documentSource(s: RouteServices, body: Record<string, unknown>) {
   return { projectPath, source: entry.url, format: entry.kind === 'html' ? 'html' : 'markdown', content };
 }
 
-async function relay(s: RouteServices, res: ServerResponse, path: string, headers: Record<string, string>, post?: unknown) {
+/** Per read-aloud sentence: who asked, through which edge, and how the audio flowed out of the Mac. */
+interface StreamLog { deviceId: string; edge?: string }
+
+async function relay(s: RouteServices, res: ServerResponse, path: string, headers: Record<string, string>, post?: unknown,
+  log?: StreamLog) {
   const abort = new AbortController();
   const stop = () => abort.abort();
   res.once('close', stop);
+  const started = performance.now();
+  let first: number | undefined;
+  let bytes = 0;
+  let outcome = 'error';
   try {
     const answer = await s.upstream.openStream(path, { headers, signal: abort.signal, post });
     try {
@@ -42,9 +50,31 @@ async function relay(s: RouteServices, res: ServerResponse, path: string, header
         'x-accel-buffering': 'no',
       });
       res.flushHeaders();
+      if (log) {
+        answer.stream.on('data', (chunk: Buffer) => {
+          first ??= performance.now();
+          bytes += chunk.length;
+        });
+      }
       await pipeline(answer.stream, res);
+      outcome = 'ok';
     } finally { answer.close(); }
-  } finally { res.off('close', stop); }
+  } catch (error) {
+    if (abort.signal.aborted) outcome = 'closed_by_phone';
+    throw error;
+  } finally {
+    res.off('close', stop);
+    // Never the text or the audio; the phone's own timing says how long it then waited and whether playback stalled.
+    if (log) {
+      s.log('info', 'mobile gateway: read-aloud stream', {
+        ...log,
+        firstByteMs: first === undefined ? null : Math.round(first - started),
+        totalMs: Math.round(performance.now() - started),
+        bytes,
+        outcome,
+      });
+    }
+  }
 }
 
 /** Narrow owner-session bridge. Neither a service name nor an audio/file URL is supplied by the phone. */
@@ -81,7 +111,7 @@ export async function serveSpeech(
         const catId = str(body.catId, 128);
         if (!text?.trim()) throw new HttpError(400, 'bad_request', 'Missing text');
         return await relay(s, res, '/api/tts/listen/stream', { ...headers, accept: 'text/event-stream' },
-          { text, ...(catId ? { catId } : {}), purpose: 'read-aloud', streamPcm: true });
+          { text, ...(catId ? { catId } : {}), purpose: 'read-aloud', streamPcm: true }, { deviceId: device.deviceId, ...edgeOf(req) });
       }
     }
     throw new HttpError(404, 'not_found', 'Unknown speech operation');

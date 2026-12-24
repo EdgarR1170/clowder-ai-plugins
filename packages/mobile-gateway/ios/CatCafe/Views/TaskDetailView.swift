@@ -114,7 +114,7 @@ private struct TaskSummaryRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 11) {
-            TaskStatusIndicator(status: task.status)
+            TaskStatusIndicator(status: task.status, needsMe: task.needsMe)
                 .padding(.top, 3)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -124,8 +124,10 @@ private struct TaskSummaryRow: View {
                         .foregroundStyle(Palette.ink)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1) // two pills leave less room: it wraps rather than ends in "…"
                     Spacer(minLength: 4)
-                    TaskStatusPill(status: task.status, label: task.statusLabel)
+                    TaskStatusPill(status: task.status, label: task.statusLabel, needsMe: task.needsMe)
                 }
 
                 if !task.plan.isEmpty {
@@ -162,7 +164,7 @@ private struct TaskSummaryRow: View {
         .background(Palette.canvas, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(task.status == .awaitingReview ? Palette.amberBorder : Palette.hairline)
+                .strokeBorder(task.needsMe ? Palette.amberBorder : Palette.hairline)
         )
     }
 }
@@ -227,7 +229,7 @@ struct TaskDetailView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         headerSection(task)
                         if task.status != .done && task.status != .cancelled, let blocker = task.blocker, !blocker.isEmpty {
-                            blockerCard(blocker)
+                            blockerCard(blocker, needsMe: task.needsMe)
                         }
                         if !task.steps.isEmpty {
                             stepsSection(task)
@@ -322,7 +324,7 @@ struct TaskDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
-                TaskStatusPill(status: task.status, label: task.statusLabel)
+                TaskStatusPill(status: task.status, label: task.statusLabel, needsMe: task.needsMe)
                 if let cat = task.ownerCat {
                     AvatarView(cat: cat, size: 18, ring: false)
                 }
@@ -354,16 +356,17 @@ struct TaskDetailView: View {
         return parts.joined(separator: " · ")
     }
 
-    private func blockerCard(_ blocker: String) -> some View {
+    /// Why it does not go on. Only what waits on him is lit; the rest waits on a cat or on something outside.
+    private func blockerCard(_ blocker: String, needsMe: Bool) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "hand.raised.fill")
+            Image(systemName: needsMe ? "hand.raised.fill" : "pause.circle")
                 .font(.system(size: 14))
-                .foregroundStyle(Palette.waitingDot)
+                .foregroundStyle(needsMe ? Palette.waitingDot : Palette.criticalText)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
-                Text("需要你确认")
+                Text(app.todo.t(needsMe ? "scheduleCopy.needsJudgment" : "scheduleCopy.status.blocked"))
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.waitingLabel)
+                    .foregroundStyle(needsMe ? Palette.waitingLabel : Palette.criticalText)
                 Text(blocker)
                     .font(.system(size: 14))
                     .foregroundStyle(Palette.ink)
@@ -372,14 +375,16 @@ struct TaskDetailView: View {
         }
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.amberSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.amberBorder))
+        .background(needsMe ? Palette.amberSoft : Palette.canvas, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(needsMe ? Palette.amberBorder : Palette.hairline))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("taskBlocker")
     }
 
     private func stepsSection(_ task: TaskDetail) -> some View {
         let steps = task.steps
-        // Duet-aligned awaiting-review pattern: fold earlier done steps so the owner's eye lands on what to verify now.
-        let foldEarlier = task.status == .awaitingReview && steps.count >= 3
+        // Waiting on him: fold the earlier steps so his eye lands on what to look at now.
+        let foldEarlier = task.needsMe && steps.count >= 3
         let earlierSteps = foldEarlier ? Array(steps.dropLast(1)) : []
         let highlightedSteps = foldEarlier ? Array(steps.suffix(1)) : steps
 
@@ -435,7 +440,6 @@ struct TaskDetailView: View {
                 }
 
                 let isTerminal = task.status == .done || task.status == .cancelled
-                let isAwaitingReview = task.status == .awaitingReview
                 let shownList = remainingStepsExpanded ? highlightedSteps : visibleNonFolded
                 ForEach(Array(shownList.enumerated()), id: \.offset) { idx, step in
                     if idx > 0 {
@@ -445,7 +449,7 @@ struct TaskDetailView: View {
                         step: step,
                         emphasized: !isTerminal && (foldEarlier || step.status == .doing),
                         isTerminal: isTerminal,
-                        isAwaitingReview: isAwaitingReview
+                        needsMe: task.needsMe
                     )
                 }
 
@@ -531,7 +535,7 @@ struct TaskDetailView: View {
     }
 
     private func acceptActionSection(_ task: TaskDetail) -> some View {
-        let primaryHighlight = task.status == .awaitingReview
+        let primaryHighlight = task.needsMe
         return Button {
             Task { await performAccept() }
         } label: {
@@ -740,7 +744,7 @@ private struct TaskStepRow: View {
     let step: TaskStep
     let emphasized: Bool
     var isTerminal: Bool = false
-    var isAwaitingReview: Bool = false
+    var needsMe: Bool = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -754,7 +758,7 @@ private struct TaskStepRow: View {
                 if !isTerminal, let note = step.note, !note.isEmpty {
                     Text(note)
                         .font(.system(size: 12.5))
-                        .foregroundStyle(Palette.waitingLabel)
+                        .foregroundStyle(needsMe ? Palette.waitingLabel : Palette.criticalText)
                 }
             }
             Spacer(minLength: 0)
@@ -773,7 +777,7 @@ private struct TaskStepRow: View {
                 .foregroundStyle(Palette.success)
         case .doing:
             Circle()
-                .fill(isAwaitingReview ? Palette.waitingDot : Palette.info)
+                .fill(needsMe ? Palette.waitingDot : Palette.info)
                 .frame(width: 10, height: 10)
                 .padding(3)
         case .todo:
@@ -787,11 +791,14 @@ private struct TaskStepRow: View {
 
 private struct TaskStatusIndicator: View {
     let status: TaskStatusKind
+    let needsMe: Bool
 
     var body: some View {
         switch status {
-        case .awaitingReview:
+        case _ where needsMe:
             Circle().fill(Palette.waitingDot).frame(width: 9, height: 9)
+        case .blocked:
+            Circle().fill(Palette.critical).frame(width: 9, height: 9)
         case .doing:
             Circle().fill(Palette.info).frame(width: 9, height: 9)
         case .done:
@@ -804,12 +811,23 @@ private struct TaskStatusIndicator: View {
     }
 }
 
+/// The task's own state in the desktop's words; what waits on him is said beside it, not in its place.
 private struct TaskStatusPill: View {
+    @Environment(AppModel.self) private var app
     let status: TaskStatusKind
     let label: String
+    let needsMe: Bool
 
     var body: some View {
-        Text(displayLabel)
+        HStack(spacing: 5) {
+            if needsMe { pill(app.todo.t("scheduleCopy.needsJudgment"), Palette.waitingLabel, Palette.amberSoft) }
+            pill(words, foreground, background)
+        }
+        .fixedSize()
+    }
+
+    private func pill(_ text: String, _ foreground: Color, _ background: Color) -> some View {
+        Text(text)
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(foreground)
             .padding(.horizontal, 8)
@@ -817,21 +835,17 @@ private struct TaskStatusPill: View {
             .background(background, in: Capsule())
     }
 
-    private var displayLabel: String {
-        if !label.isEmpty { return label }
+    /// The desktop has no word for one he stopped, nor for a state newer than this app: the gateway's label then.
+    private var words: String {
         switch status {
-        case .awaitingReview: return "等你看"
-        case .doing: return "进行中"
-        case .todo: return "待开始"
-        case .done: return "已完成"
-        case .cancelled: return "已停下"
-        case .unknown(let raw): return raw
+        case .todo, .doing, .blocked, .done: app.todo.t("scheduleCopy.status.\(status.rawValue)")
+        case .cancelled, .unknown: label.isEmpty ? status.rawValue : label
         }
     }
 
     private var foreground: Color {
         switch status {
-        case .awaitingReview: Palette.waitingLabel
+        case .blocked: Palette.criticalText
         case .doing: Palette.infoText
         case .done: Palette.successText
         case .cancelled: Palette.muted
@@ -841,7 +855,7 @@ private struct TaskStatusPill: View {
 
     private var background: Color {
         switch status {
-        case .awaitingReview: Palette.amberSoft
+        case .blocked: Palette.criticalSoft
         case .doing: Palette.infoSoft
         case .done: Palette.success.opacity(0.12)
         default: Palette.surface2

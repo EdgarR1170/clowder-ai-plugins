@@ -3,9 +3,25 @@ import { spawnSync } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { collectPublishPackageDirectories, readRegistryIntegrity } from './registry-publish-compatibility.mjs';
+import { FORMER_REPOSITORY, PACKAGE_REPOSITORY_URL, REPOSITORY } from './repository-identity.mjs';
 
 const workflowPath = '.github/workflows/contract-ci.yml';
-const receipt = /^https:\/\/github\.com\/zts212653\/clowder-ai-plugins\/actions\/runs\/[1-9][0-9]*(?:\/attempts\/[1-9][0-9]*)?$/u;
+// Runs from before the rename are still this repository's own runs.
+const receipt = new RegExp(`^https://github\\.com/(?:${REPOSITORY}|${FORMER_REPOSITORY})/actions/runs/[1-9][0-9]*(?:/attempts/[1-9][0-9]*)?$`, 'u');
+
+/** Fails before merge what npm would otherwise refuse while publishing from main. */
+export async function assertVersionRepositories({ directories, readManifest, readBaseManifest }) {
+  const released = [];
+  for (const directory of directories) {
+    const manifest = await readManifest(directory);
+    const base = await readBaseManifest(directory);
+    if (base?.version === manifest.version) continue;
+    assert.equal(manifest.repository?.url, PACKAGE_REPOSITORY_URL,
+      `${directory}: ${manifest.version} is a new version, so set repository.url to ${PACKAGE_REPOSITORY_URL}`);
+    released.push(directory);
+  }
+  return released;
+}
 
 export async function assertPublicationReadiness({ currentDirectories, baseDirectories, records, readManifest,
   newPublicDirectories = [], registryIntegrity = readRegistryIntegrity }) {
@@ -25,7 +41,7 @@ export async function assertPublicationReadiness({ currentDirectories, baseDirec
       `${directory}: first publication is not verified against the exact registry identity`);
     const publisher = record.trustedPublisher;
     assert.ok(publisher, `${directory}: package-level trust needs its actual verification receipt`);
-    assert.equal(publisher.repository, 'zts212653/clowder-ai-plugins', 'Trusted Publisher repository mismatch');
+    assert.equal(publisher.repository, REPOSITORY, 'Trusted Publisher repository mismatch');
     assert.equal(publisher.workflow, 'contract-ci.yml', 'Trusted Publisher workflow mismatch');
     assert.equal(publisher.environment, null, 'Trusted Publisher environment must remain empty');
     assert.ok(Array.isArray(publisher.permissions) && publisher.permissions.includes('createPackage')
@@ -62,11 +78,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     assert.equal(document.schemaVersion, 1); assert.ok(Array.isArray(document.packages));
     records = document.packages;
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const currentDirectories = collectPublishPackageDirectories(await readFile(workflowPath, 'utf8'));
+  const readManifest = async directory => JSON.parse(await readFile(`${directory}/package.json`, 'utf8'));
   const additions = await assertPublicationReadiness({
-    currentDirectories: collectPublishPackageDirectories(await readFile(workflowPath, 'utf8')),
+    currentDirectories,
     baseDirectories: collectPublishPackageDirectories(base.stdout), records,
     newPublicDirectories,
-    readManifest: async directory => JSON.parse(await readFile(`${directory}/package.json`, 'utf8')),
+    readManifest,
   });
-  console.log(`Publication readiness checked before merge: ${additions.length} new publication entries.`);
+  const released = await assertVersionRepositories({ directories: currentDirectories, readManifest,
+    readBaseManifest: async directory => {
+      if (!oldManifests.has(`${directory}/package.json`)) return undefined;
+      const shown = spawnSync('git', ['show', `${args[1]}:${directory}/package.json`], { encoding: 'utf8' });
+      assert.equal(shown.status, 0, shown.stderr);
+      return JSON.parse(shown.stdout);
+    } });
+  console.log(`Publication readiness checked before merge: ${additions.length} new publication entries, ${released.length} new versions.`);
 }

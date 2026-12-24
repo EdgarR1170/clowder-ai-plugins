@@ -34,7 +34,7 @@ test('a phone whose event stream closed in the background: focus is released and
   await call(g.port, 'POST', '/v1/focus', { key: g.key, body: { conversationId: LEARN } });
   await until(async () => (await g.upstream.roomSize(`thread:${LEARN}`)) > 0);
   const stream = events(g.port, g.key);
-  await new Promise((r) => setTimeout(r, 120));
+  await stream.opened;
   stream.close(); // the app went to the background or disconnected: its event stream closed, releasing focus
   const unseen = msg(LEARN, 'opus55', Date.now(), { content: '示例：手机在后台时到达' });
   g.upstream.state.messages.get(LEARN)!.push(unseen);
@@ -306,7 +306,7 @@ test('phoneFocused reflects only iPhone foreground focus on conversation detail 
   await until(async () => (await g.upstream.roomSize(`thread:${PLAIN}`)) > 0);
   const watchStream = events(g.port, watchKey);
   t.after(() => watchStream.close());
-  await new Promise((r) => setTimeout(r, 100));
+  await watchStream.opened;
 
   const detailWatchOnly = await call(g.port, 'GET', `/v1/conversations/${PLAIN}`, { key: watchKey });
   assert.equal(detailWatchOnly.status, 200);
@@ -414,13 +414,13 @@ test('phone disconnecting offline reclaims phoneFocused while overlapping reconn
     watchStream.close();
     phoneStream1.close();
   });
-  await new Promise((r) => setTimeout(r, 120));
+  await Promise.all([watchStream.opened, phoneStream1.opened]);
   assert.equal((await call(g.port, 'GET', `/v1/conversations/${PLAIN}`, { key: watchKey })).body.phoneFocused, true);
 
   // Overlapping reconnect: S2 attaches before S1 closes -> closing S1 must keep phoneFocused true.
   const phoneStream2 = events(g.port, g.key);
   t.after(() => phoneStream2.close());
-  await new Promise((r) => setTimeout(r, 120));
+  await phoneStream2.opened;
   phoneStream1.close();
   await new Promise((r) => setTimeout(r, 150));
   assert.equal((await call(g.port, 'GET', `/v1/conversations/${PLAIN}`, { key: watchKey })).body.phoneFocused, true);

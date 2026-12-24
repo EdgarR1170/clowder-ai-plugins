@@ -125,7 +125,8 @@ test('phone dictation: when the phone hangs up mid-transcription, the request to
 
 test('phone dictation: a window the phone gave up on is never answered, and the hang-up listener is removed', async () => {
   const device = { platform: 'ios' } as DeviceRecord;
-  const phoneRequest = () => Object.assign(Readable.from([Buffer.from(JSON.stringify({ audio: 'UklGRg==' }))]), { method: 'POST' });
+  const phoneRequest = () =>
+    Object.assign(Readable.from([Buffer.from(JSON.stringify({ audio: 'UklGRg==' }))]), { method: 'POST', headers: { 'content-type': 'application/json' } });
   const phoneResponse = () => {
     const res = Object.assign(new EventEmitter(), { writableEnded: false, headersSent: false, writes: 0 });
     const write = () => {
@@ -138,6 +139,7 @@ test('phone dictation: a window the phone gave up on is never answered, and the 
     let seen: AbortSignal | undefined;
     const s = {
       webBase: 'https://127.0.0.1:3003',
+      log: () => {},
       upstream: {
         json: (_method: string, _path: string, _body: unknown, _headers: unknown, signal?: AbortSignal) => {
           seen = signal;

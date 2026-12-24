@@ -54,7 +54,7 @@ test('gateway end to end against a fake Cat Café', async (t) => {
     assert.equal(res.status, 200);
     const home = res.body;
     const expected = fixture('home.json');
-    const strip = (h: any) => ({ ...h, talking: [], stars: [], waiting: [], stale: [], quiet: [] });
+    const strip = (h: any) => ({ ...h, talking: [], stars: [], waiting: [] });
     assertSameShape(strip(home), strip(expected), '$', OPTIONAL);
     const convSlot = expected.talking.find((s: any) => s.kind === 'conversation');
     const groupSlot = expected.talking.find((s: any) => s.kind === 'group');
@@ -69,9 +69,6 @@ test('gateway end to end against a fake Cat Café', async (t) => {
       for (const k of star.kids) assertSameShape(k, kid, '$.stars.kids');
     }
     for (const w of home.waiting) assertSameShape(w, expected.waiting[0], '$.waiting', HOME_OPTIONAL);
-    assert.deepEqual(home.stale.map((w: any) => [w.id, w.conversationName, w.staleSince]), [['wait_demo_old', '没人说话的线', now - 2 * DAY]]);
-    for (const w of home.stale) assertSameShape(w, expected.stale[0], '$.stale', HOME_OPTIONAL);
-    for (const w of home.quiet) assertSameShape(w, expected.quiet[0], '$.quiet', HOME_OPTIONAL);
     assert.deepEqual(home.stars.map((c: any) => [c.id, c.name, c.presentation, c.homePinned, c.folded]), [
       [MAIN, '家里的大事', 'lead', true, false],
       [LEARN, '示例模型优化', 'lead', false, false],
@@ -147,7 +144,7 @@ test('gateway end to end against a fake Cat Café', async (t) => {
   await t.test('live: home rows always get messages, others only when open; delta then the final message', async () => {
     await until(async () => (await upstream.roomSize(`thread:${LEARN}`)) > 0 && (await upstream.roomSize(`thread:${PLAIN}`)) > 0);
     const sse = events(port, key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
     // Nobody has PLAIN open: its new reply is not pushed as a message.
     upstream.state.messages.get(PLAIN)!.push(msg(PLAIN, 'opus55', Date.now(), { content: '示例：后台的回话' }));
     upstream.io.to(`thread:${PLAIN}`).emit('agent_message', { type: 'done', catId: 'opus55', threadId: PLAIN, isFinal: true });
@@ -257,7 +254,7 @@ test('gateway end to end against a fake Cat Café', async (t) => {
 
   await t.test('an API restart re-sessions, rejoins the home-row rooms and tells phones to reset', async () => {
     const sse = events(port, key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
     upstream.restart();
     await sse.waitFor((e) => e.event === 'reset', 10_000);
     await until(async () => (await upstream.roomSize(`thread:${OLD_LEAD}`)) > 0, 10_000);

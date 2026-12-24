@@ -56,7 +56,8 @@ export async function waitFor(predicate, { timeoutMs = 10_000, intervalMs = 100 
  */
 export async function createHarness(t, { helper, plans, fixture, env = {}, launch = {}, readOnly = false }) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'codeagent-fixture-')));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  // Windows keeps the working directory of a killed process busy for a moment after the process is gone.
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const workspace = join(root, 'workspace');
   const profileHome = join(root, 'profile');
   await Promise.all([mkdir(workspace, { recursive: true }), mkdir(join(profileHome, '.cac'), { recursive: true })]);

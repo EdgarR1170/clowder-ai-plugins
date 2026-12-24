@@ -1,5 +1,5 @@
 // F336 Phase C: the living body's world, mounted on the body window's full-work-area canvas.
-// Seam: `mount(canvas, host, {data, atlasUrls})`. The engine is 小导演 (engine.mjs + brain.mjs, 12-15: Landy 12-08 「直接迁移成
+// Seam: `mount(canvas, host, {data, atlasUrls})`. The engine is 小导演 (engine.mjs + brain.mjs, 12-15: the owner 12-08 「直接迁移成
 // 我们的猫猫球」; it replaced the 11-16 card engine), run on an engine clock that stops while the window is hidden. Each animation frame steps him, but the canvas is repainted only when what it shows changes; the
 // clickable region and the anchor go to the host client, which sends them only when they change. A semantic moment
 // (createDirectorWatch) reports the scene at once; a context click on him opens the ordinary companion menu. The owner's 自主活动

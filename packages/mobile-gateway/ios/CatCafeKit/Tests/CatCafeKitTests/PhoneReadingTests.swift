@@ -31,6 +31,20 @@ final class PhoneReadingTests: XCTestCase {
         }
     }
 
+    func testOnlyAnAtFromTheConversationInViewIsLeftOut() throws {
+        func row(_ kind: String, _ group: String, thread: String) throws -> OwnerAttentionItem {
+            let json = #"{"id":"\#(kind)-\#(thread)","kind":"\#(kind)","group":"\#(group)","version":"v1","threadId":"\#(thread)"}"#
+            return try JSONDecoder().decode(OwnerAttentionItem.self, from: Data(json.utf8))
+        }
+        XCTAssertTrue(try row("mention", "mentions", thread: "a").isMention(in: "a"))
+        XCTAssertTrue(try row("mention", "stale_mentions", thread: "a").isMention(in: "a"))
+        XCTAssertFalse(try row("mention", "mentions", thread: "b").isMention(in: "a"), "another conversation's @ stays")
+        XCTAssertFalse(try row("mention", "mentions", thread: "a").isMention(in: nil), "nothing in view: everything stays")
+        for kind in ["decision", "draft", "reminder"] {
+            XCTAssertFalse(try row(kind, "decisions", thread: "a").isMention(in: "a"), "\(kind) stays")
+        }
+    }
+
     func testAttentionOnlyAnnouncesNewAsksAndPendingDecisionsOnce() throws {
         func row(_ id: String, _ group: String = "mentions", kind: String = "mention") throws -> OwnerAttentionItem {
             let json = #"{"id":"\#(id)","kind":"\#(kind)","group":"\#(group)","version":"v1","ask":"Open this"}"#

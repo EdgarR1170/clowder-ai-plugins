@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMobileGatewayPlugin } from '../src/index.ts';
 import { hostStar, startFakeUpstream, type FakeState } from './fake-upstream.ts';
+import type { Logger } from '../src/state/schedule.ts';
 import { memoryStorage, silentLog } from './helpers.ts';
 
 export const MIN = 60_000;
@@ -25,9 +26,9 @@ export const TEAM_A = 'thread_demo_team_a';
 export const TEAM_B = 'thread_demo_team_b';
 export const PLAIN = 'thread_demo_plain';
 export const QUIET = 'thread_demo_quiet'; // nobody talks here, a folded star: its room is joined only while a device has it open
-export const OPTIONAL = new Set(['bodyPositions', 'executionId', 'invocationId', 'key', 'model', 'tone', 'fields', 'links', 'actions', 'resolution', 'conversationId', 'messageId', 'groupId', 'cat', 'defaultRecipients']);
+export const OPTIONAL = new Set(['bodyPositions', 'replyTurn', 'meta', 'executionId', 'invocationId', 'key', 'model', 'tone', 'fields', 'links', 'actions', 'resolution', 'conversationId', 'messageId', 'groupId', 'cat', 'defaultRecipients']);
 /** Home's own objects: only a status's run ids, active cat and key, and a cat's model, may be missing. */
-export const HOME_OPTIONAL = new Set(['executionId', 'invocationId', 'key', 'model', 'cat', 'after', 'ask', 'judgement']);
+export const HOME_OPTIONAL = new Set(['executionId', 'invocationId', 'key', 'model', 'cat', 'after', 'ask', 'sourceHash']);
 
 let seq = 0;
 export function msg(threadId: string, kind: 'owner' | string, at: number, extra: Record<string, unknown> = {}) {
@@ -153,19 +154,16 @@ export function state(): FakeState {
         },
         { id: 'wait_demo_learn', kind: 'approval', threadId: LEARN, messageId: 'msg_demo_card', catId: 'gemini-neon', line: '示例：收进总账吗', text: '示例：收进总账吗？', at: now - 8 * MIN },
       ],
-      stale: [
-        { id: 'wait_demo_old', kind: 'mention', threadId: QUIET, messageId: 'msg_demo_old_ask', catId: 'opus55', line: '示例：这个还要吗', text: '示例：这个还要吗？', at: now - 9 * DAY, staleSince: now - 2 * DAY },
-      ],
     },
     cancel: () => ({ status: 200, body: { ok: true, cancelled: true } }),
   };
 }
 
-export async function boot(fake: FakeState) {
+export async function boot(fake: FakeState, options: { log?: Logger } = {}) {
   const upstream = await startFakeUpstream(fake);
   const dataPath = await mkdtemp(join(tmpdir(), 'mg-int-'));
   const storage = memoryStorage();
-  const host = { dataPath, storage, config: { get: async () => undefined }, log: silentLog };
+  const host = { dataPath, storage, config: { get: async () => undefined }, log: options.log ?? silentLog };
   // CI has no sips: the "thumbnail" here is the image itself.
   const definition = createMobileGatewayPlugin({ upstreamBase: upstream.url, webBase: upstream.url, bindHost: '127.0.0.1', listenPort: 0, resizeAvatar: async (image) => image }).create();
   const settings = definition.settings(host);
