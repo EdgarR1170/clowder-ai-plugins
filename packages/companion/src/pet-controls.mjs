@@ -4,7 +4,7 @@ export function bindPetControls(client, {
 }) {
   const $ = id => document.getElementById(id);
   const body = $('pet');
-  const panelIds = ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'transcript', 'settings'];
+  const panelIds = ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'home', 'transcript', 'settings'];
   const callBubble = $('call-bubble');
   const managedIds = [...panelIds, 'call-bubble'];
   const desiredSizes = new WeakMap();
@@ -131,7 +131,7 @@ export function bindPetControls(client, {
     if (kind === 'write' || kind === 'history') { action(kind); void show('chat'); return; }
     if (kind === 'transcript') { void show('transcript'); return; }
     if (kind === 'settings') { void show('settings'); return; }
-    if (kind === 'decisions') { void show('decisions'); return; }
+    if (kind === 'decisions' || kind === 'home') { void show(kind); return; }
     if (kind === 'dismiss') { void show('none'); return; }
     action(kind, button);
   });

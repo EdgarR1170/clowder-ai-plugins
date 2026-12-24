@@ -18,7 +18,7 @@ renderer assets; it never mints handles and never reads ambient Host state.
 
 There is one cat on the desktop: the living Xianxian, who walks, loafs and sleeps by himself
 and is not dragged about. Click him for his card (voice, listen only, chat, to-do,
-settings, hiding); during a call the first click unfolds the call controls and captions
+happening now, settings, hiding); during a call the first click unfolds the call controls and captions
 and the next one opens the card. Right-click offers him a toy, and the last row there is
 the card too. Escape folds a panel without ending the conversation or clearing its draft.
 
@@ -37,7 +37,9 @@ configured duty cat, ordinary message routing and idempotency. The small history
 view reads a bounded recent subset; **Full conversation** opens the canonical conversation.
 No second transcript database, credentials or selectable Host identity live here.
 The to-do panel is the Host's own mailbox, the same one as on the web, so a card can be
-edited and decided there. The Host draws it; the package reads only the count.
+edited and decided there. Happening now is the Host's own home: who is at work in every
+project, background and scheduled work, and recent works. The Host draws both; the package
+reads only the counts.
 When the Host supplies a valid per-message identity snapshot, each history row
 keeps its real author while separately showing the partner, Live carrier and
 deep cat saved with that message. Legacy rows omit this context instead of

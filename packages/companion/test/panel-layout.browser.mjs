@@ -222,7 +222,7 @@ test('a watcher delivery keeps the sketch geometry, pauses its ring on hover and
       kind: 'desk.settle', scopeRef: 'preview-desk', deliveryRef: 'preview-delivery-single', action: 'dismiss',
     });
     assert.deepEqual(await page.evaluate(() => window.__requestKinds.filter(kind =>
-      ['prepare', 'audio.connect', 'screen.pick', 'conversation.open', 'work.open'].includes(kind))), [],
+      ['prepare', 'audio.connect', 'screen.pick', 'conversation.open'].includes(kind))), [],
     'a desk delivery never starts media or navigation by itself');
   } finally {
     await page.close();
@@ -567,13 +567,11 @@ test('meeting status keeps the longest state phrase whole and truncates only its
   }
 });
 
-test('compact call journey keeps badge, chat, unread, card controls and work truth usable', async () => {
+test('compact call journey keeps badge, chat, unread, card controls and the home line usable', async () => {
   const page = await openPreview({ width: 460, height: 720 });
   try {
     await page.click('#pet');
-    await page.waitForFunction(() => !document.getElementById('work-overview').hidden);
-    assert.equal(await page.locator('#work-active-list .work-overview-row').count(), 1);
-    assert.equal(await page.locator('#work-delivery-list .work-overview-row').count(), 1);
+    await page.waitForFunction(() => document.getElementById('menu-home-count').textContent === '1 项待看 · 9 在干活');
 
     await page.click('#menu-size-toggle');
     await page.waitForFunction(() => document.getElementById('anchor').dataset.ballSize === '43');
@@ -1173,7 +1171,7 @@ test('settings-invalidated applies the owner\'s newly saved size with the panel 
   const page = await openPreview();
   try {
     await page.waitForFunction(() => document.getElementById('anchor').dataset.ballSize === '72');
-    const panels = ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'transcript', 'settings'];
+    const panels = ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'home', 'transcript', 'settings'];
     const closed = () => page.evaluate(ids => ids.filter(id => !document.getElementById(id).hidden), panels);
     assert.deepEqual(await closed(), []);
     assert.equal(await page.evaluate(() => document.getElementById('anchor').getBoundingClientRect().width), 120);
@@ -1270,7 +1268,7 @@ test('settings-invalidated: a read that fails once is read again after its backo
     assert.equal(kinds.filter(kind => kind === 'settings.read').length, 2, kinds.join());
     assert.deepEqual(kinds.filter(kind => !SAFE_KINDS.includes(kind)), [], kinds.join());
     assert.deepEqual(await page.evaluate(ids => ids.filter(id => !document.getElementById(id).hidden),
-      ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'transcript', 'settings']), [], 'no panel opened');
+      ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'home', 'transcript', 'settings']), [], 'no panel opened');
   } finally {
     await page.close();
   }

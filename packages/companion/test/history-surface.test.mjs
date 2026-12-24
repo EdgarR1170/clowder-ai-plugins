@@ -13,7 +13,7 @@ import { CatStill, LIVING_SKIN } from '../src/cat-still.mjs';
 import { currentCompanionIdentity } from '../src/companion-identity.mjs';
 import { FoldedChatUnread } from '../src/chat-unread.mjs';
 import { COMPACT_BALL_SIZE, compactSizeAction } from '../src/compact-size.mjs';
-import { WorkOverviewView } from '../src/work-overview.mjs';
+import { HomeLine, homeLine, layoutHome } from '../src/home-line.mjs';
 import { MeetingStatus, meetingPresentation, renderMeetingStatus } from '../src/meeting-state.mjs';
 import { VisibleTextPresentation } from '../src/visible-text-receipt.mjs';
 import { ConversationHistory } from '../src/conversation-history.mjs';
@@ -76,11 +76,7 @@ function fixture() {
   let decisions = async (offset, limit) => ({ kind: 'decisions', status: 'available', approvalCount: 0,
     needsMeCount: 0, otherNeedsMeCount: 0, approvals: [], otherNeedsMe: [],
     page: { offset, limit, hasMoreApprovals: false, hasMoreNeedsMe: false } });
-  let work = async () => ({ kind: 'work', v: 1, status: 'unavailable', observedAt: 1,
-    scope: { kind: 'current-project', label: 'Cat Café' }, coverage: [
-      { source: 'tasks', status: 'unavailable' }, { source: 'messages', status: 'unavailable' },
-      { source: 'artifacts', status: 'unavailable' },
-    ], active: [], recentDeliveries: [] });
+  let home = async () => ({ kind: 'home', working: 0, needsLook: 0 });
   let settings = { kind: 'settings', status: 'available', values: {
     dutyCatProfileId: 'fable-5', skin: 'xianxian-codex', ballSize: 72, behaviorEnabled: true,
     appAssistEnabled: false,
@@ -143,8 +139,6 @@ function fixture() {
       return draftState.submissions.find(value => value.clientMessageId === clientMessageId)?.receipt
         ?? { kind: 'delivery', v: 2, delivery: 'unconfirmed', clientMessageId, messageId: null, callId: null };
     },
-    readWork: () => { calls.push('work-read'); return work(); },
-    openWork: async entryRef => { calls.push(`work-open:${entryRef}`); return { kind: 'navigation', delivery: 'applied' }; },
     readDecisions: (offset, limit) => decisions(offset, limit),
     readConversationPage: async (options = {}) => {
       historyReads.push({ ...options });
@@ -198,11 +192,11 @@ function fixture() {
   node('lite-call-message');
   node('transcript');
   node('decisions');
-  runInNewContext(source.replace(/^import .*;\n/gm, ''), { document, window: { clowderCompanion: {}, addEventListener() {} },
-    createCompanionClient: () => client, bindPetControls: (_client, callbacks) => { onControls = callbacks; return controls; },
+  runInNewContext(source.replace(/^import .*;\n/gm, ''), { document, window: { clowderCompanion: { request: async command => { calls.push(['host', command]); return home(command); } }, addEventListener() {} },
+    createCompanionClient: () => client, bindPetControls: (placement, callbacks) => { onControls = callbacks; controls.placement = placement; return controls; },
     CompanionConversation, TranscriptView, CallTranscriptView, SettingsView, RecentBubble, CatStill, LIVING_SKIN, VoicePeer, ScreenShare,
     DecisionPanel, nativeWorkLabel, currentCompanionIdentity,
-    FoldedChatUnread, COMPACT_BALL_SIZE, compactSizeAction, WorkOverviewView, MeetingStatus, meetingPresentation, renderMeetingStatus,
+    FoldedChatUnread, COMPACT_BALL_SIZE, compactSizeAction, HomeLine, layoutHome, MeetingStatus, meetingPresentation, renderMeetingStatus,
     VisibleTextPresentation, CallControlsPresentation, CallDuration, AppAssistController, bindAppAssistCountdown,
     DeskDeliveryController, DeskDeliveryView,
     ConversationHistory, ReplyLetterController, ReplyLetterView, HostConversationDraft, ConversationSurface,
@@ -212,7 +206,7 @@ function fixture() {
   return { calls, historyReads, nodes, controls, action: kind => onControls.action(kind), start: () => onControls.action('begin'), voice: event => onVoice(event),
     tick: () => monitors.forEach(callback => callback()), receive: event => receive(event), share: value => shareState(value),
     history: callback => { history = callback; }, transcript: callback => { callTranscript = callback; }, decisions: callback => { decisions = callback; },
-    work: callback => { work = callback; },
+    home: callback => { home = callback; },
     text: callback => { textSender = callback; }, body: callback => { bodyReader = callback; },
     draft: value => { draftState = value; },
     settingsRead: callback => { settingsReader = callback; }, settingsUpdate: callback => { settingUpdate = callback; },
@@ -888,29 +882,26 @@ test('settings-invalidated keeps a persona tone being typed and still applies ev
   assert.deepEqual(sizeWrites().map(call => call[2]), [150, 60, 101], 'a keyboard step still commits at once');
 });
 
-test('the card renders bounded partial work truth and opens only its opaque entry', async () => {
+test('the card says in one line what is going on at home', () => {
+  assert.equal(homeLine({ kind: 'home', working: 9, needsLook: 0 }).text, '9 在干活');
+  assert.equal(homeLine({ kind: 'home', working: 8, needsLook: 1 }).text, '1 项待看 · 8 在干活');
+  assert.deepEqual(homeLine({ kind: 'home', working: 0, needsLook: 0 }), { text: '都歇着', idle: true });
+  assert.deepEqual(homeLine({ kind: 'error', code: 'unavailable' }), { text: '—', idle: true }, 'unread is not at rest');
+});
+
+test('opening the card reads the line from the Host, and the home page takes the Host panel', async () => {
   const f = fixture(); await flush();
-  f.work(async () => ({
-    kind: 'work', v: 1, status: 'partial', observedAt: 1,
-    scope: { kind: 'current-project', label: 'Cat Café' },
-    coverage: [
-      { source: 'tasks', status: 'available' }, { source: 'messages', status: 'available' },
-      { source: 'artifacts', status: 'partial' },
-    ],
-    active: [{ entryRef: 'work-one', title: '桌面猫中断后的恢复', actor: null, activity: 'working',
-      taskId: 'task-1', homeThreadId: 'thread-1', sourceRef: 'task:task-1', updatedAt: 1 }],
-    recentDeliveries: [{ entryRef: 'delivery-one', title: '主页北极星稿 1.6', taskId: null,
-      homeThreadId: 'thread-1', sourceRef: 'thread:thread-1#message-1', deliveredAt: 1,
-      artifact: { artifactId: 'artifact-1', version: '1.6', versionState: 'current' } }],
-  }));
+  f.home(async command => command.kind === 'home.read'
+    ? { kind: 'home', working: 9, needsLook: 0 } : { kind: 'layout', panel: {}, pet: {} });
   await f.controls.show('menu'); await flush();
-  assert.equal(f.nodes.get('work-overview').hidden, false);
-  assert.equal(f.nodes.get('work-active-list').children[0].children[0].textContent, '桌面猫中断后的恢复');
-  assert.equal(f.nodes.get('work-active-list').children[0].children[1].textContent, '正在工作');
-  assert.equal(f.nodes.get('work-notice').textContent, '仅部分读取');
-  await f.nodes.get('work-active-list').children[0].onclick();
-  assert.ok(f.calls.includes('work-open:work-one'));
-  assert.equal(f.nodes.get('work-notice').textContent, '已打开原处');
+  assert.equal(f.nodes.get('menu-home-count').textContent, '9 在干活');
+  await f.controls.placement.layout('home', 440, 500);
+  assert.deepEqual({ ...f.calls.at(-1)[1] }, { kind: 'view.layout', panel: 'decisions', page: 'home', width: 440, height: 500 });
+  f.home(async () => { throw new Error('gone'); });
+  f.tick(); await flush();
+  assert.equal(f.nodes.get('menu-home-count').textContent, '—');
+  f.home(async () => ({ kind: 'error', code: 'invalid_request' }));
+  await assert.rejects(f.controls.placement.layout('home', 420, 500), { code: 'invalid_request' });
 });
 
 test('visible transcript return restores the same call bar from compact and expanded subtitles', async () => {

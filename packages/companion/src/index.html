@@ -100,17 +100,7 @@
         </div>
         <p id="menu-status" role="status" hidden></p>
         <button data-action="decisions"><span aria-hidden="true">◇</span><span>待办</span><span id="menu-pending" class="menu-status">—</span></button>
-        <div id="work-overview" class="work-overview" hidden>
-          <section id="work-active-section" class="work-overview-section" hidden>
-            <header><span>进行中的工作</span><small id="work-scope"></small></header>
-            <div id="work-active-list" class="work-overview-list"></div>
-          </section>
-          <section id="work-delivery-section" class="work-overview-section" hidden>
-            <header><span>最近交付</span></header>
-            <div id="work-delivery-list" class="work-overview-list"></div>
-          </section>
-          <p id="work-notice" role="status"></p>
-        </div>
+        <button id="menu-home" data-action="home"><span id="menu-home-dot" class="menu-home-dot" aria-hidden="true"></span><span>正在发生</span><span id="menu-home-count" class="menu-status">—</span></button>
         <button data-action="history"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg><span>打开聊天</span></button>
         <button id="menu-recall" data-action="recall" hidden><span aria-hidden="true">✦</span><span>重新叫他出来</span></button>
         <div id="menu-gifts" class="menu-gifts" role="group" aria-labelledby="menu-gifts-label" hidden>
@@ -223,8 +213,11 @@
       <div class="settings-notice-actions"><button id="settings-retry" type="button" hidden>重试</button><button id="settings-reread" type="button" hidden>重新读取</button></div>
     </section>
     <p id="announcement" class="sr-only" role="status"></p>
-    <section id="decisions" class="floating" aria-label="待办" hidden>
+    <section id="decisions" class="floating hub-page" aria-label="待办" hidden>
       <p id="decision-status">正在打开待办…<br>一直空着的话，关掉再点一次。</p>
+    </section>
+    <section id="home" class="floating hub-page" aria-label="正在发生" hidden>
+      <p>正在打开首页…<br>一直空着的话，关掉再点一次。</p>
     </section>
   </main>
   <script type="module" src="./surface.mjs"></script>

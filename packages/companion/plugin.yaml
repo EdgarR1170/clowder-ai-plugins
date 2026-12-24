@@ -1,6 +1,6 @@
 {
   "pluginId": "official.companion",
-  "version": "0.1.0-alpha.51",
+  "version": "0.1.0-alpha.52",
   "contractVersion": "0.1.0",
   "name": "猫猫球",
   "icon": {
@@ -96,7 +96,7 @@
       "bridgeVersion": "1.8.0",
       "surface": {
         "entrypoint": "renderer/index.html",
-        "integrity": "sha256-8TEA/fgVuTymx1nNR5wXw7bhj5N+z2p8SdzURkSnCk4="
+        "integrity": "sha256-DZmc4EBJ7/QORDKdLfHE6Eh++jSLoYfFudW2GYeB3W0="
       },
       "body": {
         "entrypoint": "renderer/body.html",

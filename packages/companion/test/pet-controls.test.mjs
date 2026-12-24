@@ -22,7 +22,7 @@ function fixture({ layout, changed = () => {} } = {}) {
       return { focus() {} };
     },
   });
-  for (const id of ['pet', 'anchor', 'actions', 'menu', 'chat', 'bubble', 'call-bubble', 'app-assist', 'desk', 'decisions', 'transcript', 'settings',
+  for (const id of ['pet', 'anchor', 'actions', 'menu', 'chat', 'bubble', 'call-bubble', 'app-assist', 'desk', 'decisions', 'home', 'transcript', 'settings',
     'message', 'call-message', 'settings-back']) nodes.set(id, node(id));
   const mutationObservers = [];
   const previous = { document: globalThis.document, window: globalThis.window,

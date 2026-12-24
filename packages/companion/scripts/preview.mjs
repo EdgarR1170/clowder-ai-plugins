@@ -173,11 +173,7 @@ export function fixture(skin, failure, pending = true, autoTranscript = true, ap
         ],page:{offset:command.offset,limit:command.limit,scope:'known_rows',hasMore:false}}:
         {kind:'decisions',status:'available',approvalCount:0,needsMeCount:0,otherNeedsMeCount:0,approvals:[],otherNeedsMe:[],
           page:{offset:command.offset,limit:command.limit,hasMoreApprovals:false,hasMoreNeedsMe:false}};
-      case 'work.read':return {kind:'work',v:1,status:'partial',observedAt:Date.now(),scope:{kind:'current-project',label:'Cat Café'},coverage:[
-        {source:'tasks',status:'available'},{source:'messages',status:'available'},{source:'artifacts',status:'partial'}],
-        active:[{entryRef:'preview_work_one',title:'F322 主页外壳 1.6 接线核对',actor:{catId:'codex-sol',displayName:'小太阳'},activity:'working',taskId:'task-preview',homeThreadId:'thread-preview',sourceRef:'task:task-preview',updatedAt:Date.now()}],
-        recentDeliveries:[{entryRef:'preview_delivery_one',title:'主页北极星稿 1.6',taskId:null,homeThreadId:'thread-preview',sourceRef:'thread:thread-preview#message-preview',deliveredAt:Date.now(),artifact:{artifactId:'artifact-preview',version:'1.6',versionState:'current'}}]};
-      case 'work.open':note('正式 Host 会按 opaque entryRef 打开原处；预览不持有私有地址。');return {kind:'navigation',delivery:'applied'};
+      case 'home.read':return {kind:'home',working:9,needsLook:1};
       case 'view.resize':parent.postMessage({kind:'resize',expanded:command.expanded},location.origin);return {kind:'ok'};
       case 'documents':allowed=command.allowed;phase='idle';return identity();
       case 'text': {

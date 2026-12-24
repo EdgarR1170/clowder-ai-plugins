@@ -14,7 +14,7 @@ import { nativeWorkLabel } from './native-work-label.mjs';
 import { currentCompanionIdentity } from './companion-identity.mjs';
 import { FoldedChatUnread } from './chat-unread.mjs';
 import { COMPACT_BALL_SIZE, compactSizeAction } from './compact-size.mjs';
-import { WorkOverviewView } from './work-overview.mjs';
+import { HomeLine, layoutHome } from './home-line.mjs';
 import { MeetingStatus, renderMeetingStatus } from './meeting-state.mjs';
 import { VisibleTextPresentation } from './visible-text-receipt.mjs';
 import { ConversationSurface } from './conversation-surface.mjs';
@@ -50,7 +50,7 @@ const foldedChatUnread = new FoldedChatUnread(count => {
 const catStill = new CatStill($('pet'), { changed: cat => { $('menu-recall').hidden = cat !== 'still'; } });
 let sharing = false, pendingScreen = false, transcriptLoading = false, previousPhase = 'idle';
 let appAssistOffer = null, deskPresentation = 'none';
-let settingsView, settingsValues, decisionPanel, workView, callControlsPresentation;
+let settingsView, settingsValues, decisionPanel, homeLine, callControlsPresentation;
 let previousControlPanel = 'none';
 // F229 stays quiet: a history ID change has no provenance for proactive text.
 // A desk delivery waits behind a call or an app-assist prompt; its countdown runs only while visible.
@@ -70,7 +70,12 @@ if (!window.clowderCompanion) {
     report: observation => client.observePresentation(observation),
     transcript, callTranscript, bubble, callBubble,
   });
-  const controls = bindPetControls(client, {
+  const hostRequest = command => window.clowderCompanion.request(command);
+  const placement = {
+    layout: (panel, width, height, call) => panel === 'home'
+      ? layoutHome(hostRequest, width, height) : client.layout(panel, width, height, call),
+  };
+  const controls = bindPetControls(placement, {
     activate: () => { const handled = callControlsPresentation?.activate() ?? false; if (handled) void controls.show('actions'); return handled; },
     escape: panel => callControlsPresentation?.escape(panel) ?? false,
     error: (error, context) => status(context?.panel === 'settings' && error?.code === 'invalid_request' ? '这个 Host 版本还不支持猫旁设置。原来的设置入口会继续保留。' : explainError(error)),
@@ -87,7 +92,7 @@ if (!window.clowderCompanion) {
       if (panel === 'transcript') void readCallTranscript();
       decisionPanel?.setOpen(panel === 'decisions');
       if (panel === 'settings') void settingsView?.open();
-      if (panel === 'menu') void workView?.load();
+      if (panel === 'menu') void homeLine?.load();
     },
     action(kind, button) {
       if (kind === 'write') {
@@ -343,11 +348,7 @@ if (!window.clowderCompanion) {
       if (sizeChanged) void controls.show(controls.panel);
     },
   });
-  workView = new WorkOverviewView({
-    document,
-    client,
-    changed: () => { if (controls.panel === 'menu') controls.remeasure?.(); },
-  });
+  homeLine = new HomeLine({ document, request: hostRequest });
   decisionPanel = new DecisionPanel({
     document,
     client,
@@ -381,10 +382,10 @@ if (!window.clowderCompanion) {
     if (event.kind === 'settings-invalidated') void settingsView.controller.invalidate();
   });
   const statusMonitor = setInterval(() => void conversation.refresh(), 1000), transcriptMonitor = setInterval(() => void readCallTranscript(), 1000);
-  const decisionMonitor = setInterval(() => void decisionPanel.read(), 15000), workMonitor = setInterval(() => { if (controls.panel === 'menu') void workView.load(); }, 15000);
+  const decisionMonitor = setInterval(() => void decisionPanel.read(), 15000), homeMonitor = setInterval(() => { if (controls.panel === 'menu') void homeLine.load(); }, 5000);
   void conversation.refresh(); conversationSurface.start(); void decisionPanel.read(); void settingsView.controller.load(); void controls.show('none');
   window.addEventListener('beforeunload', () => {
-    clearInterval(statusMonitor); clearInterval(transcriptMonitor); clearInterval(decisionMonitor); clearInterval(workMonitor); conversationSurface.close(); callControlsPresentation.close(); callDuration.close();
+    clearInterval(statusMonitor); clearInterval(transcriptMonitor); clearInterval(decisionMonitor); clearInterval(homeMonitor); conversationSurface.close(); callControlsPresentation.close(); callDuration.close();
     unsubscribe(); settingsView.controller.close(); appAssist.close(); desk.close(); visibleText.close(); catStill.close(); void conversation.end();
   });
 }

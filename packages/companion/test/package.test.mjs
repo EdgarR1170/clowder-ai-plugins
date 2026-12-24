@@ -62,8 +62,8 @@ test('the installable package declares one companion body and contains a closed 
     'ordinary card hiding must not be labelled as folding chat');
   assert.match(html.toString(), /id="menu-size-toggle"[^>]*data-action="size-toggle"/u,
     'the card must expose one-click compact sizing through the persisted setting');
-  assert.match(html.toString(), /id="work-overview"/u,
-    'the card must have a bounded current-project work and delivery surface');
+  assert.match(html.toString(), /id="menu-home"[^>]*data-action="home"/u,
+    'the card must say how much is going on at home and open it');
   assert.match(html.toString(), /id="call-transcript-log"[^>]*role="log"/u,
     'the installable renderer must contain the Host-bound transcript surface');
   assert.match(html.toString(), /<button id="transcript-return"[^>]*data-action="transcript-return"[^>]*>[\s\S]*?返回通话[\s\S]*?<\/button>/u,
