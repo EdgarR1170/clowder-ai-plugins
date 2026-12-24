@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Server as SocketServer } from 'socket.io';
+import { formBody, readForm, storeUploads, type FakeFile } from './fake-multipart.ts';
 
 /**
  * A tiny stand-in for the Cat Café API (REST + socket.io) with the shapes the gateway reads at 04099914;
@@ -14,10 +15,12 @@ export interface FakeState {
   executions: any[];
   groups: any[];
   cats: any[];
+  /** Custom desktop cat order (`GET /api/config/cat-order`). */
+  catOrder?: string[];
   /**
    * The body of `GET /api/home/constellation` (build stars with `hostStar`). Left out: the host's own
    * contract sample (`HOST_SAMPLE`); null: 404, like a host older than the contract. Waiting items
-   * snoozed through the fake are left out, as the host does.
+   * answered through the fake are left out, as the host does.
    */
   constellation?: any;
   /** `GET /api/home/owner-times` threads `[{threadId, lastOwnerAt}]` (construction plan item 18); left out, the route is 404 (an older host). */
@@ -44,6 +47,8 @@ export interface FakeState {
   holdBeforeThreads?: () => Promise<void> | undefined;
   /** Runs when a thread PATCH arrives, before the host applies it: a promise makes the host apply it later. */
   holdBeforePatch?: (threadId: string) => Promise<void> | undefined;
+  /** Answer a thread PATCH with this status instead (undefined: as usual). */
+  threadPatchStatus?: (threadId: string, body: any) => number | undefined;
   /** Answer a read of this thread with this status instead (undefined: as usual). */
   threadReadStatus?: (threadId: string) => number | undefined;
   /** Avatar images served by the web as `image/png`, by path (`/avatars/opus.png` is always a tiny PNG). */
@@ -63,24 +68,10 @@ export interface FakeState {
   queued?: Map<string, any[]>;
   /** Answer `GET /api/threads/:id/message-attempts/:key` instead of looking the key up. */
   receipt?: (threadId: string, key: string) => { status: number; body: unknown } | undefined;
-  /** Answer `POST /api/home/stale/dismiss` with this status instead of 200. */
-  dismissStatus?: number;
-  /** Ids the host closes along with the ones sent (older @s in the same conversation). */
-  dismissAlso?: (ids: string[]) => string[];
-  /** Answer a successful dismiss with this body instead of `{dismissed}`. */
-  dismissAnswer?: unknown;
-  /** Answer `POST /api/home/waiting/snooze` with this status instead of 200 (a function decides per call). */
-  snoozeStatus?: number | ((ids: string[]) => number);
-  /** Answer `POST /api/home/ask/verdict` with this status instead (404 is the host's own for an id it does not list). */
-  verdictStatus?: number;
-  /** Runs after a correction is written, before it is answered: a promise holds the answer back. */
-  holdVerdictAnswer?: (body: any) => Promise<void> | undefined;
-  /** Hold a verdict before the host writes it (a request delayed on its way in); undefined writes at once. */
-  holdVerdictWrite?: (body: any) => Promise<void> | undefined;
-  /** The host's clock for writing corrections (default `Date.now`); a fixed one puts two writes in one millisecond. */
-  verdictClock?: () => number;
-  /** Answer a verdict with this body instead of `{id, needsOwner, at}` (one without `at` is of an unknown shape). */
-  verdictAnswer?: (body: any) => unknown;
+  /** Answer `POST /api/owner-attention/actions` with this status, or with this outcome, instead of having done it. */
+  answerStatus?: number;
+  answerOutcome?: 'not_done' | 'unconfirmed';
+  threadAttention?: { primaryCats: Record<string, string>; primaryAvatarRefs: Record<string, string> };
   /** The owner's thread labels `{id, name, color, sortOrder, createdBy, createdAt}`; threads carry `labels: string[]`. */
   labels?: any[];
   /** Owner composer drafts by thread: `{revision, text, contentBlocks?, replyTo?, updatedAt}` (a cleared one keeps its revision). */
@@ -92,6 +83,70 @@ export interface FakeState {
   cancel: (threadId: string, executionId: string, body: any) => { status: number; body: unknown };
   /** Hold every `GET /api/messages` this long before answering (to see how many run at once). */
   messagesDelayMs?: number;
+  /** The socket's heartbeat (socket.io defaults 25 s and 20 s); set when the fake starts. */
+  pingIntervalMs?: number;
+  pingTimeoutMs?: number;
+  /**
+   * Files the host serves, by request path and query: `/uploads/<name>`, `/api/workspace/file/raw?…`,
+   * `/api/content-publications/…/media/<n>`, `/api/works/cover/image?…`. Pictures sent with a multipart message land here too.
+   */
+  media?: Map<string, FakeFile>;
+  /** PR2: `GET /api/artifacts?view=works&read=pages` mock pages keyed by query string or callback. */
+  worksArtifacts?: (url: URL) => { artifacts: any[]; nextCursor?: string; complete?: boolean };
+  /** PR2: `GET /api/content-publications/:contentRef` descriptors keyed by `contentRef` (or callback). */
+  publications?: Map<string, any> | ((contentRef: string, ownerRevision?: number) => { status: number; body: unknown });
+  /**
+   * PR2: `POST /api/works/command` (`read` / `read-body`) HTML works keyed by `contentRef`.
+   * Matches host `living-work-routes.ts` — HTML works are rejected by `/api/content-publications/*` with 400 `invalid_media`.
+   */
+  htmlWorks?: Map<
+    string,
+    {
+      title: string;
+      threadId: string;
+      currentOwnerRevision: number;
+      committerCatId?: string | null;
+      creatorCatId?: string | null;
+      updatedAt?: number;
+      revisions: Record<number, { title?: string; html: string }>;
+    }
+  >;
+  /** PR2: `GET /api/works/cover` answers keyed by `${contentRef}:${ownerRevision}`. */
+  workCovers?: Map<string, any>;
+  /** PR2: HTML/media content-review ledgers keyed by reviewId. */
+  contentReviews?: Map<string, any>;
+  /** PR2: Force one 409 revision_conflict on the next annotation POST for this reviewId. */
+  conflictNextAnnotationOnce?: Set<string>;
+  /** PR2: `GET /api/tasks` & `/api/tasks/:id` items. */
+  tasks?: any[];
+  /** PR2: `GET /api/entrusted-work/:taskId/owner-read` projections keyed by taskId. */
+  ownerReads?: Map<string, any>;
+  /** PR2: `GET /api/threads/:id/artifacts?view=works` lists keyed by threadId. */
+  threadWorks?: Map<string, any[]>;
+  /** PR2: Override `POST /api/tasks/:id/entrusted-work/human-terminal` response. */
+  humanTerminal?: (taskId: string, body: any) => { status: number; body: unknown };
+  /** PR2: Optional `execution.stop` override returned by `human-terminal` on `cancelled`. */
+  humanTerminalStop?: (taskId: string) => { state: string; reasonCode: string; executionRefs?: string[] };
+  /** F128 thread proposals served by `GET /api/proposals/:proposalId`. */
+  proposals?: Map<string, any>;
+  /** Optional status override for `GET /api/proposals/:proposalId` (e.g. 503). */
+  proposalReadStatus?: (proposalId: string) => number | undefined;
+  /** Optional hook awaited before sending a proposal GET response (lets tests delay an earlier pending read). */
+  onProposalRead?: (proposalId: string) => Promise<void> | void;
+  /** To-do Batch 1 mock handler for allowlisted attention / hub / shell-copy / producer endpoints. */
+  speechStream?: (body: unknown, req: IncomingMessage, res: ServerResponse) => void;
+  todoRoute?: (req: {
+    method: string;
+    path: string;
+    query: URLSearchParams;
+    headers: IncomingMessage['headers'];
+    body: any;
+  }) => { status: number; body?: unknown; headers?: Record<string, string> } | undefined;
+  /**
+   * Takes over one request before `todoRoute` and answers it (or not) itself; returns true when it did.
+   * For a test that must hold an answer open and see whether the gateway gives up on it.
+   */
+  heldRoute?: (req: { method: string; path: string; body: any; raw: IncomingMessage; res: ServerResponse }) => boolean;
 }
 
 export interface FakeUpstream {
@@ -99,6 +154,7 @@ export interface FakeUpstream {
   readonly io: SocketServer;
   readonly state: FakeState;
   readonly posts: any[];
+  readonly createdThreads: any[];
   readonly cancels: any[];
   /** Labels created `{body: {name, color}, csrf, via: 'POST' | 'labelByName'}`: by `POST /api/labels` or a pin's `createIfMissing`. */
   readonly labelWrites: any[];
@@ -112,6 +168,8 @@ export interface FakeUpstream {
   readonly labelReads: number[];
   /** `GET /api/labels` requests that arrived (counted at once, held or not). */
   readonly labelRequests: () => number;
+  /** `GET /api/executions/active` reads served. */
+  readonly executionReads: () => number;
   /** `PUT`/`DELETE /api/threads/:id/composer-draft` requests `{method, threadId, body, csrf, status}`. */
   readonly draftWrites: any[];
   /** `GET /api/messages` reads `{threadId, limit, before}`, with when each started and was answered. */
@@ -125,16 +183,28 @@ export interface FakeUpstream {
   readonly constellationReads: string[];
   /** `GET /api/home/owner-times` query strings, one per read (also when the route answered 404). */
   readonly ownerTimesReads: string[];
-  /** `POST /api/home/waiting/snooze` requests `{body, csrf, origin, status}`. */
-  readonly snoozes: any[];
-  /** `POST /api/home/stale/dismiss` requests `{body, csrf, origin, status}`. */
-  readonly dismissals: any[];
-  /** `POST /api/home/ask/verdict` requests `{body, csrf, origin, status}`. */
-  readonly verdicts: any[];
+  /** `POST /api/owner-attention/actions` requests `{body, csrf, origin, status}`. */
+  readonly answers: any[];
   /** `POST /api/routing/preview` bodies. */
   readonly previews: any[];
   /** `GET /api/threads/:id/message-attempts/:key` lookups. */
   readonly receipts: any[];
+  /** `GET /api/proposals/:proposalId` reads. */
+  readonly proposalReads: string[];
+  /** Reads of served files (`media`), by request path and query. */
+  readonly mediaReads: string[];
+  /** PR2: `POST /api/works/command` calls (`read` / `read-body`). */
+  readonly workCommands: any[];
+  /** PR2: `POST /api/content-reviews/prepare` calls (asserts opening a work stays strictly read-only). */
+  readonly reviewPrepares: any[];
+  /** PR2: `POST /api/tasks/:id/entrusted-work/human-terminal` calls. */
+  readonly humanTerminals: any[];
+  /** To-do Batch 1: recorded allowlisted passthrough calls. */
+  readonly todoCalls: Array<{ method: string; path: string; search: string; csrf?: string; origin?: string; ifNoneMatch?: string; body?: any }>;
+  /** Socket connections made so far (the first, then one per reconnect). */
+  connections(): number;
+  /** Stop pinging the sockets connected now, keeping them open: a host that is gone without closing. */
+  silenceHeartbeats(): Promise<void>;
   /** Forget every session, like an API restart, and drop every socket. */
   restart(): void;
   roomSize(room: string): Promise<number>;
@@ -147,6 +217,24 @@ export interface FakeUpstream {
  * with no status and no owner time, running moons, one mention and one approval.
  */
 export const HOST_SAMPLE = JSON.parse(readFileSync(new URL('./f124-home-constellation-v1.json', import.meta.url), 'utf8'));
+
+const SAMPLE_TIME_KEYS = new Set(['generatedAt', 'lastActiveAt', 'ownerLastAt', 'asOf', 'writtenAt', 'oldestAt', 'at']);
+
+/**
+ * The sample as if the host had generated it at `generatedAt`: every time in it moved by the same amount, so
+ * nothing changes between its parts. The sample's own times are fixed (2026-12-05); the gateway reads back
+ * only threads active in its activity window, so a test that reads the sample as it is goes red once that
+ * date is older than the window.
+ */
+export function hostSampleAt(generatedAt: number): any {
+  const shift = generatedAt - HOST_SAMPLE.generatedAt;
+  const move = (value: unknown, key?: string): unknown => {
+    if (Array.isArray(value)) return value.map((v) => move(v, key));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, move(v, k)]));
+    return typeof value === 'number' && key && SAMPLE_TIME_KEYS.has(key) ? value + shift : value;
+  };
+  return move(HOST_SAMPLE);
+}
 
 /**
  * The host's `labelByName` toggle (cat-cafe #7880), run on one thread under the owner's label lock. The
@@ -194,8 +282,6 @@ function loopbackOrigin(value: unknown): boolean {
   }
 }
 
-/** Three days, as the host snoozes. */
-export const SNOOZE_MS = 3 * 24 * 60 * 60_000;
 
 /**
  * One host star (contract v1); everything not given is a
@@ -228,12 +314,15 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
   let generation = 1;
   const valid = new Set<string>();
   const posts: any[] = [];
+  const createdThreads: any[] = [];
+  const createdByKey = new Map<string, any>();
   const cancels: any[] = [];
   const labelWrites: any[] = [];
   const threadPatches: any[] = [];
   const readAcks: any[] = [];
   const threadReads: string[] = [];
   const labelReads: number[] = [];
+  let executionReads = 0;
   let labelRequests = 0;
   const draftWrites: any[] = [];
   const messageReads: Array<{ threadId: string; limit: number; before: string | null; after?: string; messageIds?: string[]; startedAt: number; endedAt?: number }> = [];
@@ -242,16 +331,17 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
   const conciergeWrites: string[] = [];
   const constellationReads: string[] = [];
   const ownerTimesReads: string[] = [];
-  const snoozes: any[] = [];
-  const snoozed = new Set<string>();
-  const dismissals: any[] = [];
+  const answers: any[] = [];
+  /** What his answers took off his list. */
+  const answered = new Set<string>();
   const previews: any[] = [];
   const receipts: any[] = [];
-  const dismissed = new Set<string>();
-  const verdicts: any[] = [];
-  /** His corrections, as the host keeps them: id → needsOwner. */
-  /** His corrections as the host keeps them: the last written wins, with when it was written. */
-  const corrected = new Map<string, { needsOwner: boolean; at: number }>();
+  const proposalReads: string[] = [];
+  const mediaReads: string[] = [];
+  const workCommands: any[] = [];
+  const reviewPrepares: any[] = [];
+  const humanTerminals: any[] = [];
+  const todoCalls: Array<{ method: string; path: string; search: string; csrf?: string; origin?: string; ifNoneMatch?: string; body?: any }> = [];
   if (state.constellation === undefined) state.constellation = structuredClone(HOST_SAMPLE);
   const labels = () => (state.labels ??= []);
   const drafts = () => (state.drafts ??= new Map());
@@ -288,11 +378,298 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
     }
     const token = tokenOf(req);
     if (!token || !valid.has(token)) return json(res, 401, { error: 'Identity required' });
+    const pubMedia = /^\/api\/content-publications\/([^/]+)\/media\/[1-9]\d*$/.exec(path);
+    if (req.method === 'GET' && (path.startsWith('/uploads/') || path === '/api/workspace/file/raw' || path === '/api/works/cover/image' || Boolean(pubMedia))) {
+      mediaReads.push(req.url ?? '');
+      if (pubMedia) {
+        const ref = decodeURIComponent(pubMedia[1]!);
+        if (state.htmlWorks?.has(ref)) {
+          return json(res, 400, { error: 'invalid_media' });
+        }
+      }
+      const file = state.media?.get(req.url ?? '');
+      if (!file) return json(res, 404, { error: 'not found' });
+      if (pubMedia && file.type.split(';')[0]!.trim().toLowerCase() === 'text/html') {
+        return json(res, 400, { error: 'invalid_media' });
+      }
+      const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+      if (rangeHeader && (file.status ?? 200) === 200) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+        if (m) {
+          const total = file.body.length;
+          const start = m[1] ? Number(m[1]) : 0;
+          const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+          if (start >= total || start > end) {
+            res.writeHead(416, { 'content-range': `bytes */${total}` });
+            res.end();
+            return;
+          }
+          const slice = file.body.subarray(start, end + 1);
+          res.writeHead(206, {
+            'content-type': file.type,
+            'content-length': String(slice.length),
+            'content-range': `bytes ${start}-${end}/${total}`,
+            'accept-ranges': 'bytes',
+            ...(file.cache ? { 'cache-control': file.cache } : {}),
+          });
+          res.end(slice);
+          return;
+        }
+      }
+      res.writeHead(file.status ?? 200, {
+        'content-type': file.type,
+        'accept-ranges': 'bytes',
+        ...(file.noLength ? {} : { 'content-length': String(file.body.length) }),
+        ...(file.cache ? { 'cache-control': file.cache } : {}),
+      });
+      res.end(file.body);
+      return;
+    }
+    if (req.method === 'POST' && path === '/api/works/command') {
+      const body = await read(req);
+      workCommands.push(body);
+      const threadId = typeof body.threadId === 'string' ? body.threadId.trim() : '';
+      const cmd = body.command;
+      if (!threadId || !cmd || typeof cmd !== 'object') {
+        return json(res, 400, { error: 'invalid_request' });
+      }
+      const ref = cmd.reference?.contentRef;
+      const rev = cmd.reference?.ownerRevision;
+      const hw = typeof ref === 'string' ? state.htmlWorks?.get(ref) : undefined;
+      if (!hw || !Number.isSafeInteger(rev) || rev < 1 || rev > hw.currentOwnerRevision) {
+        return json(res, 404, { error: 'not_found' });
+      }
+      const revData = hw.revisions[rev] ?? hw.revisions[hw.currentOwnerRevision];
+      if (!revData) return json(res, 404, { error: 'not_found' });
+      if (cmd.action === 'read') {
+        return json(res, 200, {
+          reference: { contentRef: ref, ownerRevision: rev },
+          currentOwnerRevision: hw.currentOwnerRevision,
+          description: {
+            mediaType: 'text/html',
+            publicationScope: {
+              kind: 'work',
+              threadId: hw.threadId,
+              ...(hw.creatorCatId ? { createdBy: { kind: 'cat', actorId: hw.creatorCatId } } : {}),
+            },
+          },
+          version: { title: revData.title ?? hw.title, createdAt: hw.updatedAt ?? Date.now() },
+          ...(hw.committerCatId ? { revision: { committedBy: { kind: 'cat', actorId: hw.committerCatId }, createdAt: hw.updatedAt ?? Date.now() } } : {}),
+        });
+      }
+      if (cmd.action === 'read-body') {
+        return json(res, 200, {
+          reference: { contentRef: ref, ownerRevision: rev },
+          mediaType: 'text/html',
+          html: revData.html,
+        });
+      }
+      return json(res, 400, { error: 'invalid_request' });
+    }
+    if (req.method === 'GET' && path === '/api/works/cover') {
+      const ref = url.searchParams.get('contentRef') ?? '';
+      const rev = url.searchParams.get('ownerRevision') ?? '';
+      const cover = state.workCovers?.get(`${ref}:${rev}`);
+      return cover ? json(res, 200, cover) : json(res, 404, { error: 'cover_unavailable' });
+    }
+    const pubDesc = path.match(/^\/api\/content-publications\/([^/]+)$/);
+    if (req.method === 'GET' && pubDesc) {
+      const ref = decodeURIComponent(pubDesc[1]!);
+      const revParam = url.searchParams.get('ownerRevision');
+      const rev = revParam ? Number(revParam) : undefined;
+      if (state.htmlWorks?.has(ref)) {
+        return json(res, 400, { error: 'invalid_media' });
+      }
+      if (typeof state.publications === 'function') {
+        const ans = state.publications(ref, rev);
+        return json(res, ans.status, ans.body);
+      }
+      const entry = state.publications?.get(ref);
+      if (!entry) return json(res, 404, { error: 'not_found' });
+      if (entry.asset?.mediaType === 'text/html') {
+        return json(res, 400, { error: 'invalid_media' });
+      }
+      const chosenRev = rev ?? entry.currentOwnerRevision ?? entry.asset?.ownerRevision ?? 1;
+      const body = { ...entry, asset: { ...entry.asset, ownerRevision: chosenRev } };
+      return json(res, 200, body);
+    }
+    if (req.method === 'GET' && path === '/api/artifacts') {
+      if (state.worksArtifacts) return json(res, 200, state.worksArtifacts(url));
+      return json(res, 200, { artifacts: [], complete: true });
+    }
+    const threadArts = path.match(/^\/api\/threads\/([^/]+)\/artifacts$/);
+    if (req.method === 'GET' && threadArts) {
+      const tid = decodeURIComponent(threadArts[1]!);
+      return json(res, 200, { threadId: tid, artifacts: state.threadWorks?.get(tid) ?? [] });
+    }
+    if (req.method === 'POST' && path === '/api/content-reviews/html-work') {
+      const body = await read(req);
+      const reviews = (state.contentReviews ??= new Map());
+      const found = [...reviews.values()].find((r) => r.contentRef === body.contentRef && r.kind === 'html-work');
+      return json(res, 200, { view: found ? { review: found.review } : null, author: found?.author ?? null });
+    }
+    if (req.method === 'POST' && path === '/api/content-reviews/resolve') {
+      const body = await read(req);
+      const reviews = (state.contentReviews ??= new Map());
+      const found = [...reviews.values()].filter((r) => r.contentRef === body.contentRef);
+      return json(res, 200, { ownerUserId: 'default-user', contexts: found.map((r) => ({ reviewId: r.review.reviewId })) });
+    }
+    if (req.method === 'POST' && path === '/api/content-reviews/prepare') {
+      const body = await read(req);
+      reviewPrepares.push(body);
+      const reviews = (state.contentReviews ??= new Map());
+      const contentRef = body.htmlWork?.contentRef ?? body.publication?.contentRef ?? '';
+      const kind = body.htmlWork ? 'html-work' : 'publication';
+      let existing = [...reviews.values()].find((r) => r.contentRef === contentRef && r.kind === kind);
+      if (!existing) {
+        const reviewId = `rev_demo_${reviews.size + 1}`;
+        existing = {
+          contentRef,
+          kind,
+          review: { reviewId, revision: 1, annotations: [] },
+        };
+        reviews.set(reviewId, existing);
+      }
+      return json(res, 200, { review: existing.review });
+    }
+    const revRead = path.match(/^\/api\/content-reviews\/([^/]+)$/);
+    if (req.method === 'GET' && revRead) {
+      const entry = state.contentReviews?.get(decodeURIComponent(revRead[1]!));
+      return entry ? json(res, 200, { review: entry.review }) : json(res, 404, { error: { code: 'not_found' } });
+    }
+    const revOp = path.match(/^\/api\/content-reviews\/([^/]+)\/operations\/([^/]+)$/);
+    if (req.method === 'GET' && revOp) {
+      const reviewId = decodeURIComponent(revOp[1]!);
+      const opId = decodeURIComponent(revOp[2]!);
+      const entry = state.contentReviews?.get(reviewId);
+      if (!entry) return json(res, 404, { error: { code: 'not_found' } });
+      const receipt = entry.operations?.get(opId)?.receipt ?? null;
+      return json(res, 200, { receipt });
+    }
+    const revAnnotate = path.match(/^\/api\/content-reviews\/([^/]+)\/annotations$/);
+    if (req.method === 'POST' && revAnnotate) {
+      const reviewId = decodeURIComponent(revAnnotate[1]!);
+      const entry = state.contentReviews?.get(reviewId);
+      if (!entry) return json(res, 404, { error: { code: 'not_found' } });
+      const body = await read(req);
+      const ops: Map<string, { fingerprint: string; receipt: any }> = (entry.operations ??= new Map());
+      const fp = JSON.stringify([body.expectedRevision, body.body, body.target]);
+      const priorOp = ops.get(body.operationId);
+      if (priorOp) {
+        if (priorOp.fingerprint !== fp) {
+          return json(res, 409, { error: { code: 'operation_reused' } });
+        }
+        return json(res, 200, { review: entry.review, receipt: { ...priorOp.receipt, replayed: true }, replayed: true });
+      }
+      if (state.conflictNextAnnotationOnce?.has(reviewId)) {
+        state.conflictNextAnnotationOnce.delete(reviewId);
+        entry.review.revision += 1;
+        return json(res, 409, { error: { code: 'revision_conflict' } });
+      }
+      if (body.expectedRevision !== entry.review.revision) {
+        return json(res, 409, { error: { code: 'revision_conflict' } });
+      }
+      entry.review.revision += 1;
+      entry.review.annotations.push({
+        id: `ann_demo_${entry.review.annotations.length + 1}`,
+        operationId: body.operationId,
+        body: body.body,
+        anchor: body.target,
+        author: { kind: 'human', actorId: 'default-user' },
+        state: 'open',
+        createdAt: new Date().toISOString(),
+      });
+      const receipt = { reviewId, operationId: body.operationId, revision: entry.review.revision, replayed: false };
+      ops.set(body.operationId, { fingerprint: fp, receipt });
+      return json(res, 200, { review: entry.review, receipt, replayed: false });
+    }
+    if (req.method === 'GET' && path === '/api/tasks') {
+      const tid = url.searchParams.get('threadId');
+      const kind = url.searchParams.get('kind');
+      const list = (state.tasks ?? []).filter((t) => (!tid || t.threadId === tid) && (!kind || t.kind === kind));
+      return json(res, 200, { tasks: list });
+    }
+    const ownerReadMatch = path.match(/^\/api\/entrusted-work\/([^/]+)\/owner-read$/);
+    if (req.method === 'GET' && ownerReadMatch) {
+      const tid = decodeURIComponent(ownerReadMatch[1]!);
+      const or = state.ownerReads?.get(tid);
+      return or ? json(res, 200, { ownerRead: or }) : json(res, 404, { error: 'Not found', code: 'OWNER_READ_NOT_FOUND' });
+    }
+    const taskHumanTerminal = path.match(/^\/api\/tasks\/([^/]+)\/entrusted-work\/human-terminal$/);
+    if (req.method === 'POST' && taskHumanTerminal) {
+      const taskId = decodeURIComponent(taskHumanTerminal[1]!);
+      const body = await read(req);
+      humanTerminals.push({ taskId, body, csrf: req.headers['x-csrf-token'] });
+      if (state.humanTerminal) {
+        const ans = state.humanTerminal(taskId, body);
+        return json(res, ans.status, ans.body);
+      }
+      const task = (state.tasks ?? []).find((t) => t.id === taskId);
+      if (!task) return json(res, 404, { error: 'Task not found' });
+      const or = state.ownerReads?.get(taskId);
+      if (task.entrustedWork && task.entrustedWork.closure?.state !== 'open') {
+        return json(res, 409, { error: 'Entrusted work is already closed', code: 'HUMAN_TERMINAL_ALREADY_CLOSED' });
+      }
+      if (task.entrustedWork && body.expectedRevision !== task.entrustedWork.revision) {
+        return json(res, 409, { error: 'Entrusted-work revision is no longer current', code: 'HUMAN_TERMINAL_REVISION_CONFLICT' });
+      }
+      if (body.decision?.state === 'satisfied' && or?.execution && or.execution.state !== 'idle') {
+        return json(res, 409, { error: 'This Task binding is not proven idle', code: 'HUMAN_TERMINAL_EXECUTION_NOT_IDLE' });
+      }
+      task.status = 'done';
+      const isCancelled = body.decision?.state === 'cancelled';
+      if (task.entrustedWork) {
+        task.entrustedWork.revision += 1;
+        task.entrustedWork.closure = { state: isCancelled ? 'cancelled' : 'satisfied' };
+      }
+      if (or) {
+        or.envelope.revision = task.entrustedWork?.revision ?? or.envelope.revision + 1;
+        or.terminal = { state: isCancelled ? 'cancelled' : 'satisfied' };
+      }
+      const stop = isCancelled
+        ? (state.humanTerminalStop?.(taskId) ?? { state: 'stopped', reasonCode: 'exact_tracker_execution_aborted', executionRefs: ['exec_demo'] })
+        : { state: 'not_requested', reasonCode: 'satisfied_decision', executionRefs: [] };
+      return json(res, 200, { status: 'closed', task, execution: { stop } });
+    }
+    const taskCancelWait = path.match(/^\/api\/tasks\/([^/]+)\/cancel-wait$/);
+    if (req.method === 'POST' && taskCancelWait) {
+      const taskId = decodeURIComponent(taskCancelWait[1]!);
+      const task = (state.tasks ?? []).find((t) => t.id === taskId);
+      if (!task) return json(res, 404, { error: 'Task not found' });
+      const hasDeploymentWait = task.kind === 'work' && task.status !== 'done' && Boolean(task.deploymentWait?.await || task.deploymentWait?.waitOutcome?.delivery === 'pending');
+      const hasPluginWait = !task.entrustedWork && Boolean(task.pluginWait && !task.pluginWait.invalidated && (task.pluginWait.await || task.pluginWait.waitOutcome?.delivery === 'pending'));
+      if (!hasDeploymentWait && !hasPluginWait) {
+        return json(res, 409, { error: 'Task has no active wait' });
+      }
+      if (task.pluginWait) {
+        delete task.pluginWait.await;
+        task.pluginWait.invalidated = 'user_cancel';
+      }
+      if (task.deploymentWait) {
+        delete task.deploymentWait.await;
+      }
+      return json(res, 200, { status: 'cancelled' });
+    }
+    const taskSingle = path.match(/^\/api\/tasks\/([^/]+)$/);
+    if (taskSingle) {
+      const taskId = decodeURIComponent(taskSingle[1]!);
+      const task = (state.tasks ?? []).find((t) => t.id === taskId);
+      if (!task) return json(res, 404, { error: 'Task not found' });
+      if (req.method === 'GET') return json(res, 200, task);
+      if (req.method === 'PATCH') {
+        const body = await read(req);
+        if (typeof body.title === 'string' && body.title.trim()) task.title = body.title.trim();
+        if (typeof body.status === 'string') task.status = body.status;
+        task.updatedAt = Date.now();
+        return json(res, 200, task);
+      }
+    }
     if (req.method === 'GET' && path === '/api/threads') {
       await state.holdBeforeThreads?.();
       return json(res, 200, { threads: state.threads });
     }
-    const single = path.match(/^\/api\/threads\/([^/]+)$/);
+    // As on the host, the static `/api/threads/glance` read is not a thread id.
+    const single = path === '/api/threads/glance' ? null : path.match(/^\/api\/threads\/([^/]+)$/);
     if (req.method === 'GET' && single) {
       threadReads.push(decodeURIComponent(single[1]!));
       await state.holdBeforeThread?.(decodeURIComponent(single[1]!));
@@ -325,19 +702,26 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
       const csrf = req.headers['x-csrf-token'];
       threadPatches.push({ threadId: decodeURIComponent(single[1]!), body, csrf });
       await state.holdBeforePatch?.(decodeURIComponent(single[1]!));
+      const patchStatus = state.threadPatchStatus?.(decodeURIComponent(single[1]!), body);
+      if (patchStatus) return json(res, patchStatus, { error: 'unavailable' });
       const t = state.threads.find((x) => x.id === decodeURIComponent(single[1]!));
       if (!t) return json(res, 404, { error: 'Thread not found' });
       if (body.labels !== undefined) return json(res, 400, { error: 'fake: the gateway must not write a thread\'s whole label set' });
+      if (typeof body.homeExcluded === 'boolean') return json(res, 200, { id: t.id, homeExcluded: body.homeExcluded });
+      if (Object.hasOwn(body, 'homeName')) return json(res, 200, { ...t, homeName: body.homeName });
       const view = body.bubbleCli;
-      if (Object.keys(body).some((k) => k !== 'bubbleCli' && k !== 'labelByName') || (view === undefined && body.labelByName === undefined))
+      const title = body.title;
+      if (Object.keys(body).some((k) => k !== 'bubbleCli' && k !== 'labelByName' && k !== 'title') || (view === undefined && body.labelByName === undefined && title === undefined))
         return json(res, 400, { error: 'Invalid request body' });
       if (view !== undefined && !['global', 'expanded', 'collapsed'].includes(view)) return json(res, 400, { error: 'Invalid request body' });
+      if (title !== undefined && (typeof title !== 'string' || !title.trim())) return json(res, 400, { error: 'Invalid request body' });
       if (body.labelByName !== undefined) {
         const done = applyLabelByName(labels(), t, body.labelByName, () => `lbl_demo_new${labelWrites.length + 1}`);
         if (done.created) labelWrites.push({ body: { name: done.created.name, color: done.created.color }, csrf, via: 'labelByName' });
         if (done.status !== 200) return json(res, done.status, { error: done.error });
       }
       if (view !== undefined) t.bubbleCli = view;
+      if (title !== undefined) t.title = title.trim();
       return json(res, 200, t);
     }
     const draftPath = path.match(/^\/api\/threads\/([^/]+)\/composer-draft$/);
@@ -395,13 +779,43 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
       labels().push(label);
       return json(res, 201, label);
     }
+    if (req.method === 'POST' && path === '/api/threads') {
+      const body = await read(req);
+      createdThreads.push({ body, csrf: req.headers['x-csrf-token'] });
+      const key = typeof body.idempotencyKey === 'string' ? body.idempotencyKey : null;
+      if (key && createdByKey.has(key)) {
+        return json(res, 200, createdByKey.get(key));
+      }
+      const now = Date.now();
+      const thread = {
+        id: `thread_demo_created_${createdThreads.length}`,
+        title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : null,
+        parentThreadId: null,
+        pinned: false,
+        labels: [],
+        participants: [],
+        preferredCats: Array.isArray(body.preferredCats) ? body.preferredCats : [],
+        createdAt: now,
+        lastActiveAt: now,
+        unreadCount: 0,
+      };
+      state.threads.push(thread);
+      if (key) createdByKey.set(key, thread);
+      return json(res, 201, thread);
+    }
     if (path === '/api/cats') return json(res, 200, { cats: state.cats });
-    if (path.startsWith('/api/concierge/') && req.method !== 'GET') {
+    if (path === '/api/config/cat-order') return json(res, 200, { catOrder: state.catOrder ?? [] });
+    if (path.startsWith('/api/concierge/') && req.method !== 'GET' && path !== '/api/concierge/work/mentions/restore') {
       conciergeWrites.push(`${req.method} ${path}`);
       return json(res, 200, { threadId: 'thread_demo_created_by_mistake' });
     }
-    if (path === '/api/executions/active') return json(res, 200, { scope: 'all', executions: state.executions, waits: [] });
-    if (path === '/api/config/thread-attention') return json(res, 200, { groups: state.groups, aliases: {}, open: {} });
+    if (path === '/api/executions/active') {
+      executionReads++;
+      return json(res, 200, { scope: 'all', executions: state.executions, waits: [] });
+    }
+    if (req.method === 'GET' && path === '/api/config/thread-attention') {
+      return json(res, 200, { groups: state.groups, aliases: {}, open: {}, ...state.threadAttention });
+    }
     if (req.method === 'GET' && path === '/api/home/owner-times') {
       ownerTimesReads.push(url.search);
       if (!state.ownerTimes) return json(res, 404, { error: 'Not Found' });
@@ -420,74 +834,32 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
       // As the host: the first `limit` stars (default 24), and every pinned one and home row besides.
       const limit = Number(url.searchParams.get('limit') ?? 24);
       if (Array.isArray(body.stars)) out.stars = body.stars.filter((star: any, i: number) => i < limit || star.pinned || star.onHome);
-      if (Array.isArray(body.waiting)) out.waiting = body.waiting.filter((w: any) => !snoozed.has(w?.id) && !dismissed.has(w?.id));
-      if (Array.isArray(body.stale)) out.stale = body.stale.filter((w: any) => !dismissed.has(w?.id));
-      if (Array.isArray(body.quiet)) out.quiet = body.quiet.filter((w: any) => !dismissed.has(w?.id));
-      // As the host: his corrections move an @ between the lists and keep the status cat's reason.
-      for (const [id, { needsOwner, at }] of corrected) {
-        const lists = ['waiting', 'stale', 'quiet'] as const;
-        const from = lists.find((key) => (out[key] ?? []).some((w: any) => w.id === id));
-        if (!from) continue;
-        const item = out[from].find((w: any) => w.id === id);
-        out[from] = out[from].filter((w: any) => w.id !== id);
-        const { staleSince, ...rest } = item;
-        const moved = { ...rest, ask: needsOwner && item.judgement?.needsOwner ? item.ask : null, judgement: { needsOwner, reason: item.judgement?.reason ?? '', by: 'owner', at } };
-        const to = !needsOwner ? 'quiet' : staleSince ? 'stale' : 'waiting';
-        out[to] = [...(out[to] ?? []), to === 'stale' ? { ...moved, staleSince } : moved];
-      }
+      if (Array.isArray(body.waiting)) out.waiting = body.waiting.filter((w: any) => !answered.has(w?.id));
       return json(res, 200, out);
     }
-    if (req.method === 'POST' && path === '/api/home/waiting/snooze') {
+    if (!state.todoRoute && req.method === 'POST' && path === '/api/owner-attention/actions') {
+      // As the host: owner session, CSRF and a local Origin; what it read again after the write goes back.
       const body = await read(req);
       const origin = req.headers.origin;
-      const wanted = state.snoozeStatus;
-      const status = !loopbackOrigin(origin) ? 403 : typeof wanted === 'function' ? wanted(body.ids ?? []) : (wanted ?? 200);
-      snoozes.push({ body, csrf: req.headers['x-csrf-token'], origin, status });
-      if (status === 403) return json(res, 403, { error: 'Plugin write endpoint requires direct localhost Hub access' });
+      const status = !loopbackOrigin(origin) ? 403 : (state.answerStatus ?? 200);
+      answers.push({ body, csrf: req.headers['x-csrf-token'], origin, status });
       if (status !== 200) return json(res, status, { error: 'unavailable' });
-      for (const id of body.ids ?? []) snoozed.add(id);
-      return json(res, 200, { snoozedUntil: Date.now() + SNOOZE_MS });
+      const outcome = state.answerOutcome ?? 'done';
+      const ids: string[] = (body.items ?? []).map((item: any) => item.id);
+      if (outcome === 'done') for (const id of ids) body.action === 'undo_ignore' ? answered.delete(id) : answered.add(id);
+      return json(res, 200, {
+        v: 1,
+        action: body.action,
+        outcome,
+        items: ids.map((id) => ({ v: 1, id, state: outcome === 'done' ? 'settled' : 'open' })),
+        undoId: 'undo_demo',
+      });
     }
     if (req.method === 'POST' && path === '/api/routing/preview') {
       const body = await read(req);
       previews.push(body);
       const answer = state.routingPreview?.(body) ?? { status: 200, body: { targetCats: [], reason: { kind: 'default_cat' } } };
       return json(res, answer.status, answer.body);
-    }
-    if (req.method === 'POST' && path === '/api/home/stale/dismiss') {
-      // As the host's next home PR describes it: owner session, CSRF and a local Origin; closes the items, wakes no cat.
-      const body = await read(req);
-      const origin = req.headers.origin;
-      const status = !loopbackOrigin(origin) ? 403 : (state.dismissStatus ?? 200);
-      dismissals.push({ body, csrf: req.headers['x-csrf-token'], origin, status });
-      if (status !== 200) return json(res, status, { error: 'unavailable' });
-      // As the host: what actually left the list, which can be more than was sent; ids not on it are ignored.
-      const open = [...(state.constellation?.stale ?? []), ...(state.constellation?.waiting ?? []), ...(state.constellation?.quiet ?? [])];
-      const listed = new Set<string>(open.filter((w: any) => !dismissed.has(w?.id)).map((w: any) => w.id));
-      const sent: string[] = body.ids ?? [];
-      const closed = [...new Set([...sent, ...(state.dismissAlso?.(sent) ?? [])])].filter((id) => listed.has(id));
-      for (const id of closed) dismissed.add(id);
-      return json(res, 200, state.dismissAnswer !== undefined ? state.dismissAnswer : { dismissed: closed });
-    }
-    if (req.method === 'POST' && path === '/api/home/ask/verdict') {
-      // As the host: owner session, CSRF and a local Origin; only an @ it lists (not an approval); wakes no cat.
-      const body = await read(req);
-      const origin = req.headers.origin;
-      const listed = [...(state.constellation?.waiting ?? []), ...(state.constellation?.stale ?? []), ...(state.constellation?.quiet ?? [])]
-        .some((w: any) => w.id === body.id && w.kind === 'mention' && !dismissed.has(w.id));
-      const status = !loopbackOrigin(origin) ? 403 : (state.verdictStatus ?? (listed ? 200 : 404));
-      verdicts.push({ body, csrf: req.headers['x-csrf-token'], origin, status });
-      if (status === 404) return json(res, 404, { error: 'That ask is not listed' });
-      if (status !== 200) return json(res, status, { error: 'unavailable' });
-      await state.holdVerdictWrite?.(body);
-      // As the host: the answer says when it wrote the correction, the item's `judgement.at` from then on; a later
-      // correction of the same @ gets a later time, also within one millisecond.
-      const last = corrected.get(body.id)?.at;
-      const now = (state.verdictClock ?? Date.now)();
-      const at = last === undefined ? now : Math.max(now, last + 1);
-      corrected.set(body.id, { needsOwner: body.needsOwner, at });
-      await state.holdVerdictAnswer?.(body);
-      return json(res, 200, state.verdictAnswer ? state.verdictAnswer(body) : { id: body.id, needsOwner: body.needsOwner, at });
     }
     if (req.method === 'GET' && path === '/api/messages') {
       const threadId = url.searchParams.get('threadId') ?? 'default';
@@ -541,8 +913,14 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
       return json(res, 200, m ? { status: 'accepted', userMessage: { id: m.id, timestamp: m.timestamp } } : { status: 'unknown' });
     }
     if (req.method === 'POST' && path === '/api/messages') {
-      const body = await read(req);
-      posts.push({ body, csrf: req.headers['x-csrf-token'] });
+      // JSON, or multipart with pictures (cat-cafe routes/parse-multipart.ts): the same fields, files besides.
+      const contentType = String(req.headers['content-type'] ?? '');
+      const form = contentType.startsWith('multipart/form-data') ? await readForm(req) : null;
+      const body: any = form ? formBody(form.fields) : await read(req);
+      posts.push({ body, csrf: req.headers['x-csrf-token'], contentType, ...(form ? { files: form.files } : {}) });
+      // As the host's schema: a message needs words (content, or a context attachment); pictures/files alone are not enough.
+      const attachments = Array.isArray(body.contextAttachments) ? body.contextAttachments : [];
+      if (form && !String(body.content ?? '').trim() && attachments.length === 0) return json(res, 400, { error: 'Invalid form fields' });
       const refused = state.refuseSend?.(body);
       if (refused) return json(res, refused.status, refused.body);
       await state.holdBeforeSend?.(body);
@@ -551,6 +929,14 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
       let message = list.find((m) => m.clientMessageId === body.idempotencyKey);
       if (!message) {
         const at = Date.now();
+        const contentBlocks = form
+          ? storeUploads((state.media ??= new Map()), body.content, form.files, attachments)
+          : attachments.length
+            ? [
+                ...(body.content ? [{ type: 'text', text: body.content }] : []),
+                ...attachments.map((attachment: unknown) => ({ type: 'context_attachment', attachment })),
+              ]
+            : undefined;
         message = {
           id: `${String(at).padStart(16, '0')}-000001-${posts.length.toString(16).padStart(8, '0')}`,
           type: 'user',
@@ -559,6 +945,7 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
           content: body.content,
           timestamp: at,
           clientMessageId: body.idempotencyKey,
+          ...(contentBlocks ? { contentBlocks } : {}),
         };
         list.push(message);
         state.messages.set(body.threadId, list);
@@ -577,11 +964,63 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
       const r = state.cancel(decodeURIComponent(cancel[1]!), decodeURIComponent(cancel[2]!), body);
       return json(res, r.status, r.body);
     }
+    const proposalMatch = path.match(/^\/api\/proposals\/([^/]+)$/);
+    if (req.method === 'GET' && proposalMatch) {
+      const proposalId = decodeURIComponent(proposalMatch[1]!);
+      proposalReads.push(proposalId);
+      const snapshot = state.proposals?.get(proposalId);
+      const statusOverride = state.proposalReadStatus?.(proposalId);
+      if (state.onProposalRead) await state.onProposalRead(proposalId);
+      if (statusOverride && statusOverride !== 200) return json(res, statusOverride, { error: 'Proposal read failed' });
+      if (!snapshot) return json(res, 404, { error: 'Proposal not found' });
+      return json(res, 200, { proposal: snapshot });
+    }
+    if (path === '/api/tts/listen/stream' && req.method === 'POST' && state.speechStream) {
+      return state.speechStream(await read(req), req, res);
+    }
+    if (state.todoRoute || state.heldRoute) {
+      const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await read(req);
+      if (state.heldRoute?.({ method: req.method ?? 'GET', path, body, raw: req, res })) return;
+      const answered = state.todoRoute?.({
+        method: req.method ?? 'GET',
+        path,
+        query: url.searchParams,
+        headers: req.headers,
+        body,
+      });
+      if (answered) {
+        todoCalls.push({
+          method: req.method ?? 'GET',
+          path,
+          search: url.search,
+          csrf: typeof req.headers['x-csrf-token'] === 'string' ? req.headers['x-csrf-token'] : undefined,
+          origin: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+          ifNoneMatch: typeof req.headers['if-none-match'] === 'string' ? req.headers['if-none-match'] : undefined,
+          ...(body !== undefined ? { body } : {}),
+        });
+        if (answered.status === 204 || answered.status === 304) {
+          res.writeHead(answered.status, answered.headers ?? {});
+          res.end();
+          return;
+        }
+        const payload = Buffer.from(JSON.stringify(answered.body ?? {}), 'utf8');
+        res.writeHead(answered.status, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-length': String(payload.length),
+          ...(answered.headers ?? {}),
+        });
+        res.end(payload);
+        return;
+      }
+    }
     json(res, 404, { error: 'not found' });
   });
 
-  const io = new SocketServer(server, { transports: ['websocket'] });
+  const heartbeat = { ...(state.pingIntervalMs !== undefined && { pingInterval: state.pingIntervalMs }), ...(state.pingTimeoutMs !== undefined && { pingTimeout: state.pingTimeoutMs }) };
+  const io = new SocketServer(server, { transports: ['websocket'], ...heartbeat });
+  let connections = 0;
   io.on('connection', (socket) => {
+    connections++;
     const token = /cat_cafe_session=([^;]+)/.exec(socket.handshake.headers.cookie ?? '')?.[1];
     if (!token || !valid.has(token)) socket.data.anonymous = true;
     socket.on('join_room', (room: string, ack?: (r: unknown) => void) => {
@@ -598,12 +1037,14 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
     io,
     state,
     posts,
+    createdThreads,
     cancels,
     labelWrites,
     threadPatches,
     readAcks,
     threadReads,
     labelReads,
+    executionReads: () => executionReads,
     labelRequests: () => labelRequests,
     draftWrites,
     messageReads,
@@ -612,11 +1053,23 @@ export async function startFakeUpstream(state: FakeState): Promise<FakeUpstream>
     conciergeWrites,
     constellationReads,
     ownerTimesReads,
-    snoozes,
-    dismissals,
-    verdicts,
+    answers,
     previews,
     receipts,
+    proposalReads,
+    mediaReads,
+    workCommands,
+    reviewPrepares,
+    humanTerminals,
+    todoCalls,
+    connections: () => connections,
+    async silenceHeartbeats() {
+      // engine.io 6.6: the next ping is armed when the pong comes back; wait for none in flight, then disarm it.
+      for (const client of Object.values((io.engine as any).clients) as any[]) {
+        while (client.pingTimeoutTimer !== null) await new Promise((r) => setTimeout(r, 5));
+        clearTimeout(client.pingIntervalTimer);
+      }
+    },
     restart() {
       generation++;
       valid.clear();

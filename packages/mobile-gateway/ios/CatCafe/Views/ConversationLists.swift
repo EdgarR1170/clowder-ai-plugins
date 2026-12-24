@@ -29,7 +29,7 @@ struct ConversationRowView: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 11) {
-            CatAvatarOrBlank(cat: conversation.cat, size: 38, spinning: conversation.status.kind.isActive)
+            CatAvatarOrBlank(cat: conversation.displayCat, size: 38, spinning: conversation.status.kind.isActive)
                 .overlay(alignment: .topTrailing) {
                     if conversation.needsYou > 0 {
                         Circle().fill(Palette.warning)
@@ -50,7 +50,7 @@ struct ConversationRowView: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                StatusLine(cat: conversation.cat, status: conversation.status, showModel: showModel)
+                StatusLine(cat: conversation.displayCat, status: conversation.status, showModel: showModel)
             }
             Spacer(minLength: 4)
             Badges(running: conversation.running, needsYou: conversation.needsYou, unread: conversation.unread)
@@ -118,6 +118,49 @@ struct RowButtonStyle: ButtonStyle {
     }
 }
 
+/// A group of conversations the owner made, in the drawer's 更多.
+struct GroupRowView: View {
+    let group: GroupSlot
+
+    var body: some View {
+        HStack(spacing: 11) {
+            CatAvatarOrBlank(cat: group.latest.cat, size: 38, spinning: group.latest.status.kind.isActive)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "square.stack.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Palette.body)
+                        .frame(width: 17, height: 17)
+                        .background(Palette.canvas, in: Circle())
+                        .overlay(Circle().strokeBorder(Palette.hairlineStrong))
+                        .offset(x: 3, y: 3)
+                }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(group.name)
+                        .font(Fonts.rowTitle)
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(2)
+                    Text("\(group.conversationCount) 条")
+                        .font(Fonts.meta)
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize()
+                }
+                (Text("最近：\(group.latest.title)").foregroundColor(Palette.muted)
+                    + Text(group.latest.cat.map { " · \($0.name)" } ?? "").foregroundColor(Palette.body)
+                    + Text(" · ").foregroundColor(Palette.muted)
+                    + Text(group.latest.status.displayText).foregroundColor(Palette.statusColor(group.latest.status.kind)))
+                    .font(Fonts.rowSub)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Badges(running: group.running, needsYou: group.needsYou, unread: group.unread)
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .contentShape(Rectangle())
+    }
+}
+
 private enum ListLoad<T> {
     case loading
     case loaded(T)
@@ -126,7 +169,7 @@ private enum ListLoad<T> {
 
 // MARK: - Children sheet
 
-/// "它开出去的": everything opened from this conversation, as a sheet from its screen.
+/// "子对话": everything opened from this conversation, as a sheet from its screen.
 struct ChildrenSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -145,7 +188,7 @@ struct ChildrenSheet: View {
                     RetryNote(text: reason) { Task { await fetch() } }
                 case .loaded(let list):
                     if list.conversations.isEmpty {
-                        Text("它还没开出去过对话").font(.system(size: 14)).foregroundStyle(Palette.muted).padding(.top, 40)
+                        Text("还没有子对话").font(.system(size: 14)).foregroundStyle(Palette.muted).padding(.top, 40)
                     } else {
                         ConversationListBody(conversations: list.conversations, onPick: onPick).padding(.top, 4)
                     }
@@ -175,8 +218,10 @@ struct ChildrenSheet: View {
             total = list.total ?? total
             running = list.running ?? running
         }
-        guard let total else { return "它开出去的" }
-        return (running ?? 0) > 0 ? "它开出去的 · \(total) · \(running ?? 0) 条在跑" : "它开出去的 · \(total)"
+        let base = app.todo.t("headerCountsCopy.subThreads")
+        guard let total else { return base }
+        let summaryText = app.todo.t("headerCountsCopy.subThreadsSummary", args: [.int(total), .int(running ?? 0)])
+        return "\(base) \(summaryText)"
     }
 
     private func fetch() async {
@@ -213,6 +258,8 @@ struct GroupView: View {
         }
         .background(Palette.surface1.ignoresSafeArea())
         .navigationTitle(navigationTitle)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { InboxButton() } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)
         .toolbarBackground(Palette.surface1, for: .navigationBar)

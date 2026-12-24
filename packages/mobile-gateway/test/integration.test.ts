@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createMobileGatewayPlugin } from '../src/index.ts';
 import { DeviceRegistry } from '../src/pairing/devices.ts';
 import { ensureCertificate } from '../src/tls/cert-store.ts';
-import { assertSameShape, fixture, fixtureText, memoryStorage, parseSse, silentLog } from './helpers.ts';
+import { assertSameShape, fixture, fixtureText, HOME_STAR_OPTIONAL_FIELDS, memoryStorage, parseSse, silentLog } from './helpers.ts';
 import { call, events, until } from './https-client.ts';
 import { boot, CHILD, DAY, HOME_OPTIONAL, LEARN, MAIN, MIN, msg, now, OLD_LEAD, OPTIONAL, PLAIN, QUIET, state, TEAM_A, TEAM_B } from './integration-world.ts';
 
@@ -54,7 +54,7 @@ test('gateway end to end against a fake Cat Café', async (t) => {
     assert.equal(res.status, 200);
     const home = res.body;
     const expected = fixture('home.json');
-    const strip = (h: any) => ({ ...h, talking: [], stars: [], waiting: [], stale: [], quiet: [] });
+    const strip = (h: any) => ({ ...h, talking: [], stars: [], waiting: [] });
     assertSameShape(strip(home), strip(expected), '$', OPTIONAL);
     const convSlot = expected.talking.find((s: any) => s.kind === 'conversation');
     const groupSlot = expected.talking.find((s: any) => s.kind === 'group');
@@ -62,15 +62,13 @@ test('gateway end to end against a fake Cat Café', async (t) => {
     // Every why kind against the fixture's example of that kind; kids against the fixture's kid.
     const whyByKind = new Map<string, any>(expected.stars.flatMap((s: any) => s.why).map((w: any) => [w.kind, w]));
     const kid = expected.stars.flatMap((s: any) => s.kids)[0];
+    const starOptional = new Set([...HOME_OPTIONAL, ...HOME_STAR_OPTIONAL_FIELDS]);
     for (const star of home.stars) {
-      assertSameShape({ ...star, why: [], kids: [] }, { ...expected.stars[0], why: [], kids: [] }, '$.stars', HOME_OPTIONAL);
+      assertSameShape({ ...star, why: [], kids: [] }, { ...expected.stars[0], why: [], kids: [] }, '$.stars', starOptional);
       for (const w of star.why) assertSameShape(w, whyByKind.get(w.kind), `$.stars.why.${w.kind}`);
       for (const k of star.kids) assertSameShape(k, kid, '$.stars.kids');
     }
     for (const w of home.waiting) assertSameShape(w, expected.waiting[0], '$.waiting', HOME_OPTIONAL);
-    assert.deepEqual(home.stale.map((w: any) => [w.id, w.conversationName, w.staleSince]), [['wait_demo_old', '没人说话的线', now - 2 * DAY]]);
-    for (const w of home.stale) assertSameShape(w, expected.stale[0], '$.stale', HOME_OPTIONAL);
-    for (const w of home.quiet) assertSameShape(w, expected.quiet[0], '$.quiet', HOME_OPTIONAL);
     assert.deepEqual(home.stars.map((c: any) => [c.id, c.name, c.presentation, c.homePinned, c.folded]), [
       [MAIN, '家里的大事', 'lead', true, false],
       [LEARN, '示例模型优化', 'lead', false, false],
@@ -80,6 +78,7 @@ test('gateway end to end against a fake Cat Café', async (t) => {
     assert.deepEqual([home.starsAsOf, home.allCount], [now - MIN, 8]);
     assert.deepEqual(home.composeTarget, { conversationId: MAIN, name: '家里的大事' });
     const main = home.stars[0];
+    assert.deepEqual(main.homeFields, { ...expected.stars[0].homeFields, lastOtherAt: now - MIN });
     assert.deepEqual([main.cat.name, main.cat.model, main.cat.avatarUrl, main.running, main.status.kind], ['宪宪', 'Opus 5.5', '/v1/avatars/opus55', 1, 'replied']);
     assert.deepEqual(main.kids, [{ id: CHILD, title: '示例：手机 App 第一版', lastActiveAt: now - 2 * MIN, running: true, waiting: true }]);
     // The corner list is the quiet view as before, every conversation saying how it presents and whether it is pinned.
@@ -112,6 +111,10 @@ test('gateway end to end against a fake Cat Café', async (t) => {
     assert.deepEqual(res.body.children, { total: 1, running: 1 });
     const last = res.body.messages.at(-1);
     assert.deepEqual([last.text, last.earlier], ['示例：看完了，都接上了。', [{ text: '示例：我先去看一眼。' }]]);
+    assert.deepEqual(last.bodyPositions, {
+      final: [{ start: 0, end: '示例：看完了，都接上了。'.length, source: '示例：我先去看一眼。\n\n'.length }],
+      earlier: [0],
+    });
     assert.deepEqual([last.bubbles, last.process], [['示例：看完了，都接上了。'], { toolCalls: 1, durationMs: 2000, brief: ['示例：我先去看一眼。'] }]);
     assert.deepEqual([res.body.processView, res.body.draft], ['brief', { text: '', revision: 0 }]);
     assert.ok(!JSON.stringify(res.body).includes('参数不该到手机'));
@@ -141,7 +144,7 @@ test('gateway end to end against a fake Cat Café', async (t) => {
   await t.test('live: home rows always get messages, others only when open; delta then the final message', async () => {
     await until(async () => (await upstream.roomSize(`thread:${LEARN}`)) > 0 && (await upstream.roomSize(`thread:${PLAIN}`)) > 0);
     const sse = events(port, key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
     // Nobody has PLAIN open: its new reply is not pushed as a message.
     upstream.state.messages.get(PLAIN)!.push(msg(PLAIN, 'opus55', Date.now(), { content: '示例：后台的回话' }));
     upstream.io.to(`thread:${PLAIN}`).emit('agent_message', { type: 'done', catId: 'opus55', threadId: PLAIN, isFinal: true });
@@ -160,7 +163,14 @@ test('gateway end to end against a fake Cat Café', async (t) => {
     const room = upstream.io.to(`thread:${PLAIN}`);
     room.emit('agent_message', { type: 'status', catId: 'opus55', threadId: PLAIN, content: '在读示例稿', invocationId: 'exec_demo_plain', turnInvocationId: 'inv_demo_plain' });
     const status = await sse.waitFor((e) => e.event === 'status' && e.data.conversationId === PLAIN && e.data.status.kind === 'working');
-    assert.deepEqual(status.data.status, { kind: 'working', text: '在读示例稿', at: status.data.status.at, executionId: 'exec_demo_plain', invocationId: 'inv_demo_plain' });
+    assert.deepEqual(status.data.status, {
+      kind: 'working',
+      text: '在读示例稿',
+      at: status.data.status.at,
+      executionId: 'exec_demo_plain',
+      invocationId: 'inv_demo_plain',
+      cat: { id: 'opus55', name: '宪宪', model: 'Opus 5.5', avatarUrl: '/v1/avatars/opus55' },
+    });
     assertSameShape(status.data, sample('status'));
     room.emit('agent_message', { type: 'text', catId: 'opus55', threadId: PLAIN, content: '好，', invocationId: 'exec_demo_plain', turnInvocationId: 'inv_demo_plain' });
     room.emit('agent_message', { type: 'text', catId: 'opus55', threadId: PLAIN, content: '马上。', invocationId: 'exec_demo_plain', turnInvocationId: 'inv_demo_plain' });
@@ -244,7 +254,7 @@ test('gateway end to end against a fake Cat Café', async (t) => {
 
   await t.test('an API restart re-sessions, rejoins the home-row rooms and tells phones to reset', async () => {
     const sse = events(port, key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
     upstream.restart();
     await sse.waitFor((e) => e.event === 'reset', 10_000);
     await until(async () => (await upstream.roomSize(`thread:${OLD_LEAD}`)) > 0, 10_000);

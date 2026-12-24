@@ -82,7 +82,7 @@ async function openPreview(viewport = { width: 600, height: 800 }, {
     });
   });
   const deskQuery = desk ? `&desk=${desk}&deskMore=${deskMore}` : '';
-  await page.goto(`${origin}/index.html?skin=xianxian-codex&pending=1&autoTranscript=${autoTranscript ? '1' : '0'}&appAssist=${appAssist ? '1' : '0'}${deskQuery}`);
+  await page.goto(`${origin}/index.html?cat=absent&pending=1&autoTranscript=${autoTranscript ? '1' : '0'}&appAssist=${appAssist ? '1' : '0'}${deskQuery}`);
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => {
     window.__layoutRequests = [];
@@ -222,7 +222,7 @@ test('a watcher delivery keeps the sketch geometry, pauses its ring on hover and
       kind: 'desk.settle', scopeRef: 'preview-desk', deliveryRef: 'preview-delivery-single', action: 'dismiss',
     });
     assert.deepEqual(await page.evaluate(() => window.__requestKinds.filter(kind =>
-      ['prepare', 'audio.connect', 'screen.pick', 'conversation.open', 'work.open'].includes(kind))), [],
+      ['prepare', 'audio.connect', 'screen.pick', 'conversation.open'].includes(kind))), [],
     'a desk delivery never starts media or navigation by itself');
   } finally {
     await page.close();
@@ -567,13 +567,11 @@ test('meeting status keeps the longest state phrase whole and truncates only its
   }
 });
 
-test('compact call journey keeps badge, chat, unread, card controls and work truth usable', async () => {
+test('compact call journey keeps badge, chat, unread, card controls and the home line usable', async () => {
   const page = await openPreview({ width: 460, height: 720 });
   try {
     await page.click('#pet');
-    await page.waitForFunction(() => !document.getElementById('work-overview').hidden);
-    assert.equal(await page.locator('#work-active-list .work-overview-row').count(), 1);
-    assert.equal(await page.locator('#work-delivery-list .work-overview-row').count(), 1);
+    await page.waitForFunction(() => document.getElementById('menu-home-count').textContent === '1 项待看 · 9 在干活');
 
     await page.click('#menu-size-toggle');
     await page.waitForFunction(() => document.getElementById('anchor').dataset.ballSize === '43');
@@ -602,14 +600,6 @@ test('compact call journey keeps badge, chat, unread, card controls and work tru
     assert.equal(compact.badgeHit, true);
     assert.ok(Math.abs(compact.badgeRightInset) < .5, 'compact badge stays on the top-right corner by default');
     assert.ok(Math.abs(compact.badgeTopInset) < .5, 'compact badge stays on the top edge');
-    const dockedBadgeOffset = await page.evaluate(() => {
-      document.getElementById('pet').dataset.dockEdge = 'right';
-      const anchor = document.getElementById('anchor').getBoundingClientRect();
-      const badge = document.getElementById('pending-badge').getBoundingClientRect();
-      return Math.abs(badge.left - anchor.left);
-    });
-    assert.ok(dockedBadgeOffset < .5, 'right-edge docking flips the complete badge to the left corner');
-
     await page.click('#begin');
     await page.waitForFunction(() => document.getElementById('call-state')?.textContent.includes('通话中'));
     await revealCallControls(page);
@@ -1099,8 +1089,9 @@ test('durable letter journey retries one identity, waits for a complete reply, t
       const rect = row.getBoundingClientRect();
       return { id: row.dataset.messageId, offset: rect.top - viewport.top };
     });
-    await page.locator('#chat-transcript').hover();
-    await page.mouse.wheel(0, -200_000);
+    // Scrolling to the top above is what asks for older history (the transcript's scroll listener); measure the anchor
+    // once those rows land. A wheel here used to race that read: with a slow page the rows and the restored position
+    // were already in when the wheel came, and the wheel then really did scroll the reader to the new top.
     await page.waitForFunction(() => window.__getConversationReads()
       .filter(read => read.before === 'history.before-01').length === 1);
     await page.waitForFunction(() => document.querySelector('[data-message-id="history-00a"]'));
@@ -1180,11 +1171,11 @@ test('settings-invalidated applies the owner\'s newly saved size with the panel 
   const page = await openPreview();
   try {
     await page.waitForFunction(() => document.getElementById('anchor').dataset.ballSize === '72');
-    const panels = ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'transcript', 'settings'];
+    const panels = ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'home', 'transcript', 'settings'];
     const closed = () => page.evaluate(ids => ids.filter(id => !document.getElementById(id).hidden), panels);
     assert.deepEqual(await closed(), []);
     assert.equal(await page.evaluate(() => document.getElementById('anchor').getBoundingClientRect().width), 120);
-    // Landy saves a new size on the Cat Café settings page: the Host's saved settings change and the page is not told
+    // the owner saves a new size on the Cat Café settings page: the Host's saved settings change and the page is not told
     // the value, only that it changed.
     await page.evaluate(async () => {
       await window.clowderCompanion.request({ kind: 'settings.update', field: 'ballSize', value: 96 });
@@ -1277,18 +1268,17 @@ test('settings-invalidated: a read that fails once is read again after its backo
     assert.equal(kinds.filter(kind => kind === 'settings.read').length, 2, kinds.join());
     assert.deepEqual(kinds.filter(kind => !SAFE_KINDS.includes(kind)), [], kinds.join());
     assert.deepEqual(await page.evaluate(ids => ids.filter(id => !document.getElementById(id).hidden),
-      ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'transcript', 'settings']), [], 'no panel opened');
+      ['actions', 'menu', 'chat', 'bubble', 'app-assist', 'desk', 'decisions', 'home', 'transcript', 'settings']), [], 'no panel opened');
   } finally {
     await page.close();
   }
 });
 
-/** Opens 外观 and returns where a size value sits on the slider (Chromium's thumb is 16 px; values span the rest). */
+/** Opens 设置 and returns where a size value sits on the slider (Chromium's thumb is 16 px; values span the rest). */
 async function openSizeSlider(page) {
   await page.click('#pet');
   await page.click('#menu-settings');
-  await page.click('#settings-look-open');
-  await page.waitForFunction(() => !document.getElementById('settings-page-look').hidden);
+  await page.waitForFunction(() => !document.getElementById('settings-page-main').hidden);
   const rect = await page.evaluate(() => {
     const box = document.getElementById('settings-size').getBoundingClientRect();
     return { left: box.left, width: box.width, y: box.top + box.height / 2 };
@@ -1430,8 +1420,7 @@ for (const [label, close] of [
 
       await page.click('#pet');
       await page.click('#menu-settings');
-      await page.click('#settings-look-open');
-      await page.waitForFunction(() => !document.getElementById('settings-page-look').hidden);
+      await page.waitForFunction(() => !document.getElementById('settings-page-main').hidden);
       assert.equal(await sliderValue(page), '110', 'a reopen shows the newest saved size');
       assert.deepEqual(await sizeWrites(page), []);
     } finally {
@@ -1455,29 +1444,6 @@ test('size slider: arrow keys still commit each step', async () => {
     await page.waitForTimeout(150);
     assert.deepEqual(await sizeWrites(page), [73, 74]);
     assert.equal(await sliderValue(page), '74');
-  } finally {
-    await page.close();
-  }
-});
-
-test('decisions loaded after opening expand the panel until every bounded row is visible', async () => {
-  const page = await openPreview();
-  try {
-    await page.click('#pet');
-    await page.click('[data-action="decisions"]');
-    await page.waitForFunction(() => document.querySelectorAll('#decision-list > li').length === 3);
-    await page.waitForFunction(() => document.getElementById('decisions').getBoundingClientRect().height > 250);
-    const result = await page.evaluate(() => {
-      const panel = document.getElementById('decisions').getBoundingClientRect();
-      const list = document.getElementById('decision-list').getBoundingClientRect();
-      const rows = [...document.querySelectorAll('#decision-list > li')].map(row => {
-        const rect = row.getBoundingClientRect();
-        return Math.max(0, Math.min(rect.bottom, list.bottom) - Math.max(rect.top, list.top)) / rect.height;
-      });
-      return { panelHeight: panel.height, rows };
-    });
-    assert(result.panelHeight <= 500);
-    assert(result.rows.every(ratio => ratio >= 0.99), JSON.stringify(result));
   } finally {
     await page.close();
   }

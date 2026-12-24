@@ -33,14 +33,25 @@ public enum CertificatePin {
     }
 }
 
-/// URLSession delegate that accepts exactly one certificate. No trust-all path:
+/// URLSession delegate that accepts exactly one certificate per address. No trust-all path:
 /// anything else is cancelled, and the host is remembered so the error can say why.
+/// The tunnel's hostname is the one exception: its publicly issued certificate the system checks as usual.
+/// The relay line's address has a pin of its own (the relay certificate), set once the gateway has said it.
 public final class PinnedTrustDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     public let expectedFingerprint: String
+    /// Lowercased; challenges for exactly this host get the system's default evaluation.
+    public let systemTrustedHost: String?
     private let mismatchedHosts = OSAllocatedUnfairLock(initialState: Set<String>())
+    private let relayPin = OSAllocatedUnfairLock<(host: String, port: Int, fingerprint: String)?>(initialState: nil)
 
-    public init(expectedFingerprint: String) {
+    /// The relay line's address and the certificate it must present there; nil forgets it.
+    public func pinRelay(_ route: RelayRoute?) {
+        relayPin.withLock { $0 = route.map { (host: $0.host.lowercased(), port: $0.port, fingerprint: CertificatePin.normalize($0.fingerprint)) } }
+    }
+
+    public init(expectedFingerprint: String, systemTrustedHost: String? = nil) {
         self.expectedFingerprint = CertificatePin.normalize(expectedFingerprint)
+        self.systemTrustedHost = systemTrustedHost?.lowercased()
     }
 
     // `data(for:)` asks the session-level method; `bytes(for:)` (the SSE stream) asks the
@@ -71,7 +82,13 @@ public final class PinnedTrustDelegate: NSObject, URLSessionTaskDelegate, @unche
             return (.performDefaultHandling, nil)
         }
         let host = challenge.protectionSpace.host
-        if CertificatePin.leafMatches(trust, expected: expectedFingerprint) {
+        var expected = expectedFingerprint
+        if let relay = relayPin.withLock({ $0 }), host.lowercased() == relay.host, challenge.protectionSpace.port == relay.port {
+            expected = relay.fingerprint
+        } else if let systemTrustedHost, host.lowercased() == systemTrustedHost {
+            return (.performDefaultHandling, nil)
+        }
+        if CertificatePin.leafMatches(trust, expected: expected) {
             mismatchedHosts.withLock { _ = $0.remove(host) }
             return (.useCredential, URLCredential(trust: trust))
         }

@@ -3,10 +3,10 @@ import test from 'node:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, delimiter } from 'node:path';
-import { inspectPackageTrust, buildForPublication } from './publication-prepare.mjs';
+import { assertPreparedRepository, inspectPackageTrust, buildForPublication } from './publication-prepare.mjs';
 
-const env = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'zts212653/clowder-ai-plugins',
-  GITHUB_WORKFLOW_REF: 'zts212653/clowder-ai-plugins/.github/workflows/contract-ci.yml@refs/heads/main',
+const env = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'zts212653/cat-cafe-plugins',
+  GITHUB_WORKFLOW_REF: 'zts212653/cat-cafe-plugins/.github/workflows/contract-ci.yml@refs/heads/main',
   GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1',
   ACTIONS_ID_TOKEN_REQUEST_URL: 'https://runner.example/id-token?x=1', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'runner-secret' };
 
@@ -48,4 +48,13 @@ test('real pnpm process builds workspace prerequisites and selects the declared 
   ]);
   await writeFile(join(root, 'pnpm'), `#!${process.execPath}\nconsole.error('dependency build failed');process.exit(1);`, { mode: 0o755 });
   assert.throws(() => buildForPublication({ name: '@clowder-ai/memory-plugin' }), /dependency build failed/u);
+});
+
+test('a new version names the current repository, while a published version keeps the one it was signed from', () => {
+  const former = { name: '@clowder-ai/companion', version: '0.1.0-alpha.49',
+    repository: { url: 'https://github.com/zts212653/clowder-ai-plugins.git' } };
+  const current = { ...former, repository: { url: 'https://github.com/zts212653/cat-cafe-plugins.git' } };
+  assert.throws(() => assertPreparedRepository(former, undefined), /repository\.url/u);
+  assert.doesNotThrow(() => assertPreparedRepository(current, undefined));
+  assert.doesNotThrow(() => assertPreparedRepository(former, 'sha512-published'));
 });

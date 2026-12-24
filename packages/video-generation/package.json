@@ -1,6 +1,6 @@
 {
   "name": "@clowder-ai/video-generation",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "description": "Official protocol-driven video generation plugin for Clowder AI hosts",
   "license": "MIT",
   "type": "module",
@@ -55,7 +55,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/zts212653/clowder-ai-plugins.git",
+    "url": "https://github.com/zts212653/cat-cafe-plugins.git",
     "directory": "packages/video-generation"
   }
 }

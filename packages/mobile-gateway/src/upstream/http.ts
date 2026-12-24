@@ -1,4 +1,4 @@
-import { Agent, request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import { Agent, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
 
 export interface UpstreamSession {
   /** `name=value` for the Cookie header. */
@@ -26,6 +26,41 @@ export interface RawResponse {
   readonly status: number;
   readonly headers: IncomingHttpHeaders;
   readonly body: Buffer;
+}
+
+/** A body with its content type. */
+export interface Payload {
+  readonly bytes: Buffer;
+  readonly type: string;
+}
+
+const jsonPayload = (body: unknown): Payload | undefined =>
+  body === undefined ? undefined : { bytes: Buffer.from(JSON.stringify(body), 'utf8'), type: 'application/json' };
+
+export interface RawInit {
+  readonly headers?: Record<string, string>;
+  readonly body?: Buffer;
+  readonly base?: string;
+  /** The largest body read (default 64 MB); past it the request rejects with UpstreamTooLarge. */
+  readonly maxBytes?: number;
+  /** Whether to read the body of this answer; when not, it resolves with an empty body and the rest is dropped. */
+  readonly wantBody?: (status: number, headers: IncomingHttpHeaders) => boolean;
+  /** Cancels the request (its socket closes, so the API sees the caller leave) and rejects with UpstreamAborted. */
+  readonly signal?: AbortSignal;
+}
+
+/** The caller gave up on the request before the API answered. */
+export class UpstreamAborted extends Error {
+  constructor(method: string, path: string) {
+    super(`upstream ${method} ${path} cancelled`);
+  }
+}
+
+/** The API answered with more than the caller reads. */
+export class UpstreamTooLarge extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`upstream response larger than ${maxBytes} bytes`);
+  }
 }
 
 export interface UpstreamClientOptions {
@@ -71,29 +106,49 @@ export class UpstreamClient {
     if (this.#session) this.#stale = true;
   }
 
-  raw(method: string, path: string, init: { headers?: Record<string, string>; body?: Buffer; base?: string } = {}): Promise<RawResponse> {
+  raw(method: string, path: string, init: RawInit = {}): Promise<RawResponse> {
     const url = new URL(path, init.base ?? this.#base);
+    const max = init.maxBytes ?? MAX_RESPONSE_BYTES;
+    const { signal } = init;
+    if (signal?.aborted) return Promise.reject(new UpstreamAborted(method, url.pathname));
     return new Promise((resolve, reject) => {
       const req = httpRequest(
         url,
         { method, agent: init.base ? undefined : this.#agent, headers: { accept: 'application/json', ...(init.headers ?? {}) }, timeout: this.#timeoutMs },
         (res) => {
+          // First: a request destroyed below makes its response emit an error too.
+          res.on('error', reject);
+          const status = res.statusCode ?? 0;
+          if (init.wantBody && !init.wantBody(status, res.headers)) {
+            // Answered without reading on: nothing of it is used (a video where a picture was asked for).
+            resolve({ status, headers: res.headers, body: Buffer.alloc(0) });
+            req.destroy();
+            return;
+          }
+          if (Number(res.headers['content-length']) > max) {
+            req.destroy(new UpstreamTooLarge(max));
+            return;
+          }
           const chunks: Buffer[] = [];
           let size = 0;
           res.on('data', (chunk: Buffer) => {
             size += chunk.length;
-            if (size > MAX_RESPONSE_BYTES) {
-              req.destroy(new Error('upstream response too large'));
+            if (size > max) {
+              req.destroy(new UpstreamTooLarge(max));
               return;
             }
             chunks.push(chunk);
           });
-          res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }));
-          res.on('error', reject);
+          res.on('end', () => resolve({ status, headers: res.headers, body: Buffer.concat(chunks) }));
         },
       );
       req.on('timeout', () => req.destroy(new Error(`upstream ${method} ${url.pathname} timed out`)));
       req.on('error', reject);
+      if (signal) {
+        const onAbort = () => req.destroy(new UpstreamAborted(method, url.pathname));
+        signal.addEventListener('abort', onAbort, { once: true });
+        req.on('close', () => signal.removeEventListener('abort', onAbort));
+      }
       req.end(init.body);
     });
   }
@@ -128,23 +183,46 @@ export class UpstreamClient {
     return session;
   }
 
-  async #call(method: string, path: string, body: unknown, retry: boolean, extra: Record<string, string> = {}): Promise<{ status: number; body: unknown }> {
+  /**
+   * A request with the owner session (and its CSRF token on writes), the answer as it came. On 401 the
+   * session is read again and the request goes once more.
+   */
+  async #authed(
+    method: string,
+    path: string,
+    init: { headers?: Record<string, string>; payload?: Payload; maxBytes?: number; wantBody?: RawInit['wantBody']; signal?: AbortSignal },
+    retry = true,
+  ): Promise<RawResponse> {
     const session = await this.session();
-    const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8');
+    const { payload } = init;
     const res = await this.raw(method, path, {
       headers: {
-        ...extra,
+        ...init.headers,
         cookie: session.cookie,
         // An explicit length: Node does not chunk a DELETE body, so without it the body never reaches the API.
-        ...(payload ? { 'content-type': 'application/json', 'content-length': String(payload.length) } : {}),
+        ...(payload ? { 'content-type': payload.type, 'content-length': String(payload.bytes.length) } : {}),
         ...(session.csrfToken && method !== 'GET' ? { 'x-csrf-token': session.csrfToken } : {}),
       },
-      ...(payload ? { body: payload } : {}),
+      ...(payload ? { body: payload.bytes } : {}),
+      ...(init.maxBytes ? { maxBytes: init.maxBytes } : {}),
+      ...(init.wantBody ? { wantBody: init.wantBody } : {}),
+      ...(init.signal ? { signal: init.signal } : {}),
     });
     if (res.status === 401 && retry) {
       await this.session(true);
-      return this.#call(method, path, body, false, extra);
+      return this.#authed(method, path, init, false);
     }
+    return res;
+  }
+
+  async #call(
+    method: string,
+    path: string,
+    payload: Payload | undefined,
+    extra: Record<string, string> = {},
+    signal?: AbortSignal,
+  ): Promise<{ status: number; body: unknown }> {
+    const res = await this.#authed(method, path, { headers: extra, ...(payload ? { payload } : {}), ...(signal ? { signal } : {}) });
     const text = res.body.toString('utf8');
     let parsed: unknown = null;
     try {
@@ -157,17 +235,116 @@ export class UpstreamClient {
 
   /**
    * JSON request; non-2xx becomes UpstreamError. One automatic re-session on 401. `headers` adds to
-   * the request (the session, CSRF and body headers always win).
+   * the request (the session, CSRF and body headers always win). `signal` cancels it (UpstreamAborted).
    */
-  async json<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
-    const res = await this.#call(method, path, body, true, headers);
+  async json<T>(
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const res = await this.#call(method, path, jsonPayload(body), headers, signal);
     if (res.status < 200 || res.status >= 300) throw new UpstreamError(res.status, res.body, `${method} ${path.split('?')[0]} → ${res.status}`);
     return res.body as T;
   }
 
   /** Like json() but returns non-2xx responses instead of throwing (for endpoints whose 409/429 we map). */
-  send(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
-    return this.#call(method, path, body, true);
+  send(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+    return this.#call(method, path, jsonPayload(body));
+  }
+
+  /** Like send() with a body the caller encoded (a multipart form): its bytes and content type. */
+  sendEncoded(method: 'POST', path: string, payload: Payload): Promise<{ status: number; body: unknown }> {
+    return this.#call(method, path, payload);
+  }
+
+  /**
+   * Owner-authenticated raw HTTP forward for allowlisted host endpoints (To-do, Approval Hub,
+   * shell-copy ETag, producer reads/decisions). Preserves exact status, headers, and UTF-8 bytes
+   * without throwing on non-2xx or dropping unknown fields.
+   */
+  forward(
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    path: string,
+    init: { body?: unknown; headers?: Record<string, string>; maxBytes?: number } = {},
+  ): Promise<RawResponse> {
+    const payload = jsonPayload(init.body);
+    return this.#authed(method, path, {
+      headers: init.headers,
+      ...(payload ? { payload } : {}),
+      ...(init.maxBytes !== undefined ? { maxBytes: init.maxBytes } : {}),
+    });
+  }
+
+  /**
+   * GET with the owner session, the answer as it came (bytes and headers), for a file the gateway passes on.
+   * `wantBody` decides from the status and headers whether the body is read at all; a body over `maxBytes`
+   * rejects with UpstreamTooLarge.
+   */
+  fetchFile(path: string, init: { accept: string; maxBytes: number; wantBody?: RawInit['wantBody'] }): Promise<RawResponse> {
+    return this.#authed('GET', path, { headers: { accept: init.accept }, maxBytes: init.maxBytes, ...(init.wantBody ? { wantBody: init.wantBody } : {}) });
+  }
+
+  /**
+   * Opens a streaming GET or JSON POST response with the owner session (and one 401 re-session retry before headers
+   * are handed back). Supports optional `Range` forwarding for progressive video/media playback without
+   * buffering whole files in gateway RAM. Caller must pipe or call `close()`.
+   */
+  async openStream(
+    path: string,
+    init: { headers?: Record<string, string>; signal?: AbortSignal; post?: unknown } = {},
+    retry = true,
+  ): Promise<{ status: number; headers: IncomingHttpHeaders; stream: IncomingMessage; close: () => void }> {
+    const session = await this.session();
+    const url = new URL(path, this.#base);
+    const payload = jsonPayload(init.post);
+    return new Promise((resolve, reject) => {
+      const req = httpRequest(
+        url,
+        {
+          method: payload ? 'POST' : 'GET',
+          agent: this.#agent,
+          headers: {
+            ...init.headers, cookie: session.cookie,
+            ...(payload ? { 'content-type': payload.type, 'content-length': payload.bytes.length } : {}),
+            ...(payload && session.csrfToken ? { 'x-csrf-token': session.csrfToken } : {}),
+          },
+          timeout: payload ? Math.max(60_000, this.#timeoutMs) : this.#timeoutMs,
+        },
+        (res) => {
+          const status = res.statusCode ?? 0;
+          if (status === 401 && retry) {
+            res.resume();
+            this.session(true)
+              .then(() => this.openStream(path, init, false))
+              .then(resolve, reject);
+            return;
+          }
+          resolve({
+            status,
+            headers: res.headers,
+            stream: res,
+            close: () => {
+              res.destroy();
+              req.destroy();
+            },
+          });
+        },
+      );
+      req.on('error', reject);
+      const onAbort = () => req.destroy(new Error('stream aborted'));
+      if (init.signal) {
+        if (init.signal.aborted) {
+          onAbort();
+          return;
+        }
+        init.signal.addEventListener('abort', onAbort, { once: true });
+        req.on('close', () => init.signal?.removeEventListener('abort', onAbort));
+      }
+      req.on('timeout', () => req.destroy(new Error(`upstream stream ${url.pathname} timed out`)));
+      req.end(payload?.bytes);
+    });
   }
 }
 

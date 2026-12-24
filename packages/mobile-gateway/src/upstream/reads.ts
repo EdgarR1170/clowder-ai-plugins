@@ -4,6 +4,7 @@ import { HOME_DATA_LIMIT } from '../constants.js';
 import { parseHomeData, type HomeData } from '../model/home-data.js';
 import type { OwnerLabel } from '../model/labels.js';
 import type { UpstreamMessage } from '../model/messages.js';
+import { parseUpstreamProposal, type UpstreamProposal } from '../model/proposals.js';
 import type { UpstreamCat, UpstreamExecution, UpstreamGroup, UpstreamThread } from '../state/store.js';
 import { query, UpstreamError, type UpstreamClient } from './http.js';
 
@@ -18,6 +19,28 @@ export async function readCats(upstream: UpstreamClient): Promise<UpstreamCat[]>
   return (await upstream.json<{ cats?: UpstreamCat[] }>('GET', '/api/cats')).cats ?? [];
 }
 
+/** The owner's custom cat display order (`GET /api/config/cat-order`); empty when unset or unsupported. */
+export async function readCatOrder(upstream: UpstreamClient): Promise<string[]> {
+  try {
+    const res = await upstream.json<{ catOrder?: unknown }>('GET', '/api/config/cat-order');
+    return Array.isArray(res?.catOrder) ? res.catOrder.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Create a new conversation on the host (`POST /api/threads`), idempotent when `idempotencyKey` is given. */
+export async function createThread(
+  upstream: UpstreamClient,
+  input: { idempotencyKey?: string; title?: string; preferredCats?: readonly string[] },
+): Promise<UpstreamThread> {
+  const body: Record<string, unknown> = {};
+  if (input.idempotencyKey) body.idempotencyKey = input.idempotencyKey;
+  if (input.title) body.title = input.title;
+  if (input.preferredCats && input.preferredCats.length > 0) body.preferredCats = [...input.preferredCats];
+  return upstream.json<UpstreamThread>('POST', '/api/threads', body);
+}
+
 /** Full thread objects (with parentThreadId and pinned); the sidebar view lacks the parent link. */
 export async function readThreads(upstream: UpstreamClient): Promise<UpstreamThread[]> {
   return (await upstream.json<{ threads?: UpstreamThread[] }>('GET', '/api/threads')).threads ?? [];
@@ -28,6 +51,35 @@ export async function readThread(upstream: UpstreamClient, threadId: string): Pr
     return await upstream.json<UpstreamThread>('GET', `/api/threads/${encodeURIComponent(threadId)}`);
   } catch (error) {
     if (error instanceof UpstreamError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** Live status of one F128 thread proposal (`GET /api/proposals/:proposalId`); null when not found. */
+export async function readProposal(upstream: UpstreamClient, proposalId: string): Promise<UpstreamProposal | null> {
+  try {
+    const res = await upstream.json<{ proposal?: unknown } | Record<string, unknown> | null>(
+      'GET',
+      `/api/proposals/${encodeURIComponent(proposalId)}`,
+    );
+    const raw = res && typeof res === 'object' && 'proposal' in res ? (res as { proposal?: unknown }).proposal : res;
+    return parseUpstreamProposal(raw);
+  } catch (error) {
+    if (error instanceof UpstreamError && (error.status === 404 || error.status === 403)) return null;
+    throw error;
+  }
+}
+
+/**
+ * What these conversations are up to (`GET /api/threads/glance?ids=`, cat-cafe e0b8780a1bb): per conversation the last
+ * thing a cat said and the newest work among its last few messages. Conversations the owner may not see are left out.
+ * A host without the read (404) answers nothing, so the phone shows the slips without their words.
+ */
+export async function readThreadGlance(upstream: UpstreamClient, ids: readonly string[]): Promise<unknown> {
+  try {
+    return await upstream.json<unknown>('GET', `/api/threads/glance${query({ ids: ids.join(',') })}`);
+  } catch (error) {
+    if (error instanceof UpstreamError && error.status === 404) return { items: [] };
     throw error;
   }
 }
@@ -68,37 +120,6 @@ export async function readOwnerTimes(upstream: UpstreamClient, since: number): P
     .map((t) => ({ threadId: t.threadId, ownerLastAt: t.lastOwnerAt }));
 }
 
-/**
- * Not now for these waiting items (three days, kept by the host); returns when they come back. The host
- * guards this write as a direct-local Hub write: besides the owner session and CSRF it wants a loopback
- * `Origin`, so the call names the local web origin (`hubOrigin`, the Hub the owner uses on this Mac).
- */
-/**
- * 「忽略」 for these stale items: the host closes them like the inbox's ignore and wakes no cat. The same
- * local-write guard as Not now (owner session, CSRF, a loopback `Origin`). Returns the ids that left the
- * list (`{dismissed}`): it can hold more than were sent (older @s in the same conversation are closed with
- * them), and ids not on the list are ignored. Null when the host answered without a list of ids.
- */
-export async function dismissStale(upstream: UpstreamClient, ids: readonly string[], reason: string | null, hubOrigin: string): Promise<string[] | null> {
-  const res = await upstream.json<{ dismissed?: unknown } | null>('POST', '/api/home/stale/dismiss', { ids, ...(reason ? { reason } : {}) }, { origin: hubOrigin });
-  const dismissed = res?.dismissed;
-  return Array.isArray(dismissed) && dismissed.every((id) => typeof id === 'string') ? dismissed : null;
-}
-
-/**
- * His correction of the status cat's reading of one @ (`POST /api/home/ask/verdict`); no cat is woken. The host
- * answers 404 for an id it does not list as an @ (approvals are not judged).
- */
-/**
- * His correction of one @ (cat-cafe `POST /api/home/ask/verdict`). `at` is when the host wrote it (the item's
- * `judgement.at` from then on); of his corrections of one @, the one written later has the larger `at`. Null from
- * a host older than that field, which wrote it all the same.
- */
-export async function correctAsk(upstream: UpstreamClient, id: string, needsOwner: boolean, hubOrigin: string): Promise<{ at: number | null }> {
-  const res = await upstream.json<Record<string, unknown> | null>('POST', '/api/home/ask/verdict', { id, needsOwner }, { origin: hubOrigin });
-  return { at: typeof res?.at === 'number' && Number.isFinite(res.at) ? res.at : null };
-}
-
 /** The host's routing preview for a thread (cat-cafe `POST /api/routing/preview`), the fields the gateway reads. */
 export interface RoutingPreview {
   readonly targetCats: readonly string[];
@@ -109,9 +130,7 @@ export interface RoutingPreview {
 
 const isIdList = (v: unknown): v is string[] => Array.isArray(v) && v.every((id) => typeof id === 'string' && id.length > 0);
 
-/** Whom the host would send this text to in this thread now (read-only, the desktop composer's own preview). */
-export async function previewRouting(upstream: UpstreamClient, threadId: string, content: string): Promise<RoutingPreview> {
-  const res = await upstream.json<Record<string, unknown> | null>('POST', '/api/routing/preview', { scope: 'thread', threadId, content });
+function parseRoutingPreview(res: Record<string, unknown> | null): RoutingPreview {
   const reason = res?.reason as { kind?: unknown; baseKind?: unknown } | undefined;
   const unavailable = res?.unavailableTargets ?? [];
   if (!isIdList(res?.targetCats) || typeof reason?.kind !== 'string' || !isIdList(unavailable))
@@ -124,11 +143,24 @@ export async function previewRouting(upstream: UpstreamClient, threadId: string,
   };
 }
 
-export async function snoozeWaiting(upstream: UpstreamClient, ids: readonly string[], hubOrigin: string): Promise<number> {
-  const res = await upstream.json<{ snoozedUntil?: unknown } | null>('POST', '/api/home/waiting/snooze', { ids }, { origin: hubOrigin });
-  const until = res?.snoozedUntil;
-  if (typeof until !== 'number' || !Number.isFinite(until)) throw new UpstreamError(502, res, 'Cat Café snoozed without saying until when');
-  return until;
+/** Whom the host would send this text to in this thread now (read-only, the desktop composer's own preview). */
+export async function previewRouting(upstream: UpstreamClient, threadId: string, content: string): Promise<RoutingPreview> {
+  const res = await upstream.json<Record<string, unknown> | null>('POST', '/api/routing/preview', { scope: 'thread', threadId, content });
+  return parseRoutingPreview(res);
+}
+
+/** Whom the host would send this text to in a prospective new thread with `preferredCats` (read-only). */
+export async function previewNewThreadRouting(
+  upstream: UpstreamClient,
+  preferredCats: readonly string[],
+  content: string,
+): Promise<RoutingPreview> {
+  const res = await upstream.json<Record<string, unknown> | null>('POST', '/api/routing/preview', {
+    scope: 'new-thread',
+    preferredCats: [...preferredCats],
+    content,
+  });
+  return parseRoutingPreview(res);
 }
 
 export async function readMessages(upstream: UpstreamClient, threadId: string, limit: number, before?: string): Promise<MessagePage> {

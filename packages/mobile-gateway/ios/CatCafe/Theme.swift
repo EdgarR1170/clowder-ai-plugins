@@ -18,6 +18,10 @@ enum Palette {
     static let faint = Color(hex: 0x8A867E)       // times and quiet actions on home
     /// The amber dot: a cat is waiting for the owner (home rows, the sky).
     static let waitingDot = Color(hex: 0xC08A2A)
+    static let waitingLabel = Color(hex: 0x9A6B12)
+    /// Warm amber tint for the shelved ("上回说过、后来搁下的") card on home (v6).
+    static let amberSoft = Color(hex: 0xF6EBD6)
+    static let amberBorder = Color(hex: 0xEAD9B8)
     static let primary = Color(hex: 0xB05F45)
     static let primaryActive = Color(hex: 0x8F4730)
     static let primarySoft = Color(hex: 0xF3E3DA)
@@ -118,6 +122,18 @@ enum TimeText {
     static func short(_ ms: EpochMs) -> String {
         let date = Date(epochMs: ms)
         return Calendar.current.isDateInToday(date) ? clock.string(from: date) : dayClock.string(from: date)
+    }
+
+    private static let decidedClock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "MM/dd HH:mm"
+        return f
+    }()
+
+    /// "12/22 21:03": when an approval was decided, as desktop's result line writes it.
+    static func decided(_ ms: EpochMs) -> String {
+        decidedClock.string(from: Date(epochMs: ms))
     }
 
     /// "1 分", "2 小时", "3 天": how long a run has been going.

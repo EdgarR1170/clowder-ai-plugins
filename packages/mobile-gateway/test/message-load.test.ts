@@ -155,7 +155,7 @@ test('an event naming a final message reads it by id, so it enters as the histor
   t.after(g.close);
   await g.focus(P);
   const sse = events(g.port, g.key);
-  await new Promise((r) => setTimeout(r, 50));
+  await sse.opened;
   const before = g.reads(P).length;
   const homeReads = g.upstream.constellationReads.length;
   const { history, snapshot } = finishedReply(P, Date.now(), '示例：我先去看一眼。', '示例：看完了，都接上了。');
@@ -180,7 +180,7 @@ test('delivered messages are read by id too; a burst of events for one thread is
   t.after(g.close);
   await g.focus(P);
   const sse = events(g.port, g.key);
-  await new Promise((r) => setTimeout(r, 50));
+  await sse.opened;
   const before = g.reads(P).length;
   const owner = msg(P, 'owner', Date.now(), { content: '示例：送达的一句', replyTo: 'msg_demo_parent', replyPreview: { content: '示例：被回的那句', kind: 'text' } });
   const { type: _t, replyPreview: _p, ...ownerSnapshot } = owner as typeof owner & { replyPreview?: unknown };
@@ -202,7 +202,7 @@ test('a burst of appends reads just those messages, in one read', async (t) => {
   t.after(g.close);
   await g.focus(P);
   const sse = events(g.port, g.key);
-  await new Promise((r) => setTimeout(r, 50));
+  await sse.opened;
   const before = g.reads(P).length;
   const burst = [0, 1, 2].map((i) => msg(P, 'opus55', Date.now() + i, { content: `示例：第 ${i} 条` }));
   g.upstream.state.messages.get(P)!.push(...burst);
@@ -219,7 +219,7 @@ test('a burst of finished turns in one thread reads its latest page once', async
   t.after(g.close);
   await g.focus(P);
   const sse = events(g.port, g.key);
-  await new Promise((r) => setTimeout(r, 50));
+  await sse.opened;
   const before = g.reads(P).length;
   g.upstream.state.messages.get(P)!.push(msg(P, 'opus55', Date.now(), { content: '示例：说完了' }));
   for (const catId of ['opus55', 'opus55', 'opus55']) g.upstream.io.to(`thread:${P}`).emit('agent_message', { type: 'done', catId, threadId: P, isFinal: true });
@@ -234,7 +234,7 @@ test('review: a message missed while disconnected is found although a newer one 
   t.after(g.close);
   await g.focus(P);
   const sse = events(g.port, g.key);
-  await new Promise((r) => setTimeout(r, 50));
+  await sse.opened;
   const now = Date.now();
   const missed = msg(P, 'opus55', now, { content: '示例：断线时说的 B' }); // on the host, no event reached the gateway
   g.upstream.state.messages.get(P)!.push(missed);

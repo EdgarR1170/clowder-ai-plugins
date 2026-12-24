@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Cat Café connects to the Cat Café on your Mac, the one your iPhone paired with.</string>
+	<!--
+	Same as the iPhone app: the gateway's certificates are pinned by SHA-256 (PinnedTrustDelegate), on the
+	LAN and on the relay line (a public address), and ATS would refuse the relay line's whatever the
+	delegate decides. NSAllowsArbitraryLoads turns ATS off; NSAllowsLocalNetworking must stay out, since
+	it makes watchOS ignore NSAllowsArbitraryLoads. The watch shows no web content.
+	-->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

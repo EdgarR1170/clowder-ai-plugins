@@ -32,33 +32,19 @@ final class GatewayClientTests: XCTestCase {
         XCTAssertEqual(try sent.map { try JSONDecoder().decode([String: Bool].self, from: $0.body) }, [["onHome": false], ["onHome": true]])
     }
 
-    func testCorrectAskPostsTheIdAndHisWord() async throws {
-        StubProtocol.answer(status: 200, body: #"{"id":"wait_demo_launch","needsOwner":false,"run":2,"version":9}"#)
-        let answer = try await client().correctAsk("wait_demo_launch", needsOwner: false)
-        XCTAssertEqual(answer, VerdictResponse(id: "wait_demo_launch", needsOwner: false, run: 2, version: 9))
-        let sent = StubProtocol.recorded
-        XCTAssertEqual(sent.map(\.method), ["POST"])
-        XCTAssertEqual(sent.map(\.path), ["/v1/ask/verdict"])
-        let body = try JSONSerialization.jsonObject(with: sent[0].body) as? [String: Any]
-        XCTAssertEqual(body?["id"] as? String, "wait_demo_launch")
-        XCTAssertEqual(body?["needsOwner"] as? Bool, false)
-    }
+    func testAMailboxAnswerSaysWhereItsWriteStandsAmongTheHomes() async throws {
+        let request = OwnerAttentionActionRequest(action: "ignore", items: [.init(id: "wait_demo_launch", version: "v1")])
+        StubProtocol.answer(status: 200, body: #"{"v":1,"action":"ignore","outcome":"done","items":[],"undoId":"undo_demo"}"#,
+                            headers: ["Content-Type": "application/json", "x-home-run": "2", "x-home-version": "9"])
+        let answer = try await client().performTodoAction(request)
+        XCTAssertEqual(answer.home, HomeWrite(run: 2, version: 9))
+        XCTAssertEqual(answer.undo(of: request), OwnerAttentionActionRequest(action: "undo_ignore", items: request.items, undoId: "undo_demo"))
 
-    func testDismissStaleSendsTheIdsAndTheReasonOnlyWhenWritten() async throws {
-        StubProtocol.answer(status: 200, body: #"{"dismissed":["wait_demo_stale_music","wait_demo_stale_older"],"run":2,"version":7}"#)
-        let answer = try await client().dismissStale(["wait_demo_stale_music"], reason: "  用不上了 ")
-        XCTAssertEqual(answer, DismissResponse(dismissed: ["wait_demo_stale_music", "wait_demo_stale_older"], run: 2, version: 7))
-        StubProtocol.answer(status: 200, body: #"{"dismissed":["wait_demo_stale_disk"],"run":2,"version":8}"#)
-        try await client().dismissStale(["wait_demo_stale_disk"], reason: "  ")
-
-        let sent = StubProtocol.recorded
-        XCTAssertEqual(sent.map(\.method), ["POST", "POST"])
-        XCTAssertEqual(sent.map(\.path), ["/v1/stale/dismiss", "/v1/stale/dismiss"])
-        let first = try JSONSerialization.jsonObject(with: sent[0].body) as? [String: Any]
-        XCTAssertEqual(first?["ids"] as? [String], ["wait_demo_stale_music"])
-        XCTAssertEqual(first?["reason"] as? String, "用不上了")
-        let second = try JSONSerialization.jsonObject(with: sent[1].body) as? [String: Any]
-        XCTAssertEqual(second?.keys.sorted(), ["ids"], "a blank reason is left out")
+        StubProtocol.answer(status: 200, body: #"{"v":1,"action":"ignore","outcome":"not_done","reason":"changed","items":[]}"#)
+        let refused = try await client().performTodoAction(request)
+        XCTAssertNil(refused.home, "it took nothing off home")
+        XCTAssertNil(refused.undo(of: request))
+        XCTAssertEqual(StubProtocol.recorded.map(\.path), ["/v1/todo/actions", "/v1/todo/actions"])
     }
 
     func testRoutingPreviewSendsTheTextAndReadsWhomItGoesTo() async throws {
@@ -83,6 +69,48 @@ final class GatewayClientTests: XCTestCase {
         XCTAssertEqual(body?.keys.sorted(), ["clientId", "text"], "the host decides whom from the text")
     }
 
+    func testASendCarriesItsPicturesAsBase64AndMayHaveNoWords() async throws {
+        StubProtocol.answer(status: 202, body: #"{"clientId":"c5","messageId":"m5","draftRevision":null}"#)
+        StubProtocol.answer(status: 202, body: #"{"clientId":"c6","messageId":"m6","draftRevision":null}"#)
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02])
+        _ = try await client().send("thread_demo", clientId: "c5", text: "", images: [OutgoingImage(type: "image/jpeg", data: jpeg)])
+        _ = try await client().send("thread_demo", clientId: "c6", text: "没图", images: [])
+        let bodies = try StubProtocol.recorded.map { try JSONSerialization.jsonObject(with: $0.body) as? [String: Any] }
+        XCTAssertEqual(bodies[0]?["text"] as? String, "")
+        let images = bodies[0]?["images"] as? [[String: String]]
+        XCTAssertEqual(images?.count, 1)
+        XCTAssertEqual(images?[0]["type"], "image/jpeg")
+        XCTAssertEqual(images?[0]["data"], jpeg.base64EncodedString())
+        XCTAssertNil(bodies[1]?["images"], "no pictures: the key is left out")
+    }
+
+    func testAPictureIsReadFromItsGatewayPathWithTheDeviceKeyAndSaysWhetherItMayBeKept() async throws {
+        StubProtocol.answer(status: 200, body: "png bytes", headers: ["Content-Type": "image/png", "Cache-Control": "private, max-age=86400"])
+        StubProtocol.answer(status: 200, body: "jpeg bytes", headers: ["Content-Type": "image/jpeg", "Cache-Control": "private, no-cache"])
+        StubProtocol.answer(status: 200, body: "old gateway", headers: ["Content-Type": "image/png"])
+        let upload = try await client().media("/v1/media?u=%2Fuploads%2Fa.png")
+        let workspace = try await client().media("/v1/media?u=%2Fapi%2Fworkspace%2Ffile%2Fraw%3Fpath%3Da.jpg")
+        let unsaid = try await client().media("/v1/media?u=%2Fuploads%2Fb.png")
+        XCTAssertEqual(upload, MediaCache.Media(data: Data("png bytes".utf8), keepFor: 86400))
+        XCTAssertEqual(workspace, MediaCache.Media(data: Data("jpeg bytes".utf8), keepFor: nil))
+        XCTAssertNil(unsaid.keepFor, "kept only when the gateway says so")
+        let sent = StubProtocol.recorded[0]
+        XCTAssertEqual(sent.path, "/v1/media")
+        XCTAssertEqual(sent.query, "u=/uploads/a.png")
+        XCTAssertNotNil(sent.authorization)
+        XCTAssertEqual(StubProtocol.recorded[1].query, "u=/api/workspace/file/raw?path=a.jpg")
+    }
+
+
+    func testKeptAsLongAsMaxAgeSaysAndNeverWhenNoStoreOrNoCacheSaysSo() {
+        XCTAssertEqual(GatewayClient.keepFor("private, max-age=86400"), 86400)
+        XCTAssertEqual(GatewayClient.keepFor("Private, Max-Age=600"), 600)
+        XCTAssertNil(GatewayClient.keepFor("private, no-store"), "a work: it can be withdrawn")
+        XCTAssertNil(GatewayClient.keepFor("private, no-cache"))
+        XCTAssertNil(GatewayClient.keepFor("max-age=600, no-store"), "the stricter word wins")
+        XCTAssertNil(GatewayClient.keepFor("public, max-age=0"))
+        XCTAssertNil(GatewayClient.keepFor(nil))
+    }
     func testASendCarriesTheCatsItsLineShowedWhenGiven() async throws {
         StubProtocol.answer(status: 202, body: #"{"clientId":"c2","messageId":"m2","draftRevision":null}"#)
         _ = try await client().send("thread_demo", clientId: "c2", text: "@gemini-neon @codex61-sol 看看", expectTo: ["gemini-neon", "codex61-sol"])
@@ -198,27 +226,85 @@ final class GatewayClientTests: XCTestCase {
         XCTAssertNil(bodies[1]?["draftRevision"], "left out, not null, when there is none")
         XCTAssertEqual(bodies[1]?.count, 2)
     }
+
+    func testSendMarksRetryWhenFallingBackToNextAddress() async throws {
+        let dualEndpoint = GatewayEndpoint(host: "mac.local", ip: "192.0.2.10", port: 8743, fingerprint: String(repeating: "ab", count: 32))
+        let dualClient = GatewayClient(endpoint: dualEndpoint, deviceKey: "mgk_demo_key", protocolClasses: [StubProtocol.self])
+        StubProtocol.fail(URLError(.timedOut))
+        StubProtocol.answer(status: 202, body: #"{"clientId":"c9","messageId":"m9","status":"accepted","draftRevision":null}"#)
+
+        let response = try await dualClient.send("thread_demo_main", clientId: "c9", text: "你好", expectTo: ["opus55"], retry: false)
+        XCTAssertEqual(response.messageId, "m9")
+
+        let sent = StubProtocol.recorded
+        XCTAssertEqual(sent.count, 2, "first address timed out, fell back to second address")
+        XCTAssertNotEqual(sent[0].host, sent[1].host, "tried two distinct candidate addresses")
+        let firstBody = try JSONSerialization.jsonObject(with: sent[0].body) as? [String: Any]
+        let secondBody = try JSONSerialization.jsonObject(with: sent[1].body) as? [String: Any]
+        XCTAssertNil(firstBody?["retry"], "first attempt is a fresh send")
+        XCTAssertEqual(secondBody?["retry"] as? Bool, true, "fallback address must send as retry because the first attempt may have reached the host")
+        XCTAssertEqual(secondBody?["clientId"] as? String, "c9")
+        XCTAssertEqual(secondBody?["expectTo"] as? [String], ["opus55"])
+    }
+
+    func testSendUsesUnescapedSlashesForBothInitialAndRetryPayloads() async throws {
+        let dualEndpoint = GatewayEndpoint(host: "mac.local", ip: "127.0.0.1", port: 8743, fingerprint: String(repeating: "ab", count: 32))
+        let dualClient = GatewayClient(endpoint: dualEndpoint, deviceKey: "mgk_demo_key", protocolClasses: [StubProtocol.self])
+        StubProtocol.fail(URLError(.timedOut))
+        StubProtocol.answer(status: 202, body: #"{"clientId":"c10","messageId":"m10","draftRevision":null}"#)
+
+        // 0xFF bytes encode in base64 as "////" — must NOT be escaped as "\/\/\/\/" on either initial or fallback retry.
+        let slashFile = OutgoingFile(name: "white.pgm", type: "application/octet-stream", data: Data(repeating: 0xFF, count: 12))
+        _ = try await dualClient.send("thread_demo", clientId: "c10", text: "scans", files: [slashFile], expectTo: ["opus55"])
+
+        let sent = StubProtocol.recorded
+        XCTAssertEqual(sent.count, 2, "first attempt timed out and second fell back with retry=true")
+        for (idx, attempt) in sent.enumerated() {
+            let raw = String(decoding: attempt.body, as: UTF8.self)
+            XCTAssertTrue(raw.contains("\"////////////////\""), "attempt \(idx) must keep unescaped base64 slashes")
+            XCTAssertFalse(raw.contains("\\/"), "attempt \(idx) must not escape slashes in JSON wire payload")
+            let expected = try XCTUnwrap(SendLimits.encodedRequestBodyBytes(
+                text: "scans",
+                files: [slashFile],
+                expectTo: ["opus55"],
+                retry: idx == 1
+            ))
+            // Difference is only clientId length ("c10" vs 36-char UUID placeholder in SendLimits).
+            XCTAssertLessThanOrEqual(attempt.body.count, expected, "wire bytes must never exceed SendLimits measurement")
+        }
+    }
 }
 
 /// Answers every request with the queued status and body, and records what was sent.
 final class StubProtocol: URLProtocol, @unchecked Sendable {
     struct Sent: Sendable {
+        var host: String? = nil
         var method: String
         var path: String
+        var query: String? = nil
         var authorization: String?
         var contentType: String?
         var body: Data
     }
 
+    private enum Action: Sendable {
+        case response(status: Int, body: Data, headers: [String: String])
+        case error(URLError)
+    }
+
     private struct Store {
-        var answers: [(status: Int, body: Data)] = []
+        var actions: [Action] = []
         var recorded: [Sent] = []
     }
 
     private static let store = OSAllocatedUnfairLock(initialState: Store())
 
-    static func answer(status: Int, body: String) {
-        store.withLock { $0.answers.append((status, Data(body.utf8))) }
+    static func answer(status: Int, body: String, headers: [String: String] = ["Content-Type": "application/json"]) {
+        store.withLock { $0.actions.append(.response(status: status, body: Data(body.utf8), headers: headers)) }
+    }
+
+    static func fail(_ error: URLError) {
+        store.withLock { $0.actions.append(.error(error)) }
     }
 
     static var recorded: [Sent] { store.withLock { $0.recorded } }
@@ -230,25 +316,34 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         let sent = Sent(
+            host: request.url?.host,
             method: request.httpMethod ?? "GET",
             path: request.url?.path ?? "",
+            query: request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.query },
             authorization: request.value(forHTTPHeaderField: "Authorization"),
             contentType: request.value(forHTTPHeaderField: "Content-Type"),
             body: request.httpBody ?? request.httpBodyStream.map(Self.readAll) ?? Data()
         )
-        let answer = Self.store.withLock { store -> (status: Int, body: Data)? in
+        let action = Self.store.withLock { store -> Action? in
             store.recorded.append(sent)
-            return store.answers.isEmpty ? nil : store.answers.removeFirst()
+            return store.actions.isEmpty ? nil : store.actions.removeFirst()
         }
-        guard let answer, let url = request.url,
-              let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1",
-                                             headerFields: ["Content-Type": "application/json"]) else {
+        switch action {
+        case .response(let status, let body, let headers):
+            guard let url = request.url,
+                  let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                                 headerFields: headers) else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        case .error(let error):
+            client?.urlProtocol(self, didFailWithError: error)
+        case nil:
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-            return
         }
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: answer.body)
-        client?.urlProtocolDidFinishLoading(self)
     }
 
     override func stopLoading() {}

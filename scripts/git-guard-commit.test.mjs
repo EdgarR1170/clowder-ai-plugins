@@ -33,9 +33,9 @@ function runPreCommit({ branch, originUrl }) {
 }
 
 for (const originUrl of [
-  'https://github.com/zts212653/clowder-ai-plugins.git',
-  'git@github.com:zts212653/clowder-ai-plugins.git',
-  'https://GitHub.com/ZTS212653/Clowder-AI-Plugins',
+  'https://github.com/zts212653/cat-cafe-plugins.git',
+  'git@github.com:zts212653/cat-cafe-plugins.git',
+  'https://GitHub.com/ZTS212653/Cat-Cafe-Plugins',
 ]) {
   test(`commit on mirror main is rejected: ${originUrl}`, () => {
     const result = runPreCommit({ branch: 'main', originUrl });
@@ -47,7 +47,7 @@ for (const originUrl of [
 test('commit on a feature branch is allowed', () => {
   const result = runPreCommit({
     branch: 'feat/whatever',
-    originUrl: 'https://github.com/zts212653/clowder-ai-plugins.git',
+    originUrl: 'https://github.com/zts212653/cat-cafe-plugins.git',
   });
   assert.equal(result.status, 0);
 });
@@ -55,9 +55,9 @@ test('commit on a feature branch is allowed', () => {
 for (const originUrl of [
   'https://github.com/mindfn/clowder-ai-plugins.git',
   // Lookalikes of the upstream are not the upstream.
-  'https://github.com/zts212653/clowder-ai-plugins-backup.git',
-  'https://example.invalid/zts212653/clowder-ai-plugins.git',
-  '/tmp/zts212653/clowder-ai-plugins.git',
+  'https://github.com/zts212653/cat-cafe-plugins-backup.git',
+  'https://example.invalid/zts212653/cat-cafe-plugins.git',
+  '/tmp/zts212653/cat-cafe-plugins.git',
 ]) {
   test(`commit on main is allowed when origin is not the upstream: ${originUrl}`, () => {
     assert.equal(runPreCommit({ branch: 'main', originUrl }).status, 0);

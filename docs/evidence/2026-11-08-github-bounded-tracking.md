@@ -82,7 +82,7 @@ Canonical npm archive `clowder-ai-github-operations-0.1.0-alpha.41.tgz`:
 Self-contained archive `clowder-ai-github-operations-0.1.0-alpha.41-darwin-arm64-c48f1b9c9b43.tgz`:
 
 - SHA256: `c48f1b9c9b436cc62abe91399f1903e018636135c3c93853317e5058f5ed9c2d`
-- Persistent delivery directory: `/Users/lysander/.cat-cafe/evidence/github-bounded-tracking-alpha41-r2/`.
+- Persistent delivery directory: `~/.cat-cafe/evidence/github-bounded-tracking-alpha41-r2/`.
   Includes canonical and self-contained receipts, extracted consumer, before/after measurements and
   packaged-consumer output. These are local delivery artifacts, not public registry availability.
 

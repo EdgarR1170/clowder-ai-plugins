@@ -11,7 +11,7 @@ import { createMobileGatewayPlugin } from '../src/index.ts';
 import { DeviceRegistry } from '../src/pairing/devices.ts';
 import { startFakeUpstream, type FakeState } from './fake-upstream.ts';
 import { memoryStorage, silentLog } from './helpers.ts';
-import { call } from './https-client.ts';
+import { call, until } from './https-client.ts';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -127,7 +127,15 @@ test('lead presentation: process detail, process view and the host draft', async
     const body = await g.open(LEAD);
     const byId = new Map(body.messages.map((m: any) => [m.id, m]));
     const busy = byId.get('msg_demo_lead_busy') as any;
-    assert.deepEqual(busy.process, { toolCalls: 85, durationMs: 84 * 1000 + 400, brief: ['运行命令 ×22 · 读文件 ×21 · 改文件 ×21 · lookup ×21'] });
+    assert.deepEqual(busy.process, {
+      toolCalls: 85, durationMs: 84 * 1000 + 400, brief: ['运行命令 ×22 · 读文件 ×21 · 改文件 ×21 · lookup ×21'],
+      briefTools: [
+        { tool: '运行命令', toolCopyKey: 'replyLayersCopy.status.compact.run', count: 22 },
+        { tool: '读文件', toolCopyKey: 'replyLayersCopy.status.compact.read', count: 21 },
+        { tool: '改文件', toolCopyKey: 'replyLayersCopy.status.compact.edit', count: 21 },
+        { tool: 'lookup', count: 21 },
+      ],
+    });
     assert.deepEqual((byId.get('msg_demo_lead_plain') as any).bubbles, ['示例：第一段。', '示例：第二段。']);
     assert.equal((byId.get('msg_demo_lead_plain') as any).process, null);
     assert.deepEqual([(byId.get('msg_demo_lead_1') as any).bubbles, (byId.get('msg_demo_lead_1') as any).process], [[], null]);
@@ -137,6 +145,13 @@ test('lead presentation: process detail, process view and the host draft', async
   });
 
   await t.test('process detail: one step per call in time order, results paired, at most 80, never the arguments', async () => {
+    // The start-up reads (the backfill, then once the socket is up a catch-up of each watched conversation) must be
+    // over before the reads below are counted: wait for the socket in this conversation's room, then for quiet.
+    await until(async () => (await g.upstream.roomSize(`thread:${LEAD}`)) > 0);
+    await until(() => {
+      const last = g.upstream.messageReads.at(-1);
+      return last?.endedAt !== undefined && Date.now() - last.endedAt > 500;
+    });
     const reads = g.upstream.messageReads.length;
     const res = await g.get(`/v1/conversations/${LEAD}/messages/msg_demo_lead_busy/process`);
     assert.equal(res.status, 200);
@@ -146,9 +161,9 @@ test('lead presentation: process detail, process view and the host draft', async
     assert.equal(res.body.steps.length, 80);
     assert.equal(res.body.more, 5);
     assert.deepEqual(res.body.steps.slice(0, 4), [
-      { tool: '运行命令', summary: '示例：第 0 步的结果', status: 'ok', at: now - 15 * MIN },
-      { tool: '读文件', summary: '示例：第 1 步的结果', status: 'error', at: now - 15 * MIN + 1000 },
-      { tool: '改文件', summary: '示例：第 2 步的结果', status: 'ok', at: now - 15 * MIN + 2000 },
+      { tool: '运行命令', toolCopyKey: 'replyLayersCopy.status.compact.run', summary: '示例：第 0 步的结果', status: 'ok', at: now - 15 * MIN },
+      { tool: '读文件', toolCopyKey: 'replyLayersCopy.status.compact.read', summary: '示例：第 1 步的结果', status: 'error', at: now - 15 * MIN + 1000 },
+      { tool: '改文件', toolCopyKey: 'replyLayersCopy.status.compact.edit', summary: '示例：第 2 步的结果', status: 'ok', at: now - 15 * MIN + 2000 },
       { tool: 'lookup', summary: '示例：第 3 步的结果', status: 'ok', at: now - 15 * MIN + 3000 },
     ]);
     assert.ok(!JSON.stringify(res.body).includes('参数不该到手机'));

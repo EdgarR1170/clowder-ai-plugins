@@ -1,6 +1,8 @@
-# clowder-ai-plugins
+# cat-cafe-plugins
 
 > Clowder AI 官方插件生态仓——契约、插件侧 SDK/runtime 与官方插件的家。开发入口见[插件开发指南](docs/plugin-development.md)，贡献与发布要求见 [CONTRIBUTING](CONTRIBUTING.md)。源码中的候选版本不代表 npm 已发布版本。
+>
+> 本仓 2026-12-23 前名为 `clowder-ai-plugins`，更早的文档、评审记录里的 `clowder-ai-plugins#编号` 都指本仓。
 
 ## 这个仓在做什么
 
@@ -27,7 +29,7 @@ Clowder AI 采用两仓协作，而不是把插件管理和插件实现混在一
 
 | 仓库 | 职责 |
 |---|---|
-| `clowder-ai-plugins`（本仓） | 插件契约、插件侧 SDK/client、standalone runtime、脚手架、官方插件源码与 conformance fixtures |
+| `cat-cafe-plugins`（本仓） | 插件契约、插件侧 SDK/client、standalone runtime、脚手架、官方插件源码与 conformance fixtures |
 | [`clowder-ai`](https://github.com/zts212653/clowder-ai) | 插件发现与安装、统一管理 UI、Host Broker、运行时编排、审计与用户数据管理 |
 
 本仓**不是插件管理器**。官方插件会在这里独立开发、构建和发布；Clowder AI 宿主负责下载或接收插件制品，校验 manifest 与 digest，按安装者选择安装、启用并通过 Host Broker 运行它们。官方仓通过入库审核把关，团队仓由用户团队治理；第一方插件与第三方插件走同一套 SDK、实例与调用上下文。

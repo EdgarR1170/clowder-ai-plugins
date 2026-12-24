@@ -14,22 +14,36 @@ struct ConversationView: View {
     }
 }
 
-private struct ConversationScreen: View {
+struct ConversationScreen: View {
     @Environment(AppModel.self) private var app
     @Bindable var store: ConversationStore
     let focusMessageId: String?
+    /// True when embedded inside the bottom 「总」 tab (Screen 3): uses the v6 Screen-3 top bar
+    /// (`[☰] [🐱 总 · <cat>] [✎]`), keeps the bottom tab bar visible, and relies on `AppModel.embeddedGeneralId`
+    /// for foreground focus rather than pushing into `openScreens`.
+    var embeddedAsGeneral: Bool = false
+    /// True when embedded inside Screen 8's bottom "聊这件作品" sheet: suppresses navigation bar & title strip
+    /// and relies on `AppModel.workChatConversationId` for focus/read tracking.
+    var embeddedInWorkSheet: Bool = false
 
     @State private var showChildren = false
-    /// "看原对话": a lead conversation shown in the plain presentation on this screen.
+    @State private var showTasks = false
+    @State private var showRenameAlert = false
+    @State private var renameText = ""
+    /// These layouts present the same group conversation. Neither applies a single-cat filter.
     @State private var showOriginal = false
     @State private var afterSheet: Route?
-    @State private var atBottom = true
-    /// Rows with any part on screen (ids as in `store.rows`); kept while the owner is away from the end.
-    @State private var visibleRows: Set<String> = []
+    /// Scroll observations feed read receipts, paging and auto-follow. None of
+    /// them draws a row. Publishing them back into the layout that produced them
+    /// can keep the lazy stack resizing while scrolling to an older message.
+    private final class Viewport {
+        var visibleRows: Set<String> = []
+        var atBottom = true
+        var pagingReady = false
+        var nearTop = false
+    }
+    @State private var viewport = Viewport()
     @Environment(\.scenePhase) private var scenePhase
-    @State private var pagingReady = false
-    /// Points between the top of the visible area and the top of the content.
-    @State private var distanceFromTop: CGFloat = .infinity
     @State private var highlightId: String?
     @FocusState private var composerFocused: Bool
 
@@ -38,11 +52,28 @@ private struct ConversationScreen: View {
     /// What this screen shows now.
     private var presentation: Presentation { isLead && !showOriginal ? .lead : .plain }
 
+    private var nextLayoutTitle: String {
+        app.todo.t(showOriginal ? "replyLayersCopy.record.title" : "conversationViewCopy.group")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            OfflineBar()
-            titleStrip
-            childrenRow
+            if !embeddedInWorkSheet {
+                OfflineBar()
+            }
+            if embeddedAsGeneral {
+                generalTopBar
+            } else if !embeddedInWorkSheet {
+                titleStrip
+            }
+            HStack(spacing: 0) {
+                childrenRow
+                if !embeddedInWorkSheet {
+                    ConversationWorks(store: store)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.surface2)
             messages
         }
         .background(Palette.surface1.ignoresSafeArea())
@@ -64,7 +95,19 @@ private struct ConversationScreen: View {
                     placeholder: composerPlaceholder,
                     offline: app.connection.isOffline,
                     focused: $composerFocused,
-                    routing: store.routing
+                    routing: store.routing,
+                    quote: store.draftQuote,
+                    pictures: store.pictures,
+                    files: store.files,
+                    mentionCats: app.mentionCats,
+                    inThreadCatIds: store.inThreadCatIds,
+                    includeThreadGroup: true,
+                    onPick: store.attach,
+                    onRemovePicture: store.detach,
+                    onPickFile: store.attachFile,
+                    onRemoveFile: store.detachFile,
+                    onClearQuote: { store.setQuote(nil) },
+                    onNotice: { store.toast = $0 }
                 ) {
                     store.sendComposer()
                 }
@@ -86,19 +129,32 @@ private struct ConversationScreen: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)
+        .toolbar((embeddedAsGeneral || embeddedInWorkSheet) ? .hidden : .visible, for: .navigationBar)
         .toolbarBackground(Palette.surface1, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .principal) { header }
-            if let status = store.conversation?.status, status.stoppableRun != nil {
-                ToolbarItem(placement: .topBarTrailing) { stopButton }
+            if !embeddedAsGeneral && !embeddedInWorkSheet {
+                ToolbarItem(placement: .principal) { header }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let status = store.conversation?.status, status.stoppableRun != nil {
+                        stopButton
+                    }
+                    InboxButton()
+                    moreMenuButton
+                }
             }
+        }
+        .overlay(alignment: .top) {
+            if !embeddedInWorkSheet { ConversationInboxBanner(conversationId: store.id) }
         }
         .toast($store.toast)
         // Links in Markdown: in-app ones push a conversation or group, the rest open Safari.
         .environment(\.openURL, OpenURLAction { url in
             if let link = InAppLink(url) {
                 composerFocused = false
+                if embeddedInWorkSheet {
+                    app.presentedWork = nil
+                }
                 app.open(link)
                 return .handled
             }
@@ -111,24 +167,57 @@ private struct ConversationScreen: View {
                 showChildren = false
             }
         }
+        .sheet(isPresented: $showTasks, onDismiss: pushAfterSheet) {
+            ConversationTasksSheet(
+                conversationId: store.id,
+                conversationTitle: store.conversation?.title ?? headerTitle
+            ) { task in
+                afterSheet = .task(id: task.id, title: task.title)
+                showTasks = false
+            }
+        }
+        .alert(app.todo.t("threadActionsCopy.rename"), isPresented: $showRenameAlert) {
+            TextField(app.todo.t("threadActionsCopy.rename"), text: $renameText)
+            Button(app.todo.t("composerContextCopy.cancel"), role: .cancel) {}
+            Button(app.todo.t("composerContextCopy.save")) {
+                let next = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !next.isEmpty else { return }
+                Task { _ = await app.renameConversation(store.id, title: next) }
+            }
+        }
         .onAppear {
             // Before focus is sent and live messages merge: what the latest page must reach.
             store.willAppear()
-            app.didOpen(store.id)
+            if !embeddedAsGeneral && !embeddedInWorkSheet {
+                app.didOpen(store.id)
+            }
+            if app.mentionCats.isEmpty { Task { await app.refreshCats() } }
         }
-        .onDisappear { app.didClose(store.id) }
-        // Read is what he was shown at the end: the delivered messages on screen, this conversation on top with
-        // no sheet or dialog over it, the app in front. Coming back to the end starts a new visit, which says what is on screen again.
-        .onChange(of: shownAtEnd, initial: true) { _, shown in
+        .onDisappear {
+            store.leftEnd()
+            if !embeddedAsGeneral && !embeddedInWorkSheet {
+                app.didClose(store.id)
+            }
+        }
+        // Read is what he has open in the foreground: this conversation on top with no sheet or dialog
+        // over it and the app active. Scrolling up through older history still counts incoming messages
+        // as read (unread watermark only; an unanswered @ still waits when he leaves). Coming back into
+        // view starts a new visit, which says what is shown again.
+        .onChange(of: readWhileViewing, initial: true) { _, shown in
             if let shown { store.showed(shown) } else { store.leftEnd() }
         }
         .animation(.easeOut(duration: 0.2), value: app.connection)
     }
 
-    /// The delivered messages on screen while the owner sees the end; nil while he does not.
-    private var shownAtEnd: [String]? {
-        guard atBottom, !showChildren, !app.dialogShown, scenePhase == .active, app.frontConversationId == store.id else { return nil }
-        return store.messageIds(inRows: visibleRows)
+    /// The delivered messages to mark read while the owner is viewing this conversation in the foreground;
+    /// nil when another screen, sheet, dialog or the background is in the way.
+    private var readWhileViewing: [String]? {
+        guard !showChildren, !showTasks, scenePhase == .active, app.isForegroundVisible(store.id) else { return nil }
+        var ids = store.messageIds(inRows: viewport.visibleRows)
+        if let latest = store.messages.last?.id, !ids.contains(latest) {
+            ids.append(latest)
+        }
+        return ids
     }
 
     private func pushAfterSheet() {
@@ -138,16 +227,146 @@ private struct ConversationScreen: View {
     }
 
     private var composerPlaceholder: String {
-        if let name = store.conversation?.cat?.name { return "跟\(name)说话…" }
-        return "说点什么…"
+        let separator = app.todo.language == .en ? ", " : "、"
+        if let names = ConversationPlaceholder.joinedNames(from: store.defaultRecipients, separator: separator) {
+            return app.todo.t("composerRoutingCopy.sendTo") + " " + names + "…"
+        }
+        return String(localized: "输入消息…")
+    }
+
+    // MARK: v6 Screen 3 top bar (embedded 「总」 tab) & `⋯` menu
+
+    private var generalTopBar: some View {
+        HStack(spacing: 12) {
+            HeaderCircleButton(systemName: "line.3.horizontal", accessibilityLabel: app.todo.t("newConversationCopy.expandSidebar"), identifier: "drawerButton") {
+                composerFocused = false
+                withAnimation(.easeOut(duration: 0.22)) { app.drawerOpen = true }
+            }
+
+            Spacer(minLength: 4)
+            InboxButton()
+            Menu {
+                if let status = store.conversation?.status, status.stoppableRun != nil {
+                    Button(app.todo.t("chatComposerCopy.stop"), systemImage: "stop.fill") { Task { await store.stop() } }
+                }
+                if isLead {
+                    Button(nextLayoutTitle, systemImage: "text.alignleft") {
+                        withAnimation(.easeOut(duration: 0.2)) { showOriginal.toggle() }
+                    }
+                }
+                if let children = store.children, children.total > 0 {
+                    let subLabel = "\(app.todo.t("headerCountsCopy.subThreads")) \(app.todo.t("headerCountsCopy.subThreadsSummary", args: [.int(children.total), .int(children.running)]))"
+                    Button(subLabel, systemImage: "arrow.turn.down.right") {
+                        showChildren = true
+                    }
+                }
+                Button(app.todo.t("headerCountsCopy.tasks"), systemImage: "checklist") {
+                    composerFocused = false
+                    showTasks = true
+                }
+                Button(app.todo.t("threadActionsCopy.rename"), systemImage: "pencil") {
+                    composerFocused = false
+                    renameText = store.conversation?.title ?? ""
+                    showRenameAlert = true
+                }
+                let pinned = store.conversation?.homePinned ?? false
+                Button(app.todo.t(pinned ? "homeConstellationCopy.unpin" : "homeConstellationCopy.pin"), systemImage: pinned ? "pin.slash" : "pin") {
+                    Task { await app.setHomePinned(store.id, !pinned) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if let cat = store.headerCat {
+                        AvatarView(cat: cat, size: 26, ring: false, spinning: store.conversation?.status.kind.isActive ?? false)
+                    }
+                    Text(generalHeaderTitle)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("generalHeaderTitle")
+
+            Spacer(minLength: 4)
+
+            HeaderCircleButton(systemName: "square.and.pencil", accessibilityLabel: app.todo.t("newConversationCopy.pageTitle"), identifier: "newConversationButton") {
+                composerFocused = false
+                app.openNewConversation()
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
+        .background(Palette.surface1)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+    }
+
+    private var generalHeaderTitle: String {
+        if let name = store.headerCat?.name, !name.isEmpty {
+            return "总 · \(name)"
+        }
+        return "总"
+    }
+
+    private var moreMenuButton: some View {
+        Menu {
+            Button(app.todo.t("headerCountsCopy.tasks"), systemImage: "checklist") {
+                composerFocused = false
+                showTasks = true
+            }
+            Button(app.todo.t("threadActionsCopy.rename"), systemImage: "pencil") {
+                composerFocused = false
+                renameText = store.conversation?.title ?? ""
+                showRenameAlert = true
+            }
+            Divider()
+            let pinned = store.conversation?.homePinned ?? false
+            Button(app.todo.t(pinned ? "homeConstellationCopy.unpin" : "homeConstellationCopy.pin"), systemImage: pinned ? "pin.slash" : "pin") {
+                Task { await app.setHomePinned(store.id, !pinned) }
+            }
+            let isGeneral = store.conversation?.isGeneral ?? (app.home?.generalConversationId == store.id)
+            if isGeneral {
+                Button("当前已是「总」", systemImage: "checkmark") {}
+                    .disabled(true)
+            } else {
+                Button("设为「总」", systemImage: "star") {
+                    let conv = store.conversation ?? Conversation(
+                        id: store.id,
+                        title: headerTitle,
+                        cat: nil,
+                        status: ConversationStatus(kind: .idle, text: "")
+                    )
+                    Task { await app.setGeneral(conv) }
+                }
+            }
+            if let children = store.children, children.total > 0 {
+                let subLabel = "\(app.todo.t("headerCountsCopy.subThreads")) \(app.todo.t("headerCountsCopy.subThreadsSummary", args: [.int(children.total), .int(children.running)]))"
+                Button(subLabel, systemImage: "arrow.turn.down.right") {
+                    showChildren = true
+                }
+            }
+            if isLead {
+                Button(nextLayoutTitle, systemImage: "text.alignleft") {
+                    withAnimation(.easeOut(duration: 0.2)) { showOriginal.toggle() }
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+        }
+        .accessibilityLabel(app.todo.t("threadActionsCopy.menu"))
+        .accessibilityIdentifier("conversationMore")
     }
 
     // MARK: Header
 
     private var header: some View {
         let conversation = store.conversation
+        let shownCat = store.headerCat
         return HStack(spacing: 9) {
-            if let cat = conversation?.cat {
+            if let cat = shownCat {
                 AvatarView(cat: cat, size: 30, spinning: conversation?.status.kind.isActive ?? false)
             }
             VStack(alignment: .leading, spacing: 1) {
@@ -168,35 +387,37 @@ private struct ConversationScreen: View {
         }
         .frame(maxWidth: 230, alignment: .leading)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("conversationHeader")
     }
 
     private var headerTitle: String {
-        store.conversation?.cat?.nameWithModel ?? store.conversation?.title ?? "对话"
+        store.headerCat?.nameWithModel ?? store.conversation?.title ?? app.todo.t("conversationViewCopy.untitledConversation")
     }
 
     private var stopButton: some View {
         Button {
             Task { await store.stop() }
         } label: {
-            HStack(spacing: 5) {
+            // The inbox and the menu share this toolbar. Keep the cat's name visible.
+            ZStack {
                 if store.stopping {
                     ProgressView().controlSize(.mini)
                 } else {
-                    RoundedRectangle(cornerRadius: 2).fill(Palette.info).frame(width: 8, height: 8)
+                    Image(systemName: "stop.fill").font(.system(size: 15))
                 }
-                Text("停止").font(.system(size: 14, weight: .medium))
             }
-            .foregroundStyle(Palette.body)
-            .padding(.horizontal, 4)
+            .frame(width: 28, height: 34)
+            .foregroundStyle(Palette.info)
+            .contentShape(Rectangle())
         }
         .disabled(store.stopping)
-        .accessibilityLabel("停止这一轮")
+        .accessibilityLabel(app.todo.t("chatComposerCopy.stop"))
         .accessibilityIdentifier("stopButton")
     }
 
     // MARK: Strips
 
-    /// Which conversation this is, and on a lead conversation the "看原对话" switch.
+    /// The conversation title and the layout switch for grouped replies.
     @ViewBuilder private var titleStrip: some View {
         if let title = store.conversation?.title, !title.isEmpty {
             HStack(spacing: 10) {
@@ -220,10 +441,8 @@ private struct ConversationScreen: View {
             withAnimation(.easeOut(duration: 0.2)) { showOriginal.toggle() }
         } label: {
             HStack(spacing: 4) {
-                if showOriginal {
-                    Image(systemName: "checkmark").font(.system(size: 10.5, weight: .bold))
-                }
-                Text("看原对话")
+                Image(systemName: showOriginal ? "list.bullet.rectangle" : "bubble.left.and.bubble.right")
+                Text(nextLayoutTitle)
             }
             .font(.system(size: 12.5, weight: .medium))
             .foregroundStyle(showOriginal ? Palette.primaryActive : Palette.body)
@@ -235,7 +454,7 @@ private struct ConversationScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(showOriginal ? .isSelected : [])
-        .accessibilityHint(showOriginal ? "回到气泡和过程卡" : "每条回复的全部过程")
+        .accessibilityHint(app.todo.t("conversationViewCopy.menuLabel"))
         .accessibilityIdentifier("originalToggle")
     }
 
@@ -245,9 +464,9 @@ private struct ConversationScreen: View {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.turn.down.right")
                         .font(.system(size: 12, weight: .medium))
-                    Text("它开出去的 · \(children.total)")
+                    Text("\(app.todo.t("headerCountsCopy.subThreads")) \(children.total)")
                     if children.running > 0 {
-                        Text("· \(children.running) 条在跑")
+                        Text("· \(app.todo.t("headerCountsCopy.subThreadsRunning", args: [.int(children.running)]))")
                             .foregroundStyle(Palette.infoText)
                             .fontWeight(.medium)
                     }
@@ -287,13 +506,14 @@ private struct ConversationScreen: View {
     private var messageList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                // A plain VStack: with LazyVStack, the bottom anchor plus prepending older
-                // pages made the "older" row appear and load at the wrong moments.
-                VStack(alignment: .leading, spacing: 16) {
+                // LazyVStack keeps 200-300 message threads smooth with read-only UITextView cells;
+                // older paging is gated by ScrollEdges geometry (nearTop + pagingReady).
+                LazyVStack(alignment: .leading, spacing: 16) {
                     if store.hasMore { olderRow(proxy) }
-                    let rows = store.rows
+                    let layout = store.memoryLayout
+                    let rows = store.rows(layout)
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        rowView(row, previous: index > 0 ? rows[index - 1] : nil).id(row.id)
+                        rowView(row, previous: index > 0 ? rows[index - 1] : nil, folds: layout.folds).id(row.id)
                     }
                     Color.clear
                         .frame(height: 1)
@@ -305,19 +525,28 @@ private struct ConversationScreen: View {
                 .padding(.bottom, 10)
             }
             // Any part on screen counts: a reply taller than the screen never shows half of itself at once.
-            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { visibleRows = Set($0) }
+            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
+                let next = Set(ids)
+                guard next != viewport.visibleRows else { return }
+                viewport.visibleRows = next
+                if let shown = readWhileViewing { store.showed(shown) }
+            }
             .modifier(ScrollEdges { top, bottom in
-                distanceFromTop = top
-                // Follow the newest only while the end of the list is (nearly) on screen.
-                atBottom = bottom < 120
+                viewport.nearTop = top
+                viewport.atBottom = bottom
                 maybeLoadOlder(proxy)
             })
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            // Tapping the history puts the keyboard away (buttons and links inside still work).
-            .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
+            // A first tap must not move the bubble under the second tap while
+            // UIKit is selecting a word. Only a completed single tap dismisses.
+            .simultaneousGesture(
+                TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { taps in
+                    if case .second = taps { composerFocused = false }
+                }
+            )
             .onChange(of: store.version) {
-                guard atBottom, highlightId == nil else { return }
+                guard viewport.atBottom, highlightId == nil else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: store.pending.count) { old, new in
@@ -337,7 +566,7 @@ private struct ConversationScreen: View {
                         guard !Task.isCancelled else { return }
                         proxy.scrollTo("bottom", anchor: .bottom)
                     }
-                    atBottom = true
+                    viewport.atBottom = true
                     // Content shown from the cache is refreshed in the background.
                     let hadMessages = !store.messages.isEmpty
                     await store.loadIfNeeded()
@@ -349,14 +578,14 @@ private struct ConversationScreen: View {
                             guard !Task.isCancelled else { return }
                             proxy.scrollTo("bottom", anchor: .bottom)
                         }
-                        atBottom = true
+                        viewport.atBottom = true
                     }
                 }
                 try? await Task.sleep(for: .milliseconds(700))
                 guard !Task.isCancelled else { return }
-                pagingReady = true
+                viewport.pagingReady = true
                 // Only a short conversation that fits on screen pages right away.
-                if atBottom { maybeLoadOlder(proxy) }
+                if viewport.atBottom { maybeLoadOlder(proxy) }
             }
         }
     }
@@ -380,7 +609,7 @@ private struct ConversationScreen: View {
 
     /// Scrolling up near the oldest loaded message fetches the page before it.
     private func maybeLoadOlder(_ proxy: ScrollViewProxy) {
-        guard pagingReady, store.hasMore, !store.loadingOlder, distanceFromTop < 240 else { return }
+        guard viewport.pagingReady, store.hasMore, !store.loadingOlder, viewport.nearTop else { return }
         Task { await loadOlder(proxy) }
     }
 
@@ -398,12 +627,12 @@ private struct ConversationScreen: View {
         case .failed(let reason):
             VStack(spacing: 10) {
                 Text(reason).font(.system(size: 14)).foregroundStyle(Palette.muted)
-                Button("重试") { Task { await store.refresh() } }
+                Button(app.todo.t("messageReadingCopy.retry")) { Task { await store.refresh() } }
                     .buttonStyle(.bordered)
                     .tint(Palette.primary)
             }
         case .loaded:
-            Text("还没有消息").font(.system(size: 14)).foregroundStyle(Palette.muted)
+            Text(app.todo.t("conversationViewCopy.emptyMessages")).font(.system(size: 14)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -414,25 +643,32 @@ private struct ConversationScreen: View {
             store.toast = "那条消息太早了，手机上翻不到"
             return
         }
-        highlightId = messageId
+        // A folded memory receipt is drawn under the row that carries it.
+        let carrier = store.carrierId(of: messageId)
+        let target = store.messages.first { $0.id == carrier } ?? message
+        highlightId = target.id
         try? await Task.sleep(for: .milliseconds(150))
-        withAnimation { proxy.scrollTo(ConversationRow.message(message).id, anchor: .center) }
+        withAnimation { proxy.scrollTo(ConversationRow.message(target).id, anchor: .center) }
         try? await Task.sleep(for: .seconds(4))
         withAnimation(.easeOut(duration: 0.6)) { highlightId = nil }
     }
 
     // MARK: Rows
 
-    @ViewBuilder private func rowView(_ row: ConversationRow, previous: ConversationRow?) -> some View {
+    @ViewBuilder private func rowView(_ row: ConversationRow, previous: ConversationRow?, folds: [String: MemoryReceipts.Fold]) -> some View {
         switch row {
         case .divider(_, let text):
             TimeDivider(text: text)
         case .message(let message):
-            messageView(message, previous: previous)
+            memoryAwareMessage(message, previous: previous, fold: folds[message.id])
         case .pending(let pending):
-            OwnerBubble(text: pending.text, quote: nil, meta: pendingMeta(pending), fill: ownerFill) {
-                store.retry(pending.clientId)
-            }
+            let pendingQuote = pending.quote.map { Quote(text: $0.text, sourceMessageId: $0.messageId) }
+            let pendingBlocks: [MessageBlock] = pending.files.map { items in
+                items.isEmpty ? [] : [.files(.init(items: items.map { .init(name: $0.name, mimeType: $0.type, size: $0.data.count) }))]
+            } ?? []
+            OwnerBubble(text: pending.text, quote: pendingQuote, meta: pendingMeta(pending), fill: ownerFill,
+                        blocks: pendingBlocks, localPictures: pending.images?.map(\.data) ?? [],
+                        onRetry: { store.retry(pending.clientId) })
         case .stream(let stream):
             StreamingText(text: stream.text, author: streamAuthor(stream, previous: previous),
                           live: store.conversation?.status.kind.isActive ?? false, lead: presentation == .lead)
@@ -441,24 +677,53 @@ private struct ConversationScreen: View {
         }
     }
 
+    /// A message with the memory receipts folded into it (web `MemoryReceiptFoldView`): under a reply, the turn's line;
+    /// in place, the line alone with the cat's name. A receipt that waits for a person stays its own card.
+    @ViewBuilder private func memoryAwareMessage(_ message: Message, previous: ConversationRow?, fold: MemoryReceipts.Fold?) -> some View {
+        if let fold, fold.inPlace {
+            MemoryReceiptFoldView(receipts: fold.receipts, reads: store.memoryReads, catLabel: Self.catRef(message.author)?.name)
+        } else if fold == nil, let card = MemoryReceipts.card(of: message) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let name = Self.catRef(message.author)?.name {
+                    Text(name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.muted)
+                }
+                MemoryGroupCardView(card: card, reads: store.memoryReads)
+            }
+        } else if let fold {
+            VStack(alignment: .leading, spacing: 4) {
+                messageView(message, previous: previous)
+                MemoryReceiptFoldView(receipts: fold.receipts, reads: store.memoryReads)
+            }
+        } else {
+            messageView(message, previous: previous)
+        }
+    }
+
     @ViewBuilder private func messageView(_ message: Message, previous: ConversationRow?) -> some View {
         let highlighted = highlightId == message.id
+        let quoteHandler: (QuoteSelection) -> Void = { excerpt in
+            store.quoteMessage(message, excerpt: excerpt)
+            composerFocused = true
+        }
         switch message.author.kind {
         case .user:
-            OwnerBubble(text: message.text, quote: message.quote, meta: ownerMeta(message), highlighted: highlighted, fill: ownerFill)
+            OwnerBubble(text: message.text, quote: message.quote, meta: ownerMeta(message), highlighted: highlighted, fill: ownerFill,
+                        blocks: message.blocks, onQuote: quoteHandler)
         case .cat:
             if presentation == .lead, let cat = Self.catRef(message.author) {
                 // Every cat's replies as bubbles, its name plate at the start of each run.
                 LeadReplyView(message: message, cat: cat, startsRun: !Self.sameCat(previous, as: cat.id), store: store,
-                              highlighted: highlighted, onLink: app.open) { card, action in
+                              highlighted: highlighted, onLink: app.open, onQuote: quoteHandler) { card, action in
                     store.choose(action, on: card)
                     composerFocused = true
                 }
             } else if let cat = Self.catRef(message.author), let lead = store.leadCatId, cat.id != lead {
-                OtherCatFold(message: message, cat: cat, highlighted: highlighted, onLink: app.open)
+                OtherCatFold(message: message, cat: cat, highlighted: highlighted, onLink: app.open, onQuote: quoteHandler)
             } else {
-                CatMessageView(message: message, highlighted: highlighted, onLink: app.open)
+                CatMessageView(message: message, highlighted: highlighted, onLink: app.open, onQuote: quoteHandler)
             }
+        case .guest:
+            GuestMessageView(message: message, highlighted: highlighted, onLink: app.open, onQuote: quoteHandler)
         case .other, .unknown:
             SystemNotice(text: message.text)
         }
@@ -472,9 +737,19 @@ private struct ConversationScreen: View {
     private func streamAuthor(_ stream: LiveStream, previous: ConversationRow?) -> CatRef? {
         guard let catId = stream.catId else { return nil }
         if Self.sameCat(previous, as: catId) || (presentation == .plain && catId == store.leadCatId) { return nil }
-        let known = store.messages.last(where: { $0.author.catId == catId }).flatMap { Self.catRef($0.author) }
-        return known ?? CatRef(id: catId, name: store.conversation?.cat?.id == catId ? store.conversation?.cat?.name ?? catId : catId,
-                               avatarUrl: "/v1/avatars/\(catId)")
+        if let known = store.messages.last(where: { $0.author.catId == catId }).flatMap({ Self.catRef($0.author) }) {
+            return known
+        }
+        if let header = store.headerCat, header.id == catId {
+            return header
+        }
+        if let lead = store.conversation?.cat, lead.id == catId {
+            return lead
+        }
+        if let listed = app.mentionCats.first(where: { $0.id == catId }) {
+            return CatRef(id: listed.id, name: listed.name, model: listed.model, avatarUrl: listed.avatarUrl)
+        }
+        return CatRef(id: catId, name: catId, avatarUrl: "/v1/avatars/\(catId)")
     }
 
     private static func catRef(_ author: Author) -> CatRef? {
@@ -501,34 +776,38 @@ private struct ConversationScreen: View {
 
     private func pendingMeta(_ pending: PendingMessage) -> OwnerBubble.Meta {
         switch pending.state {
-        case .sending, .accepted: .sending
-        case .failed(let reason): .failed(reason)
+        case .sending: .sending
+        // The host has it (it may wait in the cat's queue); words are confirmed at once by their echo, pictures
+        // once the host's copy of the message, pictures and all, is read back.
+        case .accepted: .time(pending.createdAt, delivered: false)
+        case .failed(let reason): .failed(reason, notSent: pending.transmitted == false)
         }
     }
 }
 
-/// Reports how far the visible area is from the top and the bottom of the content.
+/// A lazy stack revises its estimated height as native text cells are measured.
+/// Feed only edge crossings back into the conversation, never every intermediate height.
 /// iOS 18 can observe the scroll position; on iOS 17 nothing is reported (paging is a button).
 private struct ScrollEdges: ViewModifier {
-    var onChange: (_ fromTop: CGFloat, _ fromBottom: CGFloat) -> Void
+    var onChange: (_ nearTop: Bool, _ nearBottom: Bool) -> Void
 
     static var observable: Bool {
         if #available(iOS 18.0, *) { return true }
         return false
     }
 
-    private struct Distances: Equatable {
-        var top: CGFloat
-        var bottom: CGFloat
+    private struct Edges: Equatable {
+        let top: Bool
+        let bottom: Bool
     }
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.onScrollGeometryChange(for: Distances.self) { geometry in
-                Distances(top: geometry.visibleRect.minY,
-                          bottom: geometry.contentSize.height - geometry.visibleRect.maxY)
-            } action: { _, distances in
-                onChange(distances.top, distances.bottom)
+            content.onScrollGeometryChange(for: Edges.self) { geometry in
+                Edges(top: geometry.visibleRect.minY < 240,
+                      bottom: geometry.contentSize.height - geometry.visibleRect.maxY < 120)
+            } action: { _, edges in
+                onChange(edges.top, edges.bottom)
             }
         } else {
             content

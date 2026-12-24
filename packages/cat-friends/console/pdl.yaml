@@ -1,0 +1,31 @@
+ns: catFriends
+inserts:
+  - id: cat-friends
+    anchor: rail.top
+    at: inside
+    node:
+      title: t:catFriends.title
+      icon: users
+      badge: $.badge.count
+      sources: { badge: badge }
+      open: { node: catFriends.page, anchor: shell, as: cover, backLabel: true }
+  - id: cat-friends-add
+    anchor: rail.add
+    at: inside
+    node:
+      title: t:catFriends.add
+      hint: t:catFriends.addHint
+      icon: users
+      open: { request: add }
+views:
+  catFriends.page:
+    title: t:catFriends.title
+    loading: t:catFriends.loading
+    error: t:catFriends.error
+    bridge: [theme]
+    blocks:
+      - { type: frame, title: t:catFriends.title, tall: true, html: { request: page } }
+requests:
+  page: { path: page }
+  add: { path: page/add }
+  badge: { path: page/badge, refreshMs: 60000 }

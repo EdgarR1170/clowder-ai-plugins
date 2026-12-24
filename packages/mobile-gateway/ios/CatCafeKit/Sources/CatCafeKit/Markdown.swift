@@ -45,32 +45,64 @@ public enum MarkdownBlock: Hashable, Sendable {
     case listItem(number: Int?, depth: Int, text: String)
     case code(language: String?, text: String)
     case quote(String)
+    case table(MarkdownTable)
     case rule
 
     public static func parse(_ markdown: String) -> [MarkdownBlock] {
-        var blocks: [MarkdownBlock] = []
+        located(markdown).map(\.block)
+    }
+
+    /// Each run points from the block's inline Markdown to the original message,
+    /// in UTF-16. A new run starts after each removed prefix or line ending.
+    public struct Located: Sendable {
+        public let block: MarkdownBlock
+        public let spans: [ReplyPositions.Span]
+    }
+
+    public static func located(_ markdown: String) -> [Located] {
+        var blocks: [Located] = []
+        var spans: [ReplyPositions.Span] = []
+
+        func record(_ text: String, at source: Int) {
+            let start = (spans.last?.end ?? -1) + 1
+            spans.append(.init(start: start, end: start + text.utf16.count, source: source))
+        }
+
+        func emit(_ block: MarkdownBlock) {
+            blocks.append(Located(block: block, spans: spans))
+            spans = []
+        }
+
         var paragraph: [String] = []
         var quote: [String] = []
         var fence: (marker: String, language: String?, lines: [String])?
         var previousBlank = false
 
         func flushParagraph() {
-            if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))) }
+            if !paragraph.isEmpty { emit(.paragraph(paragraph.joined(separator: "\n"))) }
             paragraph = []
         }
         func flushQuote() {
-            if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: "\n"))) }
+            if !quote.isEmpty { emit(.quote(quote.joined(separator: "\n"))) }
             quote = []
         }
 
-        let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
-        for raw in lines {
+        let lines = markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        var previousStart = markdown.startIndex
+        var offset = 0
+        var index = 0
+        while index < lines.count {
+            let raw = lines[index]
+            // Count the actual separators (including CRLF) and any skipped table rows.
+            offset += markdown[previousStart..<raw.startIndex].utf16.count
+            previousStart = raw.startIndex
+            index += 1
             let line = String(raw)
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
             if var open = fence {
                 if trimmed.hasPrefix(open.marker), trimmed.drop(while: { String($0) == String(open.marker.first!) }).trimmingCharacters(in: .whitespaces).isEmpty {
-                    blocks.append(.code(language: open.language, text: open.lines.joined(separator: "\n")))
+                    emit(.code(language: open.language, text: open.lines.joined(separator: "\n")))
                     fence = nil
                 } else {
                     open.lines.append(line)
@@ -95,36 +127,50 @@ public enum MarkdownBlock: Hashable, Sendable {
 
             if let quoted = quoteLine(line) {
                 flushParagraph()
+                record(quoted, at: offset + line.utf16.count - quoted.utf16.count)
                 quote.append(quoted)
                 continue
             }
             flushQuote()
 
-            if let heading = headingLine(trimmed) {
+            if let table = MarkdownTable.read(lines, at: index - 1) {
                 flushParagraph()
-                blocks.append(heading)
+                emit(.table(table))
+                index += 1 + table.rows.count
+                continue
+            }
+            let contentStart = offset + line.prefix(while: \.isWhitespace).utf16.count
+            if case .heading(let level, let text) = headingLine(trimmed) {
+                flushParagraph()
+                let spaces = trimmed.dropFirst(level).prefix(while: \.isWhitespace)
+                record(text, at: contentStart + level + spaces.utf16.count)
+                emit(.heading(level: level, text: text))
                 continue
             }
             if isRule(trimmed) {
                 flushParagraph()
-                blocks.append(.rule)
+                emit(.rule)
                 continue
             }
-            if let item = listItemLine(line) {
+            if case .listItem(let number, let depth, let text) = listItemLine(line) {
                 flushParagraph()
-                blocks.append(item)
+                record(text, at: contentStart + trimmed.utf16.count - text.utf16.count)
+                emit(.listItem(number: number, depth: depth, text: text))
                 continue
             }
             // A line right after a list item (no blank line between) continues that item.
-            if paragraph.isEmpty, !previousBlank, case .listItem(let number, let depth, let text) = blocks.last {
-                blocks[blocks.count - 1] = .listItem(number: number, depth: depth, text: text + "\n" + trimmed)
+            if paragraph.isEmpty, !previousBlank, case .listItem(let number, let depth, let text) = blocks.last?.block {
+                spans = blocks.removeLast().spans
+                record(trimmed, at: contentStart)
+                emit(.listItem(number: number, depth: depth, text: text + "\n" + trimmed))
                 continue
             }
+            record(line, at: offset)
             paragraph.append(line)
         }
         if let open = fence {
             // An unclosed fence (a reply still streaming) shows what has arrived so far.
-            blocks.append(.code(language: open.language, text: open.lines.joined(separator: "\n")))
+            emit(.code(language: open.language, text: open.lines.joined(separator: "\n")))
         }
         flushParagraph(); flushQuote()
         return blocks

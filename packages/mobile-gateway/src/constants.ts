@@ -4,6 +4,13 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_PORT = 48124;
 /** Ports the gateway must never take: the Cat Café web/API pair and the Redis instances. */
 export const FORBIDDEN_PORTS: ReadonlySet<number> = new Set([3001, 3002, 3011, 3012, 4111, 6379, 6397, 6398, 6399]);
+/**
+ * How long an idle keep-alive connection stays open (event streams are active and not subject to it).
+ * cloudflared may reuse an idle origin connection for up to 90 s, while Node closes one after 5 s by
+ * default (plus a 1 s buffer in Node 24). A longer timeout lowers the chance that a reused connection
+ * has already been closed here; the tunnel logged such cases as EOF.
+ */
+export const IDLE_KEEP_ALIVE_MS = 120_000;
 
 /** Local Cat Café API and web origins; the gateway only ever calls loopback. */
 export const UPSTREAM_API_BASE = 'http://127.0.0.1:3002';
@@ -60,3 +67,5 @@ export const OWNER_TIMES_LIMIT = 200;
 
 /** Request body ceiling for phone requests (a long dictated message is well under this). */
 export const MAX_BODY_BYTES = 512 * 1024;
+/** The ceiling for a message send alone: up to 4 pictures of 10 MB, base64 in JSON (about 54 MB), and the text. */
+export const SEND_BODY_MAX_BYTES = 60 * 1024 * 1024;

@@ -4,24 +4,54 @@ import {
   MESSAGES_PAGE_DEFAULT,
   MESSAGES_PAGE_MAX,
   PAIR_FAILURES_PER_MINUTE,
+  SEND_BODY_MAX_BYTES,
 } from '../constants.js';
 import { cursorFor, mapMessage } from '../model/messages.js';
 import { bubbleCliOf, processSteps, processViewOf } from '../model/process.js';
-import type { ConversationDraft, Message } from '../model/protocol.js';
-import { PairingRejected, type DeviceRecord, type DeviceRegistry } from '../pairing/devices.js';
+import type { CatRef, ConversationDraft, Message } from '../model/protocol.js';
+import { PairingRejected, WatchPairingRejected, type DeviceRecord, type DeviceRegistry } from '../pairing/devices.js';
 import type { SseHub } from '../sse/hub.js';
 import type { LabelKeeper } from '../state/label-keeper.js';
+import { hydrateProposals } from '../state/proposal-hydration.js';
 import type { Logger } from '../state/schedule.js';
 import type { GatewayStore, UpstreamThread } from '../state/store.js';
 import type { Sync } from '../state/sync.js';
 import { readDraft, writeDraftText, type HostDraft } from '../upstream/draft.js';
 import { UpstreamError, type UpstreamClient } from '../upstream/http.js';
-import { findMessage, previewRouting, readMessages, type MessagePage } from '../upstream/reads.js';
+import { createThread, findMessage, previewRouting, readMessages, type MessagePage } from '../upstream/reads.js';
 import { readThreadInto, takeThreadAnswer } from '../state/thread-reads.js';
 import { createAvatarRoute, type AvatarResizer } from './avatars.js';
+import { createHomeHappeningRoutes } from './home-happening-routes.js';
 import { createHomeRoutes } from './home-routes.js';
-import { createRoutingPreviewRoute } from './routing-preview.js';
+import { createHomeSettingsRoutes } from './home-settings-routes.js';
+import { serveMedia } from './media.js';
+import { createTasksRoutes } from './tasks-routes.js';
+import { serveSpeech } from './speech.js';
+import { createChoiceRoutes } from './choice-routes.js';
+import { createGlanceRoutes } from './glance-routes.js';
+import { createMemoryRoutes } from './memory-routes.js';
+import { createTodoRoutes } from './todo-routes.js';
+import { createWidgetRoutes } from './widget-routes.js';
+import { createWorksRoutes } from './works-routes.js';
+import {
+  buildQuoteContextAttachment,
+  FILES_ONLY_TEXT,
+  messageForm,
+  PICTURES_ONLY_TEXT,
+  SEND_TOTAL_ATTACHMENTS_MAX,
+  sendFilesOf,
+  sendImagesOf,
+  sendQuoteOf,
+  type SendFile,
+  type SendImage,
+  type SendQuote,
+} from './send-images.js';
+import {
+  createRoutingPreviewRoute,
+  optionalPreferredCats,
+} from './routing-preview.js';
 import { bearer, HttpError, readJson, sendError, sendJson, str, upstreamFailure } from './io.js';
+import { serveSpeechInput } from './speech-input.js';
 
 export interface RouteServices {
   readonly sync: Sync;
@@ -32,10 +62,14 @@ export interface RouteServices {
   readonly devices: DeviceRegistry;
   /** deviceId → the conversation that device has open. */
   readonly focus: Map<string, string | null>;
+  /** iPhone deviceId → the conversation that phone has open in the foreground. */
+  readonly phoneFocus?: Map<string, string | null>;
   readonly ownerName: () => Promise<string>;
   readonly webBase: string;
   /** Makes the small PNG the phone gets for a cat avatar. */
   readonly resizeAvatar: AvatarResizer;
+  /** The relay line when it is switched on (F124 709): where to dial and the certificate to pin there. */
+  readonly relayRoute?: () => { readonly host: string; readonly port: number; readonly fingerprint: string } | null;
   readonly log: Logger;
   readonly now: () => number;
 }
@@ -47,7 +81,19 @@ interface OwnerSend {
   text: string;
   /** The cats the phone's line showed when the owner sent it; null when it showed none. */
   expectTo: string[] | null;
+  /** Explicit target cats when overriding default thread routing (e.g. To-do plain reply to the asking cat); null when none. */
+  mentions: string[] | null;
+  /** Source message id this send replies to (e.g. To-do `@you` inline reply); null when none. */
+  replyTo: string | null;
+  /** A whisper to these cats (an answer to a choice asked in a whisper stays one); absent or null for ordinary sends. */
+  whisperTo?: string[] | null;
   draftRevision: number | null;
+  /** Pictures sent with the words (a multipart send); null when none. */
+  images: SendImage[] | null;
+  /** Files sent with the words (a multipart send); null when none. */
+  files: SendFile[] | null;
+  /** Quoted message or excerpt attached as a host `quote` contextAttachment; null when none. */
+  quote: SendQuote | null;
 }
 
 /** What the host did with a send, as its receipt says (`accepted` for a send it received just now). */
@@ -157,12 +203,26 @@ export function createRoutes(s: RouteServices) {
       throw upstreamFailure(error);
     }
     const upstream = res.messages;
+    await hydrateProposals(s.upstream, s.store, upstream, s.log);
     s.store.ingest(threadId, upstream);
     const messages = upstream
       .filter((m) => m.lifecycle?.status !== 'processing' || (m.content ?? '').trim())
-      .map((m) => mapMessage(m, threadId, s.store.catNames))
+      .map((m) => mapMessage(m, threadId, s.store.catNames, s.store.resolveProposal))
       .filter((m): m is Message => m !== null);
     return { messages, hasMore: Boolean(res.hasMore) };
+  }
+
+  /** Whom the host would send the next plain (empty-text) message to; undefined when the host cannot say. */
+  async function defaultRecipientIdsOf(threadId: string): Promise<readonly string[] | undefined> {
+    try {
+      const preview = await previewRouting(s.upstream, threadId, '');
+      return preview.targetCats;
+    } catch (error) {
+      if (!(error instanceof UpstreamError && error.status === 404)) {
+        s.log('warn', 'mobile gateway: default routing preview unavailable', { threadId, error: String(error) });
+      }
+      return undefined;
+    }
   }
 
   async function pair(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -186,16 +246,60 @@ export function createRoutes(s: RouteServices) {
     }
   }
 
-  async function sendMessage(threadId: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  /** A paired phone asks for the watch's own key and hands it over; a key it handed out before stops working. */
+  async function pairWatch(phone: DeviceRecord, req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJson(req);
+    const deviceName = str(body.deviceName, 100)?.trim();
+    if (!deviceName) throw new HttpError(400, 'bad_request', 'deviceName is required');
+    requireNotRevoked(phone);
+    try {
+      const { device, deviceKey, replaced } = await s.devices.pairWatch({ phoneId: phone.deviceId, deviceName });
+      for (const id of replaced) {
+        const hadFocus = s.focus.delete(id);
+        s.hub.closeDevice(id);
+        if (hadFocus) s.sync.focusChanged();
+      }
+      sendJson(res, 200, { deviceId: device.deviceId, deviceKey });
+    } catch (error) {
+      if (error instanceof WatchPairingRejected) throw new HttpError(error.code === 'phone_only' ? 403 : 401, error.code, error.message);
+      throw error;
+    }
+  }
+
+  async function sendMessage(threadId: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readJson(req, SEND_BODY_MAX_BYTES);
     const rawClientId = str(body.clientId, 64);
-    const text = typeof body.text === 'string' ? body.text : '';
+    const typed = typeof body.text === 'string' ? body.text : '';
     const draftRevision = body.draftRevision ?? null;
     if (!rawClientId || !UUID.test(rawClientId)) throw new HttpError(400, 'bad_request', 'clientId must be a UUID');
-    if (!text.trim()) throw new HttpError(400, 'bad_request', 'text is empty');
+    const images = sendImagesOf(body.images);
+    const files = sendFilesOf(body.files);
+    const quote = sendQuoteOf(body.quote);
+    if ((images?.length ?? 0) + (files?.length ?? 0) > SEND_TOTAL_ATTACHMENTS_MAX) {
+      throw new HttpError(400, 'bad_files', `images and files together must be at most ${SEND_TOTAL_ATTACHMENTS_MAX}`);
+    }
+    if (!typed.trim() && !images && !files && !quote) throw new HttpError(400, 'bad_request', 'text is empty');
+    // Pictures or files alone still go with words: the host takes no message without them unless contextAttachments is present.
+    const text = typed.trim() ? typed : images ? PICTURES_ONLY_TEXT : files ? FILES_ONLY_TEXT : '';
     if (draftRevision !== null && !isRevision(draftRevision)) throw new HttpError(400, 'bad_request', 'draftRevision must be a non-negative integer');
     const expectTo = body.expectTo === undefined ? null : catIdList(body.expectTo);
     if (expectTo === undefined) throw new HttpError(400, 'bad_request', `expectTo must be 1 to ${MAX_TARGETS} distinct cat ids`);
+    const mentions = body.mentions === undefined || body.mentions === null ? null : catIdList(body.mentions);
+    if (mentions === undefined) throw new HttpError(400, 'bad_request', `mentions must be 1 to ${MAX_TARGETS} distinct cat ids`);
+    if (expectTo && mentions) throw new HttpError(400, 'bad_request', 'expectTo and mentions cannot be used together');
+    const whisperTo = body.whisperTo === undefined || body.whisperTo === null ? null : catIdList(body.whisperTo);
+    if (whisperTo === undefined) throw new HttpError(400, 'bad_request', `whisperTo must be 1 to ${MAX_TARGETS} distinct cat ids`);
+    // The host refuses a whisper with confirmed targets; a whisper carries words only here.
+    if (whisperTo && expectTo) throw new HttpError(400, 'bad_request', 'expectTo and whisperTo cannot be used together');
+    if (whisperTo && (images || files)) throw new HttpError(400, 'bad_request', 'a whisper cannot carry pictures or files');
+    let replyTo: string | null = null;
+    if (body.replyTo !== undefined && body.replyTo !== null) {
+      const parsed = str(body.replyTo, 100)?.trim();
+      if (!parsed || /[\r\n\0]/.test(parsed)) {
+        throw new HttpError(400, 'bad_request', 'replyTo must be a non-empty message id of at most 100 characters');
+      }
+      replyTo = parsed;
+    }
     if (body.retry !== undefined && typeof body.retry !== 'boolean') throw new HttpError(400, 'bad_request', 'retry must be true or left out');
     const retry = body.retry === true;
     // A UUID compared case-insensitively: normalized once here, so the upstream idempotency key, the
@@ -209,7 +313,7 @@ export function createRoutes(s: RouteServices) {
     // of an answered one gets that answer again.
     if (!entry || (retry && entry.answered)) {
       await requireConversation(threadId);
-      const send = { threadId, clientId, text, expectTo, draftRevision };
+      const send: OwnerSend = { threadId, clientId, text, expectTo, mentions, replyTo, whisperTo, draftRevision, images, files, quote };
       const result = retry ? finishRetry(send) : firstSend(send);
       const fresh: SentEntry = { threadId, result, answered: false };
       entry = fresh;
@@ -236,7 +340,8 @@ export function createRoutes(s: RouteServices) {
    */
   async function firstSend(send: OwnerSend): Promise<SendOutcome> {
     if (send.expectTo) {
-      const check = await checkRecipients(send.threadId, send.text, send.expectTo);
+      const previewText = send.text || (send.images ? PICTURES_ONLY_TEXT : send.files ? FILES_ONLY_TEXT : '[引用]');
+      const check = await checkRecipients(send.threadId, previewText, send.expectTo);
       if (!check.ok) throw check.error;
     }
     // New to the host, so its 202 is this send received now (not a replay of an earlier one).
@@ -268,18 +373,37 @@ export function createRoutes(s: RouteServices) {
   }
 
   /**
-   * Hands the message to the host, with `expectTo` pinned to those cats (without, the host reads the text's @s
-   * or the conversation's rule); returns the id it answered with. What that 202 means is the caller's to say.
+   * Hands the message to the host, with `expectTo` pinned as confirmed targets or `mentions` forwarded
+   * as explicit target cats (without either, the host reads the text's @s or the conversation's rule),
+   * and optional `replyTo` binding to the source message; returns the id it answered with.
    */
-  async function post({ threadId, clientId, text, expectTo }: OwnerSend): Promise<string> {
+  async function post({ threadId, clientId, text, expectTo, mentions, replyTo, whisperTo, images, files, quote }: OwnerSend): Promise<string> {
+    const contextAttachments = quote
+      ? [buildQuoteContextAttachment(threadId, quote, s.store.rawMessageContent(threadId, quote.messageId))]
+      : null;
+    const multipart = images !== null || files !== null;
     let response: { status: number; body: unknown };
     try {
-      response = await s.upstream.send('POST', '/api/messages', {
-        content: text,
-        threadId,
-        idempotencyKey: clientId,
-        ...(expectTo ? { confirmedTargetCats: [...expectTo] } : {}),
-      });
+      response = multipart
+        ? await s.upstream.sendEncoded(
+            'POST',
+            '/api/messages',
+            await messageForm(
+              { content: text, threadId, idempotencyKey: clientId, confirmedTargetCats: expectTo, mentions, replyTo, contextAttachments },
+              images ?? [],
+              files ?? [],
+            ),
+          )
+        : await s.upstream.send('POST', '/api/messages', {
+            content: text,
+            threadId,
+            idempotencyKey: clientId,
+            ...(expectTo ? { confirmedTargetCats: [...expectTo] } : {}),
+            ...(mentions ? { mentions: [...mentions] } : {}),
+            ...(replyTo ? { replyTo } : {}),
+            ...(whisperTo ? { visibility: 'whisper', whisperTo: [...whisperTo] } : {}),
+            ...(contextAttachments ? { contextAttachments } : {}),
+          });
     } catch (error) {
       throw upstreamFailure(error);
     }
@@ -301,8 +425,12 @@ export function createRoutes(s: RouteServices) {
    * time the host received it. One canceled before any cat got it, or removed (deleted or withdrawn), is not
    * published: the host's history does not show it either.
    */
-  async function settled({ threadId, clientId, text, draftRevision }: OwnerSend, receipt: Receipt): Promise<SendOutcome> {
-    if (receipt.status === 'accepted' || receipt.status === 'delivered') s.sync.ownerSent(threadId, receipt.id, clientId, text, receipt.at);
+  async function settled({ threadId, clientId, text, draftRevision, images, files, quote }: OwnerSend, receipt: Receipt): Promise<SendOutcome> {
+    const hasAttachments = images !== null || files !== null;
+    const echoedQuote = quote ? { text: quote.text, sourceMessageId: quote.messageId } : null;
+    if (receipt.status === 'accepted' || receipt.status === 'delivered') {
+      s.sync.ownerSent(threadId, receipt.id, clientId, text, receipt.at, hasAttachments, echoedQuote);
+    }
     const draftAfter = draftRevision === null ? null : await takeSentText(threadId, draftRevision);
     return { messageId: receipt.id, status: receipt.status, draftRevision: draftAfter };
   }
@@ -411,9 +539,32 @@ export function createRoutes(s: RouteServices) {
 
   async function conversation(threadId: string, res: ServerResponse): Promise<void> {
     await refreshConversation(threadId);
-    const [page, draft] = await Promise.all([history(threadId, CONVERSATION_PAGE), draftOf(threadId)]);
+    const [page, draft, defaultIds] = await Promise.all([
+      history(threadId, CONVERSATION_PAGE),
+      draftOf(threadId),
+      defaultRecipientIdsOf(threadId),
+    ]);
     const presenter = s.sync.presenter();
     const children = presenter.children(threadId);
+    const phoneFocused = [...(s.phoneFocus?.values() ?? [])].includes(threadId);
+    const defaultRecipients = defaultIds
+      ?.map((catId) => presenter.cat(catId))
+      .filter((cat): cat is CatRef => cat !== null);
+    const inThread: string[] = [];
+    const seenCats = new Set<string>();
+    for (let i = page.messages.length - 1; i >= 0; i--) {
+      const a = page.messages[i]?.author;
+      if (a?.kind === 'cat' && a.catId && !seenCats.has(a.catId)) {
+        seenCats.add(a.catId);
+        inThread.push(a.catId);
+      }
+    }
+    for (const id of s.store.inThreadCatIds(threadId)) {
+      if (!seenCats.has(id)) {
+        seenCats.add(id);
+        inThread.push(id);
+      }
+    }
     sendJson(res, 200, {
       conversation: presenter.conversation(threadId),
       children: { total: children.total, running: children.running },
@@ -421,7 +572,41 @@ export function createRoutes(s: RouteServices) {
       messages: page.messages,
       processView: processViewOf(s.store.threads.get(threadId)?.bubbleCli),
       draft,
+      phoneFocused,
+      inThreadCatIds: inThread,
+      ...(defaultRecipients ? { defaultRecipients } : {}),
     });
+  }
+
+  /** `POST /v1/conversations`: create a new empty conversation on the host (idempotent when `clientId` is given). */
+  async function createConversation(device: DeviceRecord, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readJson(req);
+    const rawClientId = body.clientId === undefined || body.clientId === null ? undefined : str(body.clientId, 64);
+    if (body.clientId !== undefined && body.clientId !== null && (!rawClientId || !UUID.test(rawClientId))) {
+      throw new HttpError(400, 'bad_request', 'clientId must be a UUID');
+    }
+    const title = body.title === undefined || body.title === null ? undefined : str(body.title, 200)?.trim();
+    if (body.title !== undefined && body.title !== null && !title) {
+      throw new HttpError(400, 'bad_request', 'title must be a non-empty string of at most 200 characters');
+    }
+    const preferredCats = optionalPreferredCats(body.preferredCats) ?? [];
+    requireNotRevoked(device);
+    let created: UpstreamThread;
+    try {
+      created = await createThread(s.upstream, {
+        ...(rawClientId ? { idempotencyKey: rawClientId.toLowerCase() } : {}),
+        ...(title ? { title } : {}),
+        ...(preferredCats.length > 0 ? { preferredCats } : {}),
+      });
+    } catch (error) {
+      throw upstreamFailure(error);
+    }
+    if (!created || typeof created.id !== 'string' || !created.id) {
+      throw new HttpError(502, 'upstream_error', 'Cat Café created a conversation without an id');
+    }
+    s.store.upsertThread(created);
+    s.sync.changed();
+    sendJson(res, 201, { conversation: s.sync.presenter().conversation(created.id) });
   }
 
   /** `GET .../messages/:messageId/process`: the reply's tool calls, never their arguments. */
@@ -444,6 +629,7 @@ export function createRoutes(s: RouteServices) {
     if (body.view !== 'brief' && body.view !== 'detail') throw new HttpError(400, 'bad_request', 'view must be brief or detail');
     requireNotRevoked(device);
     await requireConversation(threadId);
+    requireNotRevoked(device);
     let thread: UpstreamThread;
     const sent = s.store.threadsMark();
     try {
@@ -483,9 +669,46 @@ export function createRoutes(s: RouteServices) {
     }
   }
 
+  /** `PATCH /v1/conversations/:id` `{"title"}`: rename a conversation on the host and update home. */
+  async function renameConversation(threadId: string, device: DeviceRecord, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readJson(req);
+    const title = str(body.title, 200)?.trim();
+    if (!title) throw new HttpError(400, 'bad_request', 'title must be 1 to 200 non-blank characters');
+    requireNotRevoked(device);
+    await requireConversation(threadId);
+    requireNotRevoked(device);
+    let thread: UpstreamThread;
+    const sent = s.store.threadsMark();
+    try {
+      thread = await s.upstream.json<UpstreamThread>('PATCH', `/api/threads/${encodeURIComponent(threadId)}`, { title });
+    } catch (error) {
+      throw upstreamFailure(error);
+    }
+    await takeThreadAnswer(s.store, s.upstream, thread, sent);
+    s.sync.changed();
+    sendJson(res, 200, { conversation: s.sync.presenter().conversation(threadId) });
+  }
+
   const avatar = createAvatarRoute(s);
   const home = createHomeRoutes(s, { requireNotRevoked, requireConversation });
+  const homeHappening = createHomeHappeningRoutes(s, { requireNotRevoked, requireConversation });
+  const homeSettings = createHomeSettingsRoutes(s, { requireNotRevoked, requireConversation });
   const routingPreview = createRoutingPreviewRoute(s, requireConversation);
+  const works = createWorksRoutes(s, { requireNotRevoked });
+  const tasks = createTasksRoutes(s, { requireNotRevoked, requireConversation });
+  const todo = createTodoRoutes(s, { requireNotRevoked });
+  const memory = createMemoryRoutes(s);
+  const glance = createGlanceRoutes(s);
+  const choice = createChoiceRoutes(s, requireConversation);
+  const widget = createWidgetRoutes(s, requireConversation);
+
+  function decodeSegment(raw: string): string {
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      throw new HttpError(400, 'bad_request', 'Malformed path segment');
+    }
+  }
 
   async function ready(): Promise<void> {
     if (!(await s.sync.whenReady(READY_WAIT_MS))) throw new HttpError(503, 'warming_up', 'The gateway is still reading Cat Café; try again shortly');
@@ -498,11 +721,24 @@ export function createRoutes(s: RouteServices) {
     if (method === 'POST' && path === '/v1/pair') return pair(req, res);
 
     const device = await requireDevice(req);
+    // Phone dictation (F124 1372) is matched before any other /v1/speech/ route.
+    if (path === '/v1/speech/input' || path.startsWith('/v1/speech/input/')) {
+      return serveSpeechInput(s, req, res, path, device, () => requireNotRevoked(device));
+    }
+    if (path.startsWith('/v1/speech/')) {
+      return serveSpeech(s, req, res, path, device, () => requireNotRevoked(device));
+    }
+    // The other ways to this gateway besides the one the phone paired with; also what the phone times each line by.
+    if (method === 'GET' && path === '/v1/routes') {
+      requireNotRevoked(device);
+      return sendJson(res, 200, { relay: s.relayRoute?.() ?? null });
+    }
+    if (method === 'POST' && path === '/v1/devices/watch') return pairWatch(device, req, res);
     if (method === 'GET' && path === '/v1/events') {
       const last = req.headers['last-event-id'];
       // No await between this check and attach: a revoke cannot slip in and leave a stream open.
       requireNotRevoked(device);
-      s.hub.attach(res, device.deviceId, typeof last === 'string' ? last : undefined);
+      s.hub.attach(res, device.deviceId, typeof last === 'string' ? last : undefined, { platform: device.platform });
       return;
     }
     if (method === 'POST' && path === '/v1/focus') {
@@ -513,21 +749,156 @@ export function createRoutes(s: RouteServices) {
       // The body was read after the key check: a revoke may have landed meanwhile.
       requireNotRevoked(device);
       s.focus.set(device.deviceId, conversationId);
+      if (device.platform === 'ios') s.phoneFocus?.set(device.deviceId, conversationId);
       s.sync.focusChanged();
       return sendJson(res, 200, {});
     }
     const avatarMatch = path.match(/^\/v1\/avatars\/([^/]+)$/);
-    if (method === 'GET' && avatarMatch) return avatar(decodeURIComponent(avatarMatch[1]!), res);
+    if (method === 'GET' && avatarMatch) return avatar(decodeSegment(avatarMatch[1]!), res);
+    if (path === '/v1/home/happening-now') {
+      if (method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      if (url.search) throw new HttpError(400, 'bad_request', 'Unsupported Happening now query parameter');
+      return homeHappening.projection(res);
+    }
+    const homeHold = path.match(/^\/v1\/home\/holds\/([^/]+)$/);
+    if (homeHold) {
+      if (url.search) throw new HttpError(400, 'bad_request', 'Unsupported hold query parameter');
+      const taskId = decodeSegment(homeHold[1]!);
+      if (method === 'GET') return homeHappening.holdStatus(taskId, res);
+      if (method === 'DELETE') return homeHappening.holdCancel(taskId, device, res);
+      throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+    }
+    const homeTrajectory = path.match(/^\/v1\/conversations\/([^/]+)\/trajectory\/([^/]+)$/);
+    if (method === 'GET' && homeTrajectory) {
+      return homeHappening.trajectory(decodeSegment(homeTrajectory[1]!), decodeSegment(homeTrajectory[2]!), res);
+    }
+    const homeTranscript = path.match(/^\/v1\/home\/sessions\/([^/]+)\/invocations\/([^/]+)$/);
+    if (method === 'GET' && homeTranscript) {
+      return homeHappening.transcript(decodeSegment(homeTranscript[1]!), decodeSegment(homeTranscript[2]!), res);
+    }
+    const homeCancel = path.match(/^\/v1\/conversations\/([^/]+)\/executions\/([^/]+)\/cancel$/);
+    if (method === 'POST' && homeCancel) {
+      return homeHappening.liveCancel(decodeSegment(homeCancel[1]!), decodeSegment(homeCancel[2]!), device, req, res);
+    }
+    const homePortrait = path.match(/^\/v1\/home\/portraits\/([^/]+)(\/image)?$/);
+    if (method === 'GET' && homePortrait) {
+      const catId = decodeSegment(homePortrait[1]!);
+      return homePortrait[2] ? homeSettings.portraitImage(catId, url, res) : homeSettings.portraits(catId, url, res);
+    }
+    if (method === 'GET' && path === '/v1/media') return serveMedia(s.upstream, url, res);
+    if (path === '/v1/ui/shell-copy') {
+      if (method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return todo.shellCopy(req, res);
+    }
 
     await ready();
     if (method === 'GET' && path === '/v1/home') return sendJson(res, 200, s.sync.presenter().home());
-    if (method === 'POST' && path === '/v1/waiting/snooze') return home.snooze(device, req, res);
-    if (method === 'POST' && path === '/v1/stale/dismiss') return home.dismiss(device, req, res);
-    if (method === 'POST' && path === '/v1/ask/verdict') return home.verdict(device, req, res);
+    if (method === 'GET' && path === '/v1/cats') return sendJson(res, 200, { cats: s.sync.presenter().mentionCats() });
+    if (method === 'GET' && path === '/v1/glance') return glance.glance(url, res);
+    const matterWrite = path.match(/^\/v1\/memory\/matters\/([^/]+)\/write-receipt$/);
+    if (method === 'GET' && matterWrite) return memory.matterWriteReceipt(decodeSegment(matterWrite[1]!), url, res);
+    if (method === 'GET' && path === '/v1/cats/metadata') return todo.catsMetadata(res);
+    if (method === 'GET' && path === '/v1/config/thread-attention') return todo.threadAttentionConfig(res);
+
+    // Explicit allowlisted To-do / Approval Hub / Batch 1 Producer passthrough routes.
+    if (path === '/v1/todo') {
+      if (method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return todo.ownerAttention(url, res);
+    }
+    if (path === '/v1/todo/actions') {
+      if (method !== 'POST') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return todo.ownerAttentionActions(device, req, res);
+    }
+    if (path === '/v1/todo/history/mentions') {
+      if (method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return todo.handledMentions(url, res);
+    }
+    if (path === '/v1/todo/history/mentions/restore') {
+      if (method !== 'POST') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return todo.restoreHandledMention(device, req, res);
+    }
+    const todoItemMatch = path.match(/^\/v1\/todo\/items\/([^/]+)$/);
+    if (todoItemMatch) {
+      if (method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return todo.ownerAttentionItem(decodeSegment(todoItemMatch[1]!), url, res);
+    }
+    if (path === '/v1/approval-hub/pending') {
+      if (method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return todo.approvalHubPending(res);
+    }
+    if (path === '/v1/approval-hub/settled/page') {
+      if (method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return todo.approvalHubSettledPage(url, res);
+    }
+    if (path === '/v1/proposals/request-revision') {
+      if (method !== 'POST') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return todo.requestRoundRevision(device, req, res);
+    }
+    const threadProposalMatch = path.match(/^\/v1\/proposals\/([^/]+)(\/(approve|reject|request-revision))?$/);
+    if (threadProposalMatch) {
+      const proposalId = decodeSegment(threadProposalMatch[1]!);
+      const action = threadProposalMatch[3] as 'approve' | 'reject' | 'request-revision' | undefined;
+      if (method === 'GET' && !action) return todo.getThreadProposal(proposalId, res);
+      if (method === 'POST' && action) return todo.decideThreadProposal(proposalId, action, device, req, res);
+      throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+    }
+    const scheduleProposalMatch = path.match(/^\/v1\/schedule-proposals\/([^/]+)(\/(approve|reject))?$/);
+    if (scheduleProposalMatch) {
+      const proposalId = decodeSegment(scheduleProposalMatch[1]!);
+      const action = scheduleProposalMatch[3] as 'approve' | 'reject' | undefined;
+      if (method === 'GET' && !action) return todo.getScheduleProposal(proposalId, res);
+      if (method === 'POST' && action) return todo.decideScheduleProposal(proposalId, action, device, req, res);
+      throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+    }
+    const original = path.match(/^\/v1\/(session-handoff|profile-updates)\/([^/]+)(?:\/(approve|reject))?$/);
+    if (original) {
+      const producer = original[1] as 'session-handoff' | 'profile-updates';
+      const id = decodeSegment(original[2]!);
+      const verb = original[3];
+      if (method === 'GET' && !verb) return todo.getOriginalProposal(producer, id, res);
+      if (method === 'POST' && (verb === 'approve' || verb === 'reject')) {
+        return todo.decideOriginalProposal(producer, id, verb, device, req, res);
+      }
+      throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+    }
+    const tasteProposalMatch = path.match(/^\/v1\/taste-proposals\/([^/]+)(\/(decision-preview|approve|reject))?$/);
+    if (tasteProposalMatch) {
+      const proposalId = decodeSegment(tasteProposalMatch[1]!);
+      const sub = tasteProposalMatch[3];
+      if (method === 'GET' && !sub) return todo.getTasteProposal(proposalId, false, res);
+      if (method === 'GET' && sub === 'decision-preview') return todo.getTasteProposal(proposalId, true, res);
+      if (method === 'POST' && (sub === 'approve' || sub === 'reject')) {
+        return todo.decideTasteProposal(proposalId, sub, device, req, res);
+      }
+      throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+    }
+    if (method === 'GET' && path === '/v1/works') return works.listWorks(url, res);
+    const workMatch = path.match(/^\/v1\/works\/([^/]+)(\/(content|annotations))?$/);
+    if (workMatch) {
+      const ref = decodeURIComponent(workMatch[1]!);
+      const sub = workMatch[3];
+      if (method === 'GET' && !sub) return works.workDetail(ref, url, res);
+      if (method === 'GET' && sub === 'content') return works.workContent(ref, url, req, res);
+      if (method === 'GET' && sub === 'annotations') return works.getAnnotations(ref, url, res);
+      if (method === 'POST' && sub === 'annotations') return works.createAnnotation(ref, device, req, res);
+      throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+    }
+    const taskMatch = path.match(/^\/v1\/tasks\/([^/]+)(\/(accept|stop))?$/);
+    if (taskMatch) {
+      const taskId = decodeURIComponent(taskMatch[1]!);
+      const sub = taskMatch[3];
+      if (method === 'GET' && !sub) return tasks.taskDetail(taskId, res);
+      if (method === 'PATCH' && !sub) return tasks.renameTask(taskId, device, req, res);
+      if (method === 'POST' && sub === 'accept') return tasks.acceptTask(taskId, device, req, res);
+      if (method === 'POST' && sub === 'stop') return tasks.stopTask(taskId, device, req, res);
+      throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+    }
     if (method === 'GET' && path === '/v1/conversations') {
       if ((url.searchParams.get('scope') ?? 'all') !== 'all') throw new HttpError(400, 'bad_request', 'Only scope=all is supported');
-      return sendJson(res, 200, s.sync.presenter().all(url.searchParams.get('cursor') ?? undefined));
+      return sendJson(res, 200, s.sync.presenter().all(url.searchParams.get('cursor') ?? undefined, url.searchParams.get('q') ?? undefined));
     }
+    if (method === 'POST' && path === '/v1/conversations') return createConversation(device, req, res);
+    if (method === 'POST' && path === '/v1/conversations/routing-preview') return routingPreview.forNewThread(req, res);
     const groupMatch = path.match(/^\/v1\/groups\/([^/]+)$/);
     if (method === 'GET' && groupMatch) {
       const id = decodeURIComponent(groupMatch[1]!).replace(/^group:/, '');
@@ -535,16 +906,28 @@ export function createRoutes(s: RouteServices) {
       if (!body) throw new HttpError(404, 'group_not_found', 'No such group');
       return sendJson(res, 200, body);
     }
+    const widgetMatch = path.match(/^\/v1\/conversations\/([^/]+)\/messages\/([^/]+)\/widgets\/([^/]+)$/);
+    if (widgetMatch) {
+      if (method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return widget.read(decodeSegment(widgetMatch[1]!), decodeSegment(widgetMatch[2]!), decodeSegment(widgetMatch[3]!), res);
+    }
+    const blockState = path.match(/^\/v1\/conversations\/([^/]+)\/messages\/([^/]+)\/block-state$/);
+    if (blockState) {
+      if (method !== 'PATCH') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
+      return choice.saveAnswer(decodeURIComponent(blockState[1]!), decodeURIComponent(blockState[2]!), req, res);
+    }
     const processMatch = path.match(/^\/v1\/conversations\/([^/]+)\/messages\/([^/]+)\/process$/);
     if (processMatch) {
       if (method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
       return processDetail(decodeURIComponent(processMatch[1]!), decodeURIComponent(processMatch[2]!), res);
     }
-    const conv = path.match(/^\/v1\/conversations\/([^/]+)(\/(messages|stop|children|home|process-view|draft|routing-preview|read))?$/);
+    const conv = path.match(/^\/v1\/conversations\/([^/]+)(\/(messages|stop|children|home|home-face|general|process-view|draft|routing-preview|read|tasks))?$/);
     if (!conv) throw new HttpError(404, 'not_found', 'No such endpoint');
     const threadId = decodeURIComponent(conv[1]!);
     const sub = conv[3];
     if (method === 'GET' && !sub) return conversation(threadId, res);
+    if (method === 'PATCH' && !sub) return renameConversation(threadId, device, req, res);
+    if (method === 'GET' && sub === 'tasks') return tasks.listConversationTasks(threadId, res);
     if (method === 'GET' && sub === 'messages') {
       await requireConversation(threadId);
       const limit = Math.min(MESSAGES_PAGE_MAX, Math.max(1, Number(url.searchParams.get('limit')) || MESSAGES_PAGE_DEFAULT));
@@ -565,10 +948,14 @@ export function createRoutes(s: RouteServices) {
       return sendJson(res, 202, {});
     }
     if (method === 'POST' && sub === 'stop') return stop(threadId, req, res);
+    if (method === 'PATCH' && sub === 'home') return homeSettings.membership(threadId, device, req, res);
+    if (method === 'PUT' && sub === 'home-face') return homeSettings.face(threadId, device, req, res);
     if (method === 'PUT' && sub === 'home') return home.setHome(threadId, device, req, res);
+    if (method === 'PUT' && sub === 'general') return home.setGeneral(threadId, device, req, res);
     if (method === 'PUT' && sub === 'process-view') return setProcessView(threadId, device, req, res);
+    if (method === 'GET' && sub === 'draft') return todo.conversationDraft(threadId, res);
     if (method === 'PUT' && sub === 'draft') return putDraft(threadId, device, req, res);
-    if (method === 'POST' && sub === 'routing-preview') return routingPreview(threadId, req, res);
+    if (method === 'POST' && sub === 'routing-preview') return routingPreview.forThread(threadId, req, res);
     if (method === 'GET' && sub === 'children') {
       await requireConversation(threadId);
       return sendJson(res, 200, s.sync.presenter().children(threadId));

@@ -1,0 +1,5 @@
+title: Cat friends
+add: Add friend
+addHint: Enter their café ID
+loading: Opening…
+error: Could not open. Try again.

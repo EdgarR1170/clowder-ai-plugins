@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parse } from 'yaml';
 
-import { buildGateSteps, loadArtifactToolchainEnv } from './ci-gate.mjs';
+import { buildGateSteps, LANES, laneSteps, loadArtifactToolchainEnv } from './ci-gate.mjs';
 
 test('real connector command module journey is reachable after SDK and connector builds', () => {
   const steps = buildGateSteps();
@@ -19,6 +20,45 @@ const workflowText = readFileSync(
 const workspacePackage = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 );
+
+const jobs = parse(workflowText).jobs;
+
+test('the lanes of Contract CI run every gate step exactly once', () => {
+  assert.deepEqual(jobs.checks.strategy.matrix.lane, Object.keys(LANES));
+  assert.equal(jobs.checks.steps.at(-1).run, 'pnpm gate:ci --lane ${{ matrix.lane }}');
+  assert.equal(jobs.checks.strategy['fail-fast'], false);
+
+  const setup = ['Verify artifact toolchain', 'Install dependencies', 'Build', 'SDK build'];
+  const ran = Object.keys(LANES).flatMap((lane) => {
+    const names = laneSteps(lane).map((step) => step.name);
+    assert.deepEqual(names.slice(0, 4), setup, `${lane} starts from a clean checkout`);
+    return names.slice(4).filter((name) => name !== 'Build what this lane reads');
+  });
+  assert.deepEqual(ran.sort(), buildGateSteps().map((step) => step.name).filter((name) => !setup.includes(name)).sort());
+  assert.throws(() => laneSteps('no-such-lane'), /unknown lane "no-such-lane"; lanes: contract/);
+});
+
+test('the required status is red unless every other validation job succeeded', () => {
+  const { validate } = jobs;
+  assert.equal(validate.name, 'Typecheck + Conformance', 'the name the ruleset of main requires');
+  const publication = ['publish', 'publication-follow-up', 'publication-preparation'];
+  const validation = Object.keys(jobs).filter((id) => id !== 'validate' && !publication.includes(id));
+  assert.deepEqual(validate.needs, validation);
+  // A job whose `needs` failed is skipped, and GitHub counts a skipped required check as passed.
+  assert.equal(validate.if, "always() && github.event_name != 'workflow_dispatch'");
+  assert.equal(jobs.publish.needs, 'validate');
+
+  const [first] = validate.steps;
+  assert.equal(first.env.RESULTS, "${{ join(needs.*.result, ' ') }}");
+  const exit = (results) =>
+    spawnSync('bash', ['-e', '-c', first.run], { env: { PATH: process.env.PATH, RESULTS: results.join(' ') } }).status;
+  assert.equal(exit(validation.map(() => 'success')), 0);
+  for (const result of ['failure', 'cancelled', 'skipped', '']) {
+    for (const red of validation.keys()) {
+      assert.notEqual(exit(validation.map((_, i) => (i === red ? result : 'success'))), 0, `${validation[red]}: ${result}`);
+    }
+  }
+});
 
 test('artifact toolchain env is read from the workflow, not duplicated', () => {
   const env = loadArtifactToolchainEnv(workflowText);
@@ -53,6 +93,7 @@ test('immutable registry validation runs against the current catalog before fina
   assert.ok(catalog > steps.findIndex(entry => entry.name === 'SDK build'));
   assert.equal(registry, catalog + 1);
   assert.equal(steps[registry].command, 'pnpm registry:check');
+  assert.equal(steps[registry].lane, steps[catalog].lane, 'it repacks what catalog:check has built');
   assert.equal(steps[registry + 1].command, 'pnpm pack:gate');
 });
 
@@ -156,14 +197,16 @@ test('both validation workflows have no package command missing from the local g
     'Validate release destinations before merge',
     'Companion browser layout contract',
     'Xiangqi browser journey',
+    'Require every check',
     'Capture exact-head pack evidence',
     'Capture exact-head SDK pack evidence',
     'Verify immutable published package identity',
   ]);
   for (const filename of ['contract-ci.yml', 'personal-chrome-companion-ci.yml']) {
     const workflow = parse(readFileSync(new URL(`../.github/workflows/${filename}`, import.meta.url), 'utf8'));
-    for (const step of workflow.jobs.validate.steps) {
-      if (!step.run || step.run === 'pnpm gate:ci' || externalSteps.has(step.name)) continue;
+    const steps = ['checks', 'browser', 'validate'].flatMap((id) => workflow.jobs[id]?.steps ?? []);
+    for (const step of steps) {
+      if (!step.run || step.run.startsWith('pnpm gate:ci') || externalSteps.has(step.name)) continue;
       for (const command of step.run.trim().split(/\s*&&\s*/u)) {
         assert.ok(gate.includes(command), `${filename}: ${step.name}: missing ${command}`);
       }
@@ -179,15 +222,23 @@ test('Memory plugin builds and tests its package before inventory checks its ent
   assert.equal(steps[memory].command, 'pnpm --filter @clowder-ai/memory-plugin test && pnpm --filter @clowder-ai/memory-plugin typecheck');
 });
 
-test('Collective full package tests and Agent package builds run before inventory and installed artifact checks', () => {
-  const command = buildGateSteps().find(step => step.name === 'Package inventory').command;
+test('Collective runs its full package tests and installed artifact checks after its build', () => {
+  const command = buildGateSteps().find(step => step.name === 'Collective connector gates').command;
   assert.deepEqual(command.split(' && '), [
     'pnpm --filter @clowder-ai/collective-connector build',
     'pnpm --filter @clowder-ai/collective-connector typecheck',
     'pnpm --filter @clowder-ai/collective-connector test',
-    "pnpm --filter './packages/agent-*' build",
-    'pnpm test:package-inventory',
     'pnpm --filter @clowder-ai/collective-connector test:source',
     'pnpm --filter @clowder-ai/collective-connector test:installed',
   ]);
+});
+
+test('inventory finds every package built, in the full gate and in its own lane', () => {
+  const steps = buildGateSteps();
+  const inventory = steps.findIndex(step => step.name === 'Package inventory');
+  assert.equal(steps[inventory].command, "pnpm --filter './packages/agent-*' build && pnpm test:package-inventory");
+  assert.ok(inventory > steps.findIndex(step => step.name === 'Collective connector gates'));
+  const lane = laneSteps('inventory');
+  assert.ok(lane[4].command.startsWith("pnpm --filter './packages/*' build && "));
+  assert.equal(lane.at(-1).name, 'Package inventory');
 });
