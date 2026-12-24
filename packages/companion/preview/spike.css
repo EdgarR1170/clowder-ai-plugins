@@ -22,9 +22,8 @@ button:disabled { opacity: .45; cursor: default; }
 .desk-context span { font-size: 12px; letter-spacing: .1em; }
 .dark .desk-context { color: #636d7a; }
 #anchor { position: absolute; left: calc(78% - 60px); top: calc(76% - 65px); width: 120px; height: 130px; }
-#pet { width: 120px; height: 130px; display: block; border: 0; padding: 0; background: url("/skins/xianxian-codex.webp") 0 0 / 960px 1170px; animation: breathe 4.8s steps(6) infinite; filter: drop-shadow(0 6px 4px #0002); touch-action: none; cursor: grab; }
+#pet { width: 120px; height: 130px; display: block; border: 0; padding: 0; background: url("/skins/xianxian-still.png") center bottom / auto 94px no-repeat; filter: drop-shadow(0 6px 4px #0002); touch-action: none; cursor: grab; }
 #pet.dragging { cursor: grabbing; }
-@keyframes breathe { to { background-position-x: -720px; } }
 #indicators { position: absolute; bottom: 0; right: -3px; display: flex; gap: 4px; }
 #indicators button { width: 32px; height: 32px; border: 1px solid #fff9; border-radius: 50%; display: grid; place-items: center; background: #236b59; color: white; box-shadow: 0 2px 5px #0003; }
 #indicators button:hover { background: #ab4842; }

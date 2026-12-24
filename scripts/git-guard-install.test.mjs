@@ -96,7 +96,7 @@ test('the hooks are installed outside every checkout, in the shared git director
   const commonDir = fs.realpathSync(path.resolve(clone.main, clone.git('rev-parse', '--git-common-dir')));
   const hooksPath = clone.config('core.hooksPath').stdout.trim();
   assert.equal(hooksPath, path.join(commonDir, 'clowder-guard-hooks'));
-  for (const name of ['pre-commit', 'pre-push', 'guard-lib.sh']) {
+  for (const name of ['pre-commit', 'pre-push', 'guard-lib.sh', 'private-names.sh']) {
     const stat = fs.statSync(path.join(hooksPath, name));
     assert.ok(stat.mode & 0o100, `${name} is executable`);
   }
@@ -148,4 +148,28 @@ test('the installer upgrades the earlier relative .githooks setting without --fo
   clone.git('config', 'core.hooksPath', '.githooks');
   assert.equal(clone.install('github.com/alice/clowder-ai-plugins').status, 0);
   assert.match(clone.config('core.hooksPath').stdout.trim(), /clowder-guard-hooks$/);
+});
+
+test('the installed hooks run the private-name check on a real commit in every worktree', t => {
+  const clone = makeClone();
+  t.after(clone.cleanup);
+  assert.equal(clone.install('github.com/alice/clowder-ai-plugins').status, 0);
+  // A made-up entry; the real list is kept outside the repository.
+  const list = path.join(path.dirname(clone.main), 'private-names.txt');
+  fs.writeFileSync(list, 'Alice Example\n');
+  clone.git('config', 'clowder.guard.privateNamesFile', list);
+  fs.writeFileSync(path.join(clone.oldWorktree, 'notes.md'), 'reviewed by alice example\n');
+  assert.equal(run('git', ['add', 'notes.md'], clone.oldWorktree).status, 0);
+  const refused = run('git', ['commit', '--quiet', '-m', 'notes'], clone.oldWorktree);
+  assert.notEqual(refused.status, 0, 'the commit from the old worktree must be refused');
+  assert.match(refused.stderr, /pre-commit: refusing: private names/);
+  assert.match(refused.stderr, /notes\.md:1: list line 1/);
+});
+
+test('the installer says the private-name check is NOT CHECKED until a list is configured', t => {
+  const clone = makeClone();
+  t.after(clone.cleanup);
+  const result = clone.install('github.com/alice/clowder-ai-plugins');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /private-name check NOT CHECKED until/);
 });

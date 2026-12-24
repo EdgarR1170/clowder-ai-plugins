@@ -1,6 +1,6 @@
 {
   "name": "@clowder-ai/collective-connector",
-  "version": "0.1.0-alpha.38",
+  "version": "0.1.0-alpha.39",
   "description": "Collective backend business and Host-loadable module",
   "license": "MIT",
   "type": "module",
@@ -79,7 +79,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/zts212653/clowder-ai-plugins.git",
+    "url": "https://github.com/zts212653/cat-cafe-plugins.git",
     "directory": "packages/collective-connector"
   }
 }

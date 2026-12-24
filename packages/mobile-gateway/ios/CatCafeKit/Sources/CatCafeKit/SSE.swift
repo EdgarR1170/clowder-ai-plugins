@@ -131,6 +131,25 @@ public struct MessageEvent: Codable, Hashable, Sendable {
     public var conversationId: String
     public var message: Message
     public var replacesStreamId: String?
+    /// Whether a paired iPhone had this conversation open in the foreground when this event was published.
+    public var phoneFocused: Bool
+
+    public init(conversationId: String, message: Message, replacesStreamId: String? = nil, phoneFocused: Bool = false) {
+        self.conversationId = conversationId
+        self.message = message
+        self.replacesStreamId = replacesStreamId
+        self.phoneFocused = phoneFocused
+    }
+
+    enum CodingKeys: String, CodingKey { case conversationId, message, replacesStreamId, phoneFocused }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        conversationId = try c.decode(String.self, forKey: .conversationId)
+        message = try c.decode(Message.self, forKey: .message)
+        replacesStreamId = try c.decodeIfPresent(String.self, forKey: .replacesStreamId)
+        phoneFocused = try c.decodeIfPresent(Bool.self, forKey: .phoneFocused) ?? false
+    }
 }
 
 public struct StatusEvent: Codable, Hashable, Sendable {
@@ -144,6 +163,8 @@ public enum GatewayEvent: Hashable, Sendable {
     case delta(DeltaEvent)
     case message(MessageEvent)
     case home(HomeResponse)
+    case attention(AttentionChangedEvent)
+    case threadAttentionChanged
     case reset
     case unknown(name: String)
 
@@ -155,6 +176,8 @@ public enum GatewayEvent: Hashable, Sendable {
         case "delta": self = .delta(try decoder.decode(DeltaEvent.self, from: data))
         case "message": self = .message(try decoder.decode(MessageEvent.self, from: data))
         case "home": self = .home(try decoder.decode(HomeResponse.self, from: data))
+        case "attention": self = .attention(try decoder.decode(AttentionChangedEvent.self, from: data))
+        case "thread_attention_changed": self = .threadAttentionChanged
         case "reset": self = .reset
         default: self = .unknown(name: event.event)
         }

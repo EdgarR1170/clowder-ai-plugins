@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install the clowder-ai-plugins git guards (pre-commit + pre-push) for this
+# Install the cat-cafe-plugins git guards (pre-commit + pre-push) for this
 # clone and every one of its worktrees.
 #
 #   pnpm guards:install <push destination> [--force]
@@ -7,6 +7,10 @@
 # <push destination> is the one repository this clone may push to — normally
 # your fork — given as a URL (e.g. "$(git remote get-url fork)") or as
 # host/owner/repo. It is stored per clone in git config clowder.guard.pushRepo.
+#
+# Both hooks also run the private-name check against the list named by
+# git config clowder.guard.privateNamesFile, a file kept outside the repository
+# (see .githooks/private-names.sh); without one they say NOT CHECKED.
 #
 # The hooks are copied into the shared git directory and core.hooksPath points
 # there, so they run in every worktree, including worktrees whose branch
@@ -56,7 +60,7 @@ if [ -n "$CURRENT" ] && [ "$CURRENT" != "$HOOKS_DIR" ] && [ "$CURRENT" != ".gith
 fi
 
 mkdir -p "$HOOKS_DIR"
-for name in guard-lib.sh pre-commit pre-push; do
+for name in guard-lib.sh private-names.sh pre-commit pre-push; do
   cp "$SOURCE_DIR/$name" "$HOOKS_DIR/$name"
   chmod 0755 "$HOOKS_DIR/$name"
 done
@@ -66,4 +70,10 @@ git config clowder.guard.pushRepo "$IDENTITY"
 echo "git guards installed for this clone and all of its worktrees (core.hooksPath=${HOOKS_DIR})"
 echo "  pre-commit: refuses commits on main while origin is the upstream (${GUARD_UPSTREAM_IDENTITY})"
 echo "  pre-push: refuses pushes to anything other than ${IDENTITY}"
+NAMES_LIST=$(git config --get clowder.guard.privateNamesFile || true)
+if [ -n "$NAMES_LIST" ]; then
+  echo "  both: refuse private names from ${NAMES_LIST} in added lines, new paths and commit messages"
+else
+  echo "  both: private-name check NOT CHECKED until: git config clowder.guard.privateNamesFile <file outside the repository>"
+fi
 echo "  Re-run after pulling changes to .githooks/; remove with: git config --unset core.hooksPath"

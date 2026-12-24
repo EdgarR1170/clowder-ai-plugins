@@ -20,7 +20,8 @@
     "unread": 0,
     "lastHumanAt": 1795959800000,
     "presentation": "lead",
-    "homePinned": true
+    "homePinned": true,
+    "isGeneral": true
   },
   "children": {
     "total": 71,
@@ -70,6 +71,19 @@
           "text": "读完了，手机线和推理优化线都有新进展。"
         }
       ],
+      "bodyPositions": {
+        "final": [
+          {
+            "start": 0,
+            "end": 18,
+            "source": 37
+          }
+        ],
+        "earlier": [
+          0,
+          16
+        ]
+      },
       "bubbles": [
         "你不在的这 3 小时，家里有三件事："
       ],
@@ -80,6 +94,11 @@
           "我先读一下这几条线的现状页。",
           "读完了，手机线和推理优化线都有新进展。"
         ]
+      },
+      "replyTurn": {
+        "invocationId": "inv_demo_0201",
+        "response": true,
+        "canHostMemory": false
       }
     },
     {
@@ -146,6 +165,18 @@
           "text": "我去推理优化那条线看一下最新的对照。"
         }
       ],
+      "bodyPositions": {
+        "final": [
+          {
+            "start": 0,
+            "end": 31,
+            "source": 20
+          }
+        ],
+        "earlier": [
+          0
+        ]
+      },
       "bubbles": [
         "目标是单卡 18 ms 以内，现在 18.8 ms，还差一点。"
       ],
@@ -155,6 +186,11 @@
         "brief": [
           "我去推理优化那条线看一下最新的对照。"
         ]
+      },
+      "replyTurn": {
+        "invocationId": "inv_demo_0203",
+        "response": true,
+        "canHostMemory": false
       }
     }
   ],
@@ -162,5 +198,15 @@
   "draft": {
     "text": "",
     "revision": 0
-  }
+  },
+  "phoneFocused": false,
+  "inThreadCatIds": ["opus55"],
+  "defaultRecipients": [
+    {
+      "id": "opus55",
+      "name": "宪宪",
+      "model": "Opus 5.5",
+      "avatarUrl": "/v1/avatars/opus55"
+    }
+  ]
 }

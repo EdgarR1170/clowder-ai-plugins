@@ -56,14 +56,15 @@ final class FixtureTests: XCTestCase {
     func testHomeDecodes() throws {
         let home = try decoder.decode(HomeResponse.self, from: Fixtures.data("home.json"))
         XCTAssertEqual(home.run, 3)
-        XCTAssertEqual(home.stale.map(\.id), ["wait_demo_stale_music", "wait_demo_stale_disk"])
-        XCTAssertEqual(home.stale.first.map { $0.staleSince! - $0.at }, 7 * 86_400_000)
-        XCTAssertTrue(home.waiting.allSatisfy { $0.staleSince == nil })
-        XCTAssertEqual(home.stale[0].cat?.handle, "@gemini-neon")
         XCTAssertEqual(home.waiting.first { $0.id == "wait_demo_rank" }?.after?.messages, 12)
-        XCTAssertNil(home.stale[1].after?.lastAt, "nothing after it")
-        XCTAssertEqual(home.stale[0].replyDraft,
-                       "@gemini-neon\n> 奶盖：第二版配乐要不要换成钢琴？我做了两段，各 30 秒，放在这条线最上面。\n> 你说一声「钢琴」或「原来的」就行。\n\n")
+        let launch = home.waiting[0]
+        XCTAssertEqual([launch.id, launch.sourceHash, launch.cat?.handle], ["wait_demo_launch", "demo-launch-ask-v1", "@fable-5"])
+        XCTAssertEqual(launch.summary, "回一句「发」或「先不发」", "the row leads with what he is asked")
+        XCTAssertTrue(launch.isMention)
+        let approval = home.waiting[1]
+        XCTAssertEqual(approval.summary, approval.line, "not judged: its line")
+        XCTAssertFalse(approval.isMention)
+        XCTAssertNil(approval.after?.lastAt, "nothing after it")
         XCTAssertEqual(home.version, 42)
         XCTAssertEqual(home.v, 1)
 
@@ -181,6 +182,15 @@ final class FixtureTests: XCTestCase {
         XCTAssertEqual(detail.messages[2].process?.headline, "4 次工具调用 · 42 秒")
     }
 
+    func testAGuestKeepsItsNameAndAnUnknownAuthorItsKind() throws {
+        let letter = #"{"id":"m","conversationId":"c","author":{"kind":"guest","name":"猫猫好友 · 山上的猫"},"text":"下雪了","at":1}"#
+        let m = try decoder.decode(Message.self, from: Data(letter.utf8))
+        XCTAssertEqual(m.author, Author(kind: .guest, name: "猫猫好友 · 山上的猫"))
+        XCTAssertEqual(try decoder.decode(Author.self, from: JSONEncoder().encode(m.author)), m.author)
+        let later = try decoder.decode(Author.self, from: Data(#"{"kind":"someone-new"}"#.utf8))
+        XCTAssertEqual(later.kind, .unknown("someone-new"))
+    }
+
     func testOlderEventsWithoutLeadFieldsStillDecode() throws {
         let message = #"{"id":"m","conversationId":"c","author":{"kind":"cat","catId":"x","name":"x"},"text":"第一段\n\n第二段","at":1}"#
         let m = try decoder.decode(Message.self, from: Data(message.utf8))
@@ -283,6 +293,30 @@ final class FixtureTests: XCTestCase {
         guard case .card(let card) = m.blocks[2] else { return XCTFail("card") }
         XCTAssertNil(card.body)
         XCTAssertNil(card.fields)
+    }
+
+    func testPicturesDecodeAndAnEmptyOrBrokenOneStaysAPlaceholder() throws {
+        let message = """
+        {"id":"m","conversationId":"c","author":{"kind":"cat","catId":"x","name":"x"},"text":"","at":1,
+         "blocks":[
+          {"kind":"images","title":"现在 vs 改后","items":[
+            {"src":"/v1/media?u=%2Fuploads%2Fa.png","alt":"现在"},
+            {"src":"/v1/media?u=%2Fuploads%2Fb.png","caption":"改后"}]},
+          {"kind":"images","title":"空的","items":[]},
+          {"kind":"images","title":"坏的","items":[{"alt":"no src"}]}]}
+        """
+        let m = try decoder.decode(Message.self, from: Data(message.utf8))
+        guard case .images(let images) = m.blocks[0] else { return XCTFail("pictures") }
+        XCTAssertEqual(images.title, "现在 vs 改后")
+        XCTAssertEqual(images.items.map(\.src), ["/v1/media?u=%2Fuploads%2Fa.png", "/v1/media?u=%2Fuploads%2Fb.png"])
+        XCTAssertEqual(images.items[0].alt, "现在")
+        XCTAssertEqual(images.items[1].caption, "改后")
+        XCTAssertEqual(m.blocks[1], .unsupported(title: "空的"), "no picture to show: the placeholder line")
+        XCTAssertEqual(m.blocks[2], .unsupported(title: "坏的"))
+
+        // The on-disk cache writes blocks back out; they read back the same.
+        let again = try decoder.decode(Message.self, from: JSONEncoder().encode(m))
+        XCTAssertEqual(again.blocks, m.blocks)
     }
 
     func testChildrenListDecodes() throws {

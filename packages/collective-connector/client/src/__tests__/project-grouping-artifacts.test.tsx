@@ -8,7 +8,7 @@ import type { SharedArtifact } from '../collective-artifact-client.js';
 import { RoadmapWorkspace } from '../RoadmapWorkspace.js';
 
 const operator = { kind: 'human' as const, humanId: 'human_aaaaaaaa', displayName: 'You' };
-const wulang = { kind: 'human' as const, humanId: 'human_bbbbbbbb', displayName: '吴浪' };
+const zhangsan = { kind: 'human' as const, humanId: 'human_bbbbbbbb', displayName: '张三' };
 const at = '2026-10-18T00:00:00.000Z';
 
 function work(
@@ -124,7 +124,7 @@ async function click(label: string) {
 function baseProps() {
   return {
     currentHumanId: operator.humanId,
-    humanNames: { [operator.humanId]: operator.displayName, [wulang.humanId]: wulang.displayName },
+    humanNames: { [operator.humanId]: operator.displayName, [zhangsan.humanId]: zhangsan.displayName },
     onSetDependencies: vi.fn(),
     onSetStatus: vi.fn(),
     bindingVotes: [],
@@ -138,7 +138,7 @@ function baseProps() {
 
 it('keeps canonical Tasks deduplicated while the global board groups by executor, accountable Human, or Project', async () => {
   const assigned = work('assigned', '猫执行的任务', { assigned: true });
-  const human = work('human', '吴浪自己推进', { accountableHumanId: wulang.humanId });
+  const human = work('human', '张三自己推进', { accountableHumanId: zhangsan.humanId });
   const unassigned = work('unassigned', '等待负责人', { unassigned: true });
   const primary = roadmap('roadmap_primarya', '完整版本', [assigned.workId, unassigned.workId]);
   const secondary = roadmap('roadmap_secondaa', '发布准备', [assigned.workId, human.workId]);
@@ -159,7 +159,7 @@ it('keeps canonical Tasks deduplicated while the global board groups by executor
     [...container.querySelectorAll('[data-project-lane]')].map((node) =>
       node.getAttribute('aria-label')?.replace(/的任务$/, ''),
     ),
-  ).toEqual(['未分配', 'You', '吴浪']);
+  ).toEqual(['未分配', 'You', '张三']);
   expect(board?.querySelectorAll('[data-roadmap-work-id]')).toHaveLength(3);
 
   await act(async () => summary?.click());
@@ -237,7 +237,7 @@ it('distinguishes an unreadable Artifact source from a Project that simply has n
 });
 
 it('shows Human-run and Cat-run Tasks together instead of treating every unassigned Cat as no executor', async () => {
-  const humanRun = work('human', '吴浪本人推进', { accountableHumanId: wulang.humanId });
+  const humanRun = work('human', '张三本人推进', { accountableHumanId: zhangsan.humanId });
   const catRun = work('cat', '猫执行交付', { accountableHumanId: operator.humanId, assigned: true });
   const project = roadmap('roadmap_mixedaaa', '混合执行项目', [humanRun.workId, catRun.workId]);
   await act(async () =>
@@ -250,7 +250,7 @@ it('shows Human-run and Cat-run Tasks together instead of treating every unassig
       const labels = node.querySelectorAll(':scope > span');
       return `${labels.item(labels.length - 1).textContent}${node.querySelector(':scope > small')?.textContent}`;
     }),
-  ).toEqual(['You负责', '吴浪执行']);
+  ).toEqual(['You负责', '张三执行']);
   expect(people?.querySelector('[data-identity-kind="agent"]')?.textContent).toBe('小太阳 · 砚砚执行');
   expect(people?.textContent).not.toContain('由负责人推进或尚未分配');
 });
@@ -258,7 +258,7 @@ it('shows Human-run and Cat-run Tasks together instead of treating every unassig
 it('lets a Human switch from one person’s Project attention to every pending item', async () => {
   const unassigned = work('unassigned', '等待 You 指派', { unassigned: true });
   const returned = {
-    ...work('returned', '等待吴浪验收', { accountableHumanId: wulang.humanId }),
+    ...work('returned', '等待张三验收', { accountableHumanId: zhangsan.humanId }),
     lifecycle: 'result_ready' as const,
     status: 'result_ready' as const,
     history: [

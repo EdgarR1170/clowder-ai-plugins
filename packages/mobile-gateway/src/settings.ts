@@ -1,12 +1,19 @@
 import QRCode from 'qrcode';
-import { configuredPort, lanAddresses, macHostname, type GatewayHost, type GatewayStatus } from './gateway.js';
+import { configuredPort, configuredPublicHost, lanAddresses, macHostname, type GatewayHost, type GatewayStatus } from './gateway.js';
 import { DeviceRegistry, type DeviceRecord } from './pairing/devices.js';
+import { configuredRelay } from './relay/config.js';
+import { authorizedKeysLine, FORWARDER_PY, FORWARDER_SERVER_PATH, FORWARDER_SHA256, sniFor } from './relay/forwarder.js';
+import type { RelayView } from './relay/keeper.js';
+import { ensureRelayKey } from './relay/key.js';
+import { writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { ensureCertificate } from './tls/cert-store.js';
 
 export const SETTINGS_METHODS = {
   pair: 'mobile.pair',
   devices: 'mobile.devices',
   revoke: 'mobile.revoke',
+  relayKey: 'mobile.relayKey',
 } as const;
 
 const DEVICE_LIST_POLL_MS = 5 * 60_000;
@@ -15,6 +22,8 @@ export interface SettingsRuntime {
   /** The running gateway, when this settings call shares the started definition. */
   status(): GatewayStatus | null;
   deviceRevoked(deviceId: string): void;
+  /** The relay line's state; absent or null when it is off. */
+  relay?(): RelayView;
 }
 
 interface SettingsCall {
@@ -27,15 +36,16 @@ async function current(call?: SettingsCall): Promise<void> {
   await call?.assertCurrent?.();
 }
 
-export function pairUrl(input: { hostname: string; ip: string; port: number; fingerprint: string; code: string }): string {
-  const q = new URLSearchParams({
-    v: '1',
-    h: `${input.hostname}.local`,
-    ip: input.ip,
-    p: String(input.port),
-    fp: input.fingerprint,
-    c: input.code,
-  });
+/**
+ * The QR payload. Behind a tunnel (`publicHost`) the phone reaches the gateway only by that name, so the link
+ * carries it instead of the Mac's LAN name and address; the port and fingerprint stay for the LAN form's sake.
+ */
+export function pairUrl(
+  input: { port: number; fingerprint: string; code: string } & ({ publicHost: string } | { hostname: string; ip: string }),
+): string {
+  const where: Record<string, string> =
+    'publicHost' in input ? { pub: input.publicHost } : { h: `${input.hostname}.local`, ip: input.ip };
+  const q = new URLSearchParams({ v: '1', ...where, p: String(input.port), fp: input.fingerprint, c: input.code });
   return `catcafe://pair?${q.toString()}`;
 }
 
@@ -59,8 +69,29 @@ function gatewayRow(status: GatewayStatus | null, configuredError: string | null
   if (!status || status.state === 'stopped') return { key: 'gateway', label: '网关未启用', detail: '打开插件开关后，手机才能连上来。' };
   if (status.state === 'error') return { key: 'gateway', label: '网关没启动', detail: (status.message ?? '启动失败').slice(0, 500) };
   if (status.state === 'starting') return { key: 'gateway', label: '网关正在启动', detail: '' };
+  if (status.publicHost) return { key: 'gateway', label: '网关在运行', detail: `https://${status.publicHost}（经隧道，只听这台 Mac 的 ${status.port} 端口）` };
   const ip = lanAddresses()[0];
   return { key: 'gateway', label: '网关在运行', detail: ip ? `https://${ip}:${status.port}` : `端口 ${status.port}（没找到局域网地址）` };
+}
+
+/** The relay line, when it is switched on: whether phones can come in through it now, or why not. */
+export function relayRow(view: RelayView): SettingsRow | null {
+  if (!view) return null;
+  if ('error' in view) return { key: 'relay', label: '中转没开', detail: view.error };
+  if (view.state === 'stopped') return null;
+  if (view.state === 'connecting') return { key: 'relay', label: '中转正在连', detail: view.address };
+  if (view.state === 'up') {
+    return { key: 'relay', label: '中转已连上', detail: `手机可以经 ${view.address} 连回来${view.message ? `。${view.message}` : ''}` };
+  }
+  const retry = view.retryInSeconds !== null ? `，${view.retryInSeconds} 秒后再试` : '';
+  return { key: 'relay', label: '中转连不上', detail: `${view.message ?? '连接断了'}${retry}` };
+}
+
+function revokeConfirm(d: DeviceRecord, devices: readonly DeviceRecord[]): string {
+  const name = d.name.slice(0, 40);
+  if (d.platform === 'watchos') return `作废「${name}」的钥匙？要在 iPhone 上重新给手表配一次才能再连。`;
+  const watch = devices.some((w) => w.pairedBy === d.deviceId) ? '它配给手表的钥匙也一起作废。' : '';
+  return `作废「${name}」的钥匙？这台设备要重新扫码才能再连。${watch}`;
 }
 
 export function deviceRows(
@@ -68,15 +99,18 @@ export function deviceRows(
   status: GatewayStatus | null,
   configuredError: string | null,
   now: number,
+  relay: RelayView = null,
 ): { rows: SettingsRow[]; pollUntil: number } {
+  const relayLine = relayRow(relay);
   return {
     rows: [
       gatewayRow(status, configuredError),
+      ...(relayLine ? [relayLine] : []),
       ...devices.map((d) => ({
         key: d.deviceId,
         label: d.name.slice(0, 200),
         detail: `${d.platform === 'watchos' ? 'Apple Watch' : 'iPhone'} · ${when(d.lastSeenAt)}`,
-        actions: [{ action: 'revoke' as const, input: { deviceId: d.deviceId }, confirm: `作废「${d.name.slice(0, 40)}」的钥匙？这台设备要重新扫码才能再连。` }],
+        actions: [{ action: 'revoke' as const, input: { deviceId: d.deviceId }, confirm: revokeConfirm(d, devices) }],
       })),
     ],
     pollUntil: now + DEVICE_LIST_POLL_MS,
@@ -87,7 +121,10 @@ export function createSettings(host: GatewayHost, runtime: SettingsRuntime, now:
   const devices = new DeviceRegistry(host.storage, { now });
   const rows = async () => {
     const port = await configuredPort(host.config);
-    return { render: 'rows', data: deviceRows(await devices.list(), runtime.status(), 'error' in port ? port.error : null, now()) };
+    return {
+      render: 'rows',
+      data: deviceRows(await devices.list(), runtime.status(), 'error' in port ? port.error : null, now(), runtime.relay?.() ?? null),
+    };
   };
   return {
     actions: {
@@ -96,13 +133,16 @@ export function createSettings(host: GatewayHost, runtime: SettingsRuntime, now:
         const port = await configuredPort(host.config);
         // Shown as a readable line on the settings page (the Host renders by the returned `render`).
         if ('error' in port) return { render: 'text', data: port.error };
+        const publicHost = await configuredPublicHost(host.config);
+        if ('error' in publicHost) return { render: 'text', data: publicHost.error };
         const ip = lanAddresses()[0];
-        if (!ip) return { render: 'text', data: '这台 Mac 现在没有局域网地址，连上 Wi‑Fi 再试。' };
+        if (!publicHost.host && !ip) return { render: 'text', data: '这台 Mac 现在没有局域网地址，连上 Wi‑Fi 再试。' };
+        const where = publicHost.host ? { publicHost: publicHost.host } : { hostname: macHostname(), ip: ip ?? '' };
         const cert = await ensureCertificate(host.dataPath, { hostname: macHostname(), ipAddresses: lanAddresses() });
         const { code } = await devices.createPairCode();
         await current(call);
         const running = runtime.status();
-        const url = await QRCode.toDataURL(pairUrl({ hostname: macHostname(), ip, port: running?.port ?? port.port, fingerprint: cert.fingerprint, code }), {
+        const url = await QRCode.toDataURL(pairUrl({ ...where, port: running?.port ?? port.port, fingerprint: cert.fingerprint, code }), {
           width: 384,
           margin: 2,
         });
@@ -116,12 +156,48 @@ export function createSettings(host: GatewayHost, runtime: SettingsRuntime, now:
         await current(call);
         return rows();
       },
+      /**
+       * What the relay server needs, done once by someone with a full login there: the forwarder as a fixed file, and
+       * one authorized_keys line for this Mac's relay key that may start that file and nothing else. Only the public
+       * half of the key is shown; the private half never leaves the plugin's data folder.
+       */
+      [SETTINGS_METHODS.relayKey]: async (_params: unknown, _action?: unknown, call?: SettingsCall) => {
+        await current(call);
+        // The steps depend on the address and login, not on whether the switch is on yet.
+        const relay = await configuredRelay({ get: async (key) => (key === 'relayEnabled' ? true : host.config.get(key)) });
+        if ('error' in relay) return { render: 'text', data: relay.error };
+        if (!relay.relay) return { render: 'text', data: '先填「中转地址」和「中转登录」。' };
+        const key = await ensureRelayKey(host.dataPath);
+        const local = join(dirname(key.path), 'forwarder.py');
+        await writeFile(local, FORWARDER_PY, { mode: 0o644 });
+        await current(call);
+        const { port, host: relayHost } = relay.relay.address;
+        const login = relay.relay.ssh;
+        const dir = dirname(FORWARDER_SERVER_PATH);
+        return {
+          render: 'text',
+          data: [
+            `在中转服务器（${login}）上做一次，用你自己能登录的账号：`,
+            '',
+            `1. 装转发程序（属主 root，权限 644，别人改不了）：`,
+            `scp '${local}' ${login}:/tmp/catcafe-relay-forwarder.py`,
+            `ssh ${login} 'install -d -o root -g root -m 0755 ${dir} && install -o root -g root -m 0644 /tmp/catcafe-relay-forwarder.py ${FORWARDER_SERVER_PATH} && rm -f /tmp/catcafe-relay-forwarder.py && sha256sum ${FORWARDER_SERVER_PATH}'`,
+            `最后一行打印的值应当是 ${FORWARDER_SHA256}`,
+            '',
+            `2. 把下面这一行加到 ~/.ssh/authorized_keys 末尾（只加这一行，先备份，别的行不动）。这把钥匙只能启动上面那个程序：开不了终端，也开不了任何端口转发；删掉这一行就作废。`,
+            authorizedKeysLine(key.publicKey, port, sniFor(relayHost)),
+            '',
+            `3. 服务器防火墙放行 ${port}/tcp，再打开「开启中转」。`,
+            `撤销：删掉那一行钥匙，删掉 ${dir}，关掉 ${port} 端口。`,
+          ].join('\n'),
+        };
+      },
       [SETTINGS_METHODS.revoke]: async (params: unknown, _action?: unknown, call?: SettingsCall) => {
         await current(call);
         const input = (params as { input?: { deviceId?: unknown } } | null)?.input;
         const deviceId = typeof input?.deviceId === 'string' ? input.deviceId : null;
         if (!deviceId) throw new Error('缺少设备');
-        if (await devices.revoke(deviceId)) runtime.deviceRevoked(deviceId);
+        for (const id of await devices.revoke(deviceId)) runtime.deviceRevoked(id);
         return rows();
       },
     },

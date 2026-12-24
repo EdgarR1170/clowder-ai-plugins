@@ -12,11 +12,11 @@ import type {
 import { RoadmapWorkspace } from '../RoadmapWorkspace.js';
 
 const operator = { kind: 'human' as const, humanId: 'human_aaaaaaaa', displayName: 'You' };
-const wulang = { kind: 'human' as const, humanId: 'human_bbbbbbbb', displayName: '吴浪' };
+const zhangsan = { kind: 'human' as const, humanId: 'human_bbbbbbbb', displayName: '张三' };
 const at = '2026-10-18T08:00:00.000Z';
 const humans: CollectiveMemberDirectory['humans'] = [
   { ...operator, role: 'steward', avatarUrl: 'https://example.test/operator.png' },
-  { ...wulang, role: 'member' },
+  { ...zhangsan, role: 'member' },
 ];
 const cat: CollectiveParticipant = {
   serviceInstanceId: 'svc_aaaaaaaa',
@@ -49,7 +49,7 @@ function makeWork(
   const status = options.status ?? (options.unassigned ? 'unassigned' : 'ready');
   const lifecycle: CollectiveWorkProjection['lifecycle'] =
     status === 'blocked' || status === 'unassigned' || status === 'ready' ? 'committed' : status;
-  const actor = options.accountableHumanId === wulang.humanId ? wulang : operator;
+  const actor = options.accountableHumanId === zhangsan.humanId ? zhangsan : operator;
   return {
     v: 1,
     serviceInstanceId: 'svc_aaaaaaaa',
@@ -141,7 +141,7 @@ function baseProps() {
     currentHumanId: operator.humanId,
     humans,
     participants: [cat],
-    humanNames: { [operator.humanId]: operator.displayName, [wulang.humanId]: wulang.displayName },
+    humanNames: { [operator.humanId]: operator.displayName, [zhangsan.humanId]: zhangsan.displayName },
     onSetDependencies: vi.fn(),
     onSetStatus: vi.fn(),
     onCreateProject: vi.fn(async () => undefined),
@@ -214,13 +214,13 @@ it('filters the Project list with truthful counts, owner selection, and a folded
     assigned: true,
   });
   const blockedTask = makeWork('blocked', '接通发布入口', {
-    accountableHumanId: wulang.humanId,
+    accountableHumanId: zhangsan.humanId,
     status: 'blocked',
     dependencies: [activeTask.workId],
   });
   const doneTask = makeWork('done', '归档旧版本', { status: 'completed' });
   const active = makeRoadmap('active', '当前项目', [activeTask.workId]);
-  const blocked = makeRoadmap('blocked', '受阻项目', [blockedTask.workId], { owner: wulang.humanId });
+  const blocked = makeRoadmap('blocked', '受阻项目', [blockedTask.workId], { owner: zhangsan.humanId });
   const completed = makeRoadmap('done', '已完成项目', [doneTask.workId], { status: 'completed' });
   await act(async () =>
     root.render(
@@ -248,7 +248,7 @@ it('filters the Project list with truthful counts, owner selection, and a folded
   expect(container.textContent).toContain(blocked.title);
 
   await clickButton('进行中 2');
-  await select('按负责人筛选', wulang.humanId);
+  await select('按负责人筛选', zhangsan.humanId);
   expect(container.querySelectorAll('[data-project-id]')).toHaveLength(1);
   expect(container.textContent).toContain(blocked.title);
 
@@ -305,12 +305,12 @@ it('makes board filters, identity chips, and inline responsibility operate on ca
   const responsibility = inline?.querySelector<HTMLSelectElement>('select');
   await act(async () => {
     if (!responsibility) return;
-    responsibility.value = wulang.humanId;
+    responsibility.value = zhangsan.humanId;
     responsibility.dispatchEvent(new Event('change', { bubbles: true }));
   });
   const send = [...(inline?.querySelectorAll('button') ?? [])].find((button) => button.textContent === '指定');
   await act(async () => send?.click());
-  expect(props.onRequestWorkAccountability).toHaveBeenCalledWith(project, prerequisite, wulang.humanId);
+  expect(props.onRequestWorkAccountability).toHaveBeenCalledWith(project, prerequisite, zhangsan.humanId);
 
   await clickButton('被阻塞 1');
   expect(container.querySelectorAll('[data-roadmap-work-id]')).toHaveLength(1);

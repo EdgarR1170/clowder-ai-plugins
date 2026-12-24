@@ -218,12 +218,4 @@ export class SettingsController {
     }
     await this.commitUpdate(retry.field, retry.value, this.state.page);
   }
-
-  async resetPosition() {
-    if (this.state.saving) return;
-    try {
-      await this.client.resetPosition();
-      this.publish({ notice: { kind: 'position_reset' } });
-    } catch { this.publish({ notice: { kind: 'position_reset_failed' } }); }
-  }
 }

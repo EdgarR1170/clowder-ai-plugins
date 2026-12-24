@@ -1,16 +1,7 @@
 import { SettingsController } from './settings-controller.mjs';
-import { LIVING_SKIN } from './pet-motion-assets.mjs';
 
-const skinLabels = {
-  'xianxian-codex': '宪宪 v1',
-  'yanyan-codex': '砚砚 v1',
-  'ragdoll-v1': '布偶猫',
-  'yarn-ball': '猫猫球',
-  [LIVING_SKIN]: '宪宪（活猫）',
-};
 const fieldLabels = {
   dutyCatProfileId: '陪伴者',
-  skin: '外观',
   ballSize: '大小',
   behaviorEnabled: '自主活动',
   proactivePolicy: '主动提示',
@@ -20,11 +11,9 @@ const fieldLabels = {
 };
 
 export class SettingsView {
-  constructor({ document, client, close, callActive, onValues, livingBody = false,
+  constructor({ document, client, close, callActive, onValues,
     expectHostStop = () => false, settleExpectedHostStop = async () => {}, layoutChanged = () => {} }) {
     this.document = document;
-    // Only a package on the livingBody contract line offers the living cat; on any other line the option stays hidden.
-    this.livingBody = livingBody === true;
     this.$ = id => document.getElementById(id);
     this.close = close;
     this.callActive = callActive;
@@ -46,7 +35,6 @@ export class SettingsView {
       else this.controller.navigate('main');
     };
     this.$('settings-partner-open').onclick = () => this.controller.navigate('partner');
-    this.$('settings-look-open').onclick = () => this.controller.navigate('look');
     this.$('settings-behavior').onclick = () => void this.controller.requestUpdate(
       'behaviorEnabled', !this.controller.state.values?.behaviorEnabled,
     );
@@ -92,11 +80,6 @@ export class SettingsView {
     size.oninput = () => { if (this.sizeGesture) this.sizeGesture.moved = true; };
     size.onpointerup = () => this.endSizeGesture(true);
     size.onpointercancel = size.onlostpointercapture = size.onblur = () => this.endSizeGesture(false);
-    for (const id of Object.keys(skinLabels)) {
-      this.$(`settings-skin-${id}`).onclick = () => void this.controller.requestUpdate('skin', id);
-    }
-    this.$(`settings-skin-${LIVING_SKIN}`).hidden = !this.livingBody;
-    this.$('settings-reset').onclick = () => void this.controller.resetPosition();
     this.$('settings-disable-open').onclick = () => this.controller.requestDisable();
     this.$('settings-confirm-cancel').onclick = () => this.controller.navigate(
       this.controller.state.confirmation?.returnPage ?? 'main',
@@ -192,23 +175,18 @@ export class SettingsView {
     this.$('settings-partner-value').textContent = selected
       ? `${selected.displayName}${selected.available ? '' : ' · 暂不可用'}`
       : '已保存的陪伴者 · 暂不可用 · 请重新选择';
-    this.$('settings-look-value').textContent = skinLabels[values.skin] ?? values.skin;
     this.setToggle('settings-behavior', values.behaviorEnabled);
     this.setToggle('settings-proactive', values.proactivePolicy === 'quiet-badge');
     this.setToggle('settings-app-assist', values.appAssistEnabled);
     this.setToggle('settings-documents', values.householdReadsAllowed);
     this.renderSize(values);
     this.renderTone(values);
-    for (const id of Object.keys(skinLabels)) {
-      this.$(`settings-skin-${id}`).dataset.selected = String(values.skin === id);
-    }
     this.renderRoster(state);
     this.onValues(values, state);
   }
 
   savedValue(field, state) {
     const value = state.values?.[field];
-    if (field === 'skin') return skinLabels[value] ?? value;
     if (field === 'dutyCatProfileId')
       return state.companions?.find(item => item.catProfileId === value)?.displayName ?? '已保存的陪伴者';
     if (field === 'behaviorEnabled' || field === 'householdReadsAllowed' || field === 'appAssistEnabled')
@@ -220,8 +198,6 @@ export class SettingsView {
 
   noticeText(notice, state) {
     if (!notice) return '';
-    if (notice.kind === 'position_reset') return '已回到默认位置';
-    if (notice.kind === 'position_reset_failed') return '还没能回到默认位置 · 请重试';
     if (notice.kind === 'disable_failed') return '桌面猫猫球还没有停用 · 请重试';
     const label = fieldLabels[notice.field] ?? '设置';
     const stopped = notice.callStopped ? '通话已结束，' : '';
@@ -241,12 +217,12 @@ export class SettingsView {
   }
 
   renderSettlement(state) {
-    for (const id of ['settings-partner-open', 'settings-look-open', 'settings-behavior',
+    for (const id of ['settings-partner-open', 'settings-behavior',
       'settings-proactive', 'settings-app-assist', 'settings-documents', 'settings-tone-field', 'settings-size-field'])
       delete this.$(id).dataset.settlement;
     if (state.notice?.kind !== 'unconfirmed') return;
     const ids = {
-      dutyCatProfileId: 'settings-partner-open', skin: 'settings-look-open',
+      dutyCatProfileId: 'settings-partner-open',
       behaviorEnabled: 'settings-behavior', proactivePolicy: 'settings-proactive',
       appAssistEnabled: 'settings-app-assist',
       householdReadsAllowed: 'settings-documents', personaTone: 'settings-tone-field',
@@ -255,7 +231,6 @@ export class SettingsView {
     const id = ids[state.notice.field];
     if (id) this.$(id).dataset.settlement = 'unconfirmed';
     if (state.notice.field === 'dutyCatProfileId') this.$('settings-partner-value').textContent = '未确认';
-    if (state.notice.field === 'skin') this.$('settings-look-value').textContent = '未确认';
   }
 
   renderConfirmation(state) {
@@ -283,13 +258,12 @@ export class SettingsView {
     const disabled = state.phase === 'disabled';
     const requestedPage = disabled ? 'disabled' : unavailable ? 'unavailable' : state.page;
     const page = requestedPage === 'disable' ? 'confirm' : requestedPage;
-    for (const name of ['main', 'partner', 'look', 'confirm', 'unavailable', 'disabled']) {
+    for (const name of ['main', 'partner', 'confirm', 'unavailable', 'disabled']) {
       this.$(`settings-page-${name}`).hidden = name !== page;
     }
     this.$('settings-loading').hidden = state.phase !== 'loading';
     this.$('settings-title').textContent = page === 'partner' ? '陪伴者'
-      : page === 'look' ? '外观'
-        : ['confirm', 'disable'].includes(page) ? '' : '设置';
+      : ['confirm', 'disable'].includes(page) ? '' : '设置';
     this.$('settings-unavailable-copy').textContent = state.reason === 'host_upgrade_required'
       ? '这个 Host 版本还不支持猫旁设置。原来的设置入口会继续保留。'
       : '设置暂时读不到，请稍后重试。';

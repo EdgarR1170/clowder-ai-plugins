@@ -20,6 +20,22 @@ preserves an existing `latest`. Registry processing can delay visibility: an
 accepted upload, a staged version or a temporary 404 requires observation rather
 than another upload. No version bump or tag promotion is a recovery step.
 
+## The repository name is part of the authorization
+
+npm matches a Trusted Publisher by repository name and workflow filename. On
+2026-12-23 the same package and workflow exchanged successfully (HTTP 201)
+under the former name `zts212653/clowder-ai-plugins` and was rejected (HTTP
+404) once the repository had been renamed. Renaming the repository, moving it to
+an organization or renaming `contract-ci.yml` therefore needs every package's
+Trusted Publisher replaced in the same window. Revoke the entries for the former
+name: whoever owns that name next would otherwise match them.
+
+Versions published before the rename keep the former name in `package.json`,
+provenance and the catalog, because their archives are immutable. A package takes
+`https://github.com/zts212653/cat-cafe-plugins.git` as its `repository.url` with
+its next version. `publication:check` fails the PR when a new version misses it;
+npm would otherwise refuse the provenance while publishing from main.
+
 ## Prepare a new public package before merge
 
 The required PR check runs `pnpm publication:check -- --base-sha <base-sha>`.
@@ -37,14 +53,14 @@ For each new package, add one record to `catalog/publication-readiness.json`:
   "firstPublication": {
     "version": "0.1.0-alpha.1",
     "integrity": "sha512-<exact registry integrity>",
-    "evidenceRef": "https://github.com/zts212653/clowder-ai-plugins/actions/runs/123"
+    "evidenceRef": "https://github.com/zts212653/cat-cafe-plugins/actions/runs/123"
   },
   "trustedPublisher": {
-    "repository": "zts212653/clowder-ai-plugins",
+    "repository": "zts212653/cat-cafe-plugins",
     "workflow": "contract-ci.yml",
     "environment": null,
     "permissions": ["createPackage", "createStagedPackage"],
-    "evidenceRef": "https://github.com/zts212653/clowder-ai-plugins/actions/runs/124"
+    "evidenceRef": "https://github.com/zts212653/cat-cafe-plugins/actions/runs/124"
   }
 }
 ```
@@ -62,7 +78,7 @@ For an authorized first publication, prepare the reviewed canonical archive on
 the selected source branch using the same workflow identity:
 
 ```sh
-gh workflow run contract-ci.yml --repo zts212653/clowder-ai-plugins \
+gh workflow run contract-ci.yml --repo zts212653/cat-cafe-plugins \
   --ref <reviewed-source-branch> \
   -f package_directory=packages/example \
   -f expected_integrity='sha512-<reviewed archive integrity>'

@@ -3,13 +3,15 @@ version: 0.1.0-alpha.0
 contractVersion: 0.1.0
 name: 手机网关
 description:
-  default: 让配对过的猫咖手机和手表 App 在同一个 Wi‑Fi 里连回这台 Mac：看指挥线、读对话、说话、停止。
+  default: 让配对过的猫咖手机和手表 App 连回这台 Mac：看指挥线、读对话、说话、停止。同一个 Wi‑Fi 里直接连；接上 Cloudflare 隧道后出门也能连。
   translations:
-    en: Lets the paired Cat Café phone and watch apps reach this Mac on the same Wi-Fi to see the lead conversations, read conversations, talk and stop a run.
+    en: Lets the paired Cat Café phone and watch apps reach this Mac to see the lead conversations, read conversations, talk and stop a run. On the same Wi-Fi they connect directly; behind a Cloudflare tunnel they connect from anywhere.
 icon: { type: svg, src: assets/icon.svg }
 steps:
   - text: 打开插件开关，网关会在这台 Mac 的局域网端口上开一个只给配对设备用的 HTTPS 入口。
+  - text: 出门也要用的话，把 Cloudflare 隧道接到这个端口，在「外网地址」填隧道给网关的域名，再重新配对。
   - text: 点「配对手机」生成二维码，用手机 App 扫码。二维码 5 分钟内有效，只能用一次。
+  - text: 想多一条出门线路（比如人在国内时更快），填「中转地址」和「中转登录」，点「中转钥匙」把那一行加到服务器上，再打开「开启中转」。
   - text: 手机丢了或不用了，在「已配对的设备」里作废那台设备的钥匙。
 configuration:
   - key: port
@@ -18,6 +20,42 @@ configuration:
     required: false
     default: 48124
     description: 手机连进来的端口。不能用 3001、3002 和 Redis 的端口；改了以后要重新配对。
+  - key: publicAddress
+    label: 外网地址
+    kind: string
+    required: false
+    description: Cloudflare 隧道给网关的域名（例如 mobile.example.com）。填了以后网关只听这台 Mac 本机，手机和手表经隧道连回来，出门也能用；留空只在同一个 Wi‑Fi 里能连。改了要重新配对。
+  - key: relayEnabled
+    label: 开启中转
+    kind: boolean
+    required: false
+    default: false
+    description: 另一条出门的线路，手机在设置的「线路」里可以选走它还是走 Cloudflare。关掉就断开，服务器上的转发程序随之退出。
+  - key: relayAddress
+    label: 中转地址
+    kind: string
+    required: false
+    description: 有公网地址的中转服务器，填「地址:端口」，例如 203.0.113.10:9443（端口在 1024–65535 之间，服务器防火墙和安全组要放行）。填域名时，服务器只放行按这个域名来的连接。服务器只转发加密的字节，看不到内容。
+  - key: relayLogin
+    label: 中转登录
+    kind: string
+    required: false
+    description: 这台 Mac 登录中转服务器用的账号，例如 root@203.0.113.10。网关用自己的专用钥匙登录，不用你的；先点「中转钥匙」，把显示的那一行加到服务器上。
+  - key: relayLabel
+    label: 中转线路的名字
+    kind: string
+    required: false
+    description: 手机「线路」里这条线叫什么，最多 12 个字，例如服务器所在的云。留空叫「中转」。
+  - key: relayKey
+    label: 中转钥匙
+    kind: operation
+    required: false
+    actions:
+      - id: show
+        label: 显示要加到服务器上的那一行
+        render: button
+        resultRender: text
+        action: { method: mobile.relayKey }
   - key: ownerName
     label: 你的称呼
     kind: string

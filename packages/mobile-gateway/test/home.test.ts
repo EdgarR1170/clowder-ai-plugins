@@ -143,7 +143,7 @@ test('「首页」 pins to home and 「指挥」 leads, switched from the phone'
 
   await t.test('PUT is one atomic toggle by name on the host, never a read-then-write of the label set: other labels survive; the star unfolds at once; PUT off undoes it', async () => {
     const sse = events(g.port, g.key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
     // A label the desktop added that the gateway has not seen: it survives, the gateway never writes the whole set.
     g.upstream.state.labels!.push(label('lbl_demo_fresh', '示例：刚加的'));
     g.thread(PLAIN).labels = [WORK, 'lbl_demo_fresh'];
@@ -177,7 +177,7 @@ test('「首页」 pins to home and 「指挥」 leads, switched from the phone'
 
   await t.test('a pin answers with the version of its write: above every home built before it, below every home built after', async () => {
     const sse = events(g.port, g.key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
     const before = await g.home();
     const on = await g.put(PLAIN, { onHome: true });
     assert.ok(on.version! > before.version, `${on.version} > ${before.version}`);
@@ -225,7 +225,7 @@ test('「首页」 pins to home and 「指挥」 leads, switched from the phone'
     const slot = (home: any) => home.talking.find((c: any) => c.id === TAGGED_LEARN);
     assert.equal(slot(await g.home()).presentation, 'plain');
     const sse = events(g.port, g.key);
-    await new Promise((r) => setTimeout(r, 50));
+    await sse.opened;
     g.upstream.state.messages.get(TAGGED_LEARN)!.push(msg(TAGGED_LEARN, 'opus55', Date.now(), { content: '示例：这件事我来跟' }));
     g.upstream.io.to(`thread:${TAGGED_LEARN}`).emit('thread_message_appended', { threadId: TAGGED_LEARN });
     await sse.waitFor((e) => e.event === 'home' && slot(e.data)?.presentation === 'lead');
@@ -415,7 +415,7 @@ test('review r8: a pin answers at once while the labels read after it hangs; hom
   t.after(g.close);
   await g.home();
   const sse = events(g.port, g.key);
-  await new Promise((r) => setTimeout(r, 50));
+  await sse.opened;
   const hold = holdFirstLabelsRead(g);
   const startedAt = Date.now();
   const on = await g.put(LEARN, { onHome: true });

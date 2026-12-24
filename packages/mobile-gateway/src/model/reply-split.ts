@@ -221,19 +221,23 @@ function textRun(content: string, run: Run): TextRun | undefined {
   return { id: run.id, text: content.slice(start, run.end), start, end: run.end };
 }
 
-function joinAnswers(content: string, answers: readonly TextRun[]): string {
+export interface BodySpan { start: number; end: number; source: number }
+export interface ReplyPositions { final: BodySpan[]; earlier: number[] }
+
+function joinAnswers(content: string, answers: readonly TextRun[], positions?: ReplyPositions): string {
   let text = '';
   answers.forEach((answer, i) => {
     if (i > 0) {
       const between = content.slice(answers[i - 1]!.end, answer.start);
       text += /^\n{1,2}$/.test(between) ? between : '\n\n';
     }
+    positions?.final.push({ start: text.length, end: text.length + answer.text.length, source: answer.start });
     text += answer.text;
   });
   return text;
 }
 
-export function splitReply(m: SplitInput, threadId: string): ReplySplit | null {
+export function splitReply(m: SplitInput, threadId: string, positions?: ReplyPositions): ReplySplit | null {
   const layout = eligibleLayout(m, threadId);
   if (!layout) return null;
   const content = m.content ?? '';
@@ -264,5 +268,6 @@ export function splitReply(m: SplitInput, threadId: string): ReplySplit | null {
   }
   // Last, as in the web: the digest is only computed for a layout every other check admits.
   if (createHash('sha256').update(content, 'utf8').digest('hex') !== layout.contentRevision.sha256) return null;
-  return { text: joinAnswers(content, answers), earlier: earlier.map((e) => ({ text: e.text })) };
+  positions?.earlier.push(...earlier.map(row => row.start));
+  return { text: joinAnswers(content, answers, positions), earlier: earlier.map((e) => ({ text: e.text })) };
 }

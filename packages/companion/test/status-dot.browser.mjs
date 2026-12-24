@@ -35,7 +35,7 @@ after(async () => {
 async function openRenderer(reducedMotion = 'no-preference') {
   const page = await browser.newPage({ viewport: { width: 600, height: 800 } });
   if (reducedMotion === 'reduce') await page.emulateMedia({ reducedMotion });
-  await page.goto(`${origin}/index.html?skin=xianxian-codex&pending=1&autoTranscript=1`);
+  await page.goto(`${origin}/index.html?cat=absent&pending=1&autoTranscript=1`);
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => {
     const bridge = window.clowderCompanion;

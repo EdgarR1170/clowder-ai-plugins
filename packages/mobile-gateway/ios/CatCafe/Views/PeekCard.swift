@@ -1,8 +1,7 @@
 import CatCafeKit
 import SwiftUI
 
-/// What a peek card shows and what it can do. Built from a home row, a waiting item, a star or a
-/// moon; the same card everywhere (list and sky), like the desktop's.
+/// What a peek card shows and what it can do. Built from a home row, a star, a moon or the sky's list; the same card everywhere (list and sky), like the desktop's.
 struct Peek: Identifiable, Equatable {
     let id = UUID()
     var cat: CatRef?
@@ -19,8 +18,8 @@ struct Peek: Identifiable, Equatable {
     var asked: String?
     var after: String?
     var status: String?
-    /// The waiting items 先不看 puts off for three days and 忽略 closes; empty: the card only closes or opens.
-    var snooze: [WaitingItem] = []
+    /// What waits for him here, shown on the card and answered by it; nil: the card only closes or opens.
+    var waiting: WaitingItem?
     var conversationId: String
     var conversationTitle: String
     var focusMessageId: String?
@@ -44,7 +43,7 @@ extension Peek {
             self.init(cat: first.cat ?? conversation.cat, title: star.name, since: TimeText.ago(first.at, nowMs: nowMs), mention: first.text,
                       ask: Self.askLine(first), asked: TimeText.agoPhrase(first.at, nowMs: nowMs), after: Self.afterLine(first.after, nowMs: nowMs),
                       status: Self.statusLine(star.note?.text, beside: first.text),
-                      snooze: [first], conversationId: star.id, conversationTitle: conversation.title, focusMessageId: first.messageId,
+                      waiting: first, conversationId: star.id, conversationTitle: conversation.title, focusMessageId: first.messageId,
                       homePinned: star.homePinned, moreWaiting: waiting.count - 1, starId: star.id)
         } else {
             let latest = star.note?.text ?? (conversation.cat.map { "\($0.name) · " } ?? "") + conversation.status.displayText
@@ -54,13 +53,13 @@ extension Peek {
         }
     }
 
-    /// One waiting item from the merged card: Not now puts off just this one.
+    /// One waiting item from the sky.
     init(item: WaitingItem, home: HomeResponse, nowMs: EpochMs) {
         let star = home.stars.first { $0.id == item.conversationId }
         self.init(cat: item.cat, title: item.conversationName, since: TimeText.ago(item.at, nowMs: nowMs), mention: item.text,
                   ask: Self.askLine(item), asked: TimeText.agoPhrase(item.at, nowMs: nowMs), after: Self.afterLine(item.after, nowMs: nowMs),
                   status: Self.statusLine(star?.note?.text, beside: item.text),
-                  snooze: [item], conversationId: item.conversationId, conversationTitle: star?.conversation.title ?? item.conversationName,
+                  waiting: item, conversationId: item.conversationId, conversationTitle: star?.conversation.title ?? item.conversationName,
                   focusMessageId: item.messageId, homePinned: star?.homePinned, starId: star?.id)
     }
 
@@ -88,31 +87,25 @@ extension Peek {
     }
 }
 
-/// The dimmed layer and the card. Swipe left = 先不看 (or close), right or tap = open; on a waiting
-/// card, 忽略 between them closes it for good, with a reason or without.
+/// The dimmed layer and the card. Swipe left = 先不看 (or close), right or tap = open; on a waiting card,
+/// 忽略 and, for an @, 处理了 between them close it, as they do in the mailbox. A notice says how it came out,
+/// with the way back.
 struct PeekOverlay: View {
+    @Environment(AppModel.self) private var app
     let peek: Peek
     var night = false
     /// The card sits lower when a sky star is lifted above it.
     var lowered = false
     var onClose: () -> Void
-    var onNotNow: (Peek) -> Void
-    var onIgnore: (Peek, String?) -> Void
+    var onAnswer: (WaitingItem, AskAnswer) -> Void
     var onOpen: (Peek) -> Void
     var onPin: (Peek, Bool) -> Void
-    /// 不用我做 on a cat's @: it moves to 「猫说不用你做的」.
-    var onNotNeeded: (WaitingItem) -> Void = { _ in }
-    /// A reason written for 忽略 that did not go through: the card opens with it again.
-    var draftReason: String?
-
+    var onSetGeneral: ((Peek) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dx: CGFloat = 0
     @State private var shown = false
     @State private var leaving: HorizontalEdge?
     @State private var done = false
-    @State private var ignoring = false
-    @State private var reason = ""
-    @FocusState private var reasonFocused: Bool
 
     private static let decide: CGFloat = 80
 
@@ -134,10 +127,6 @@ struct PeekOverlay: View {
         }
         .onAppear {
             withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) { shown = true }
-            if let draftReason, !draftReason.isEmpty {
-                reason = draftReason
-                ignoring = true
-            }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: abs(dx) > Self.decide)
     }
@@ -161,7 +150,7 @@ struct PeekOverlay: View {
     private var ink: Color { night ? Color(hex: 0xFAF9F5) : Palette.ink }
     private var secondary: Color { night ? Color(hex: 0xA09D96) : Palette.faint }
     private var openColor: Color { night ? Color(hex: 0xE39A7E) : Palette.primary }
-    private var leftLabel: String { peek.snooze.isEmpty ? String(localized: "关闭") : String(localized: "先不看") }
+    private var leftLabel: String { app.todo.t(peek.waiting == nil ? "homeConstellationCopy.peek.close" : "homeConstellationCopy.peek.notNow") }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -170,7 +159,6 @@ struct PeekOverlay: View {
                 .contentShape(Rectangle())
                 .onTapGesture { dismiss(.trailing) }
             context
-            if ignoring { ignorePanel.padding(.top, 10) }
             footer.padding(.top, 10)
         }
         .padding(.top, 12)
@@ -183,9 +171,8 @@ struct PeekOverlay: View {
         // move falls through to the tap and the buttons.
         .highPriorityGesture(
             DragGesture(minimumDistance: 10)
-                .onChanged { if !ignoring { dx = $0.translation.width } }
+                .onChanged { dx = $0.translation.width }
                 .onEnded { value in
-                    guard !ignoring else { return } // writing a reason: a stray swipe decides nothing
                     let d = value.translation.width
                     if d < -Self.decide { dismiss(.leading) } else if d > Self.decide { dismiss(.trailing) } else {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dx = 0 }
@@ -209,9 +196,15 @@ struct PeekOverlay: View {
             }
             if let pinned = peek.homePinned {
                 Menu {
-                    Button(pinned ? LocalizedStringKey("取消固定") : LocalizedStringKey("固定到首页"), systemImage: pinned ? "pin.slash" : "pin") {
+                    Button(app.todo.t(pinned ? "homeConstellationCopy.unpin" : "homeConstellationCopy.pin"), systemImage: pinned ? "pin.slash" : "pin") {
                         onPin(peek, !pinned)
                         dismiss(nil)
+                    }
+                    if let onSetGeneral {
+                        Button("设为「总」", systemImage: "star") {
+                            onSetGeneral(peek)
+                            dismiss(nil)
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -259,7 +252,7 @@ struct PeekOverlay: View {
         // Over the body, not in it: the body reads as one element, and a button in it could not be found.
         .overlay(alignment: .topTrailing) {
             if correctable {
-                Button("不用我做", action: notNeeded)
+                Button(app.todo.t("homeConstellationCopy.peek.notNeeded")) { answer(.notForMe) }
                     .font(.system(size: 12))
                     .foregroundStyle(secondary)
                     .buttonStyle(.plain)
@@ -267,14 +260,13 @@ struct PeekOverlay: View {
                     .frame(minHeight: 28)
                     .contentShape(Rectangle())
                     .offset(x: 6, y: -6)
-                    .accessibilityHint("小猫判错了：这件移到「猫说不用你做的」")
                     .accessibilityIdentifier("peekNotForMe")
             }
         }
     }
 
     /// A cat's @ shown with when it asked: he can say it asks nothing of him. Not an approval.
-    private var correctable: Bool { peek.asked != nil && peek.snooze.first?.correctable == true }
+    private var correctable: Bool { peek.asked != nil && peek.waiting?.isMention == true }
 
     /// What came after the @ and where the conversation stands now, under a hairline.
     @ViewBuilder private var context: some View {
@@ -298,61 +290,20 @@ struct PeekOverlay: View {
         }
     }
 
-    /// 忽略's reason, written or not, and its confirmation.
-    private var ignorePanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("附一句理由（可不填，忽略后不再提醒）", text: $reason, axis: .vertical)
-                .lineLimit(1...3)
-                .font(.system(size: 13))
-                .foregroundStyle(ink)
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 8).strokeBorder(divider))
-                .focused($reasonFocused)
-                .submitLabel(.done)
-                .onSubmit(ignore)
-                .accessibilityLabel("理由（可选）")
-                .accessibilityIdentifier("peekIgnoreReason")
-            HStack(spacing: 16) {
-                Spacer()
-                Button("取消") {
-                    reasonFocused = false
-                    reason = ""
-                    withAnimation(.easeOut(duration: 0.15)) { ignoring = false }
-                }
-                .foregroundStyle(secondary)
-                .accessibilityIdentifier("peekIgnoreCancel")
-                Button("确认忽略", action: ignore)
-                    .foregroundStyle(openColor)
-                    .fontWeight(.medium)
-                    .accessibilityIdentifier("peekIgnoreConfirm")
-            }
-            .font(.system(size: 13))
-            .buttonStyle(.plain)
-        }
-    }
-
     private var divider: Color { night ? Color(hex: 0x3A3833) : Palette.hairline }
 
     private var footer: some View {
         HStack(spacing: 0) {
-            Button("← " + leftLabel) { dismiss(.leading) }
+            Button(leftLabel) { dismiss(.leading) }
                 .foregroundStyle(secondary)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("peekNotNow")
-            if !peek.snooze.isEmpty {
-                Rectangle().fill(divider).frame(width: 1, height: 18)
-                Button("忽略") {
-                    withAnimation(.easeOut(duration: 0.15)) { ignoring = true }
-                    reasonFocused = true
-                }
-                .foregroundStyle(ignoring ? ink : secondary)
-                .frame(maxWidth: .infinity)
-                .disabled(ignoring)
-                .accessibilityHint("关掉这件，以后不再提醒；理由可写可不写")
-                .accessibilityIdentifier("peekIgnore")
+            if let waiting = peek.waiting {
+                answerButton(.ignore, "homeConstellationCopy.peek.ignore", id: "peekIgnore")
+                if waiting.isMention { answerButton(.done, "homeConstellationCopy.peek.done", id: "peekDone") }
             }
             Rectangle().fill(divider).frame(width: 1, height: 18)
-            Button("打开 →") { dismiss(.trailing) }
+            Button(app.todo.t("homeConstellationCopy.peek.open")) { dismiss(.trailing) }
                 .foregroundStyle(openColor)
                 .fontWeight(.medium)
                 .frame(maxWidth: .infinity)
@@ -362,6 +313,14 @@ struct PeekOverlay: View {
         .buttonStyle(.plain)
         .padding(.vertical, 10)
         .overlay(alignment: .top) { Rectangle().fill(night ? Color(hex: 0x2E2C28) : Palette.surface3).frame(height: 1).padding(.horizontal, -14) }
+    }
+
+    @ViewBuilder private func answerButton(_ given: AskAnswer, _ copyKey: String, id: String) -> some View {
+        Rectangle().fill(divider).frame(width: 1, height: 18)
+        Button(app.todo.t(copyKey)) { answer(given) }
+            .foregroundStyle(secondary)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier(id)
     }
 
     /// The colour wash and stamp that say which way a swipe will go.
@@ -391,25 +350,12 @@ struct PeekOverlay: View {
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(color, lineWidth: 2))
     }
 
-    /// 忽略: the card goes, and the items are closed for good with the reason, when one was written.
-    private func ignore() {
-        guard !done else { return }
-        done = true
-        reasonFocused = false
-        let written = reason.trimmingCharacters(in: .whitespacesAndNewlines)
-        withAnimation(reduceMotion ? nil : .easeIn(duration: 0.18)) { shown = false }
-        let peek = peek
-        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.18)) {
-            onIgnore(peek, written.isEmpty ? nil : written)
-        }
-    }
-
-    /// 不用我做: the card goes, and the @ moves to 「猫说不用你做的」.
-    private func notNeeded() {
-        guard !done, let item = peek.snooze.first else { return }
+    /// The card goes, and what it showed is answered.
+    private func answer(_ given: AskAnswer) {
+        guard !done, let item = peek.waiting else { return }
         done = true
         withAnimation(reduceMotion ? nil : .easeIn(duration: 0.18)) { shown = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.18)) { onNotNeeded(item) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.18)) { onAnswer(item, given) }
     }
 
     /// Leading = Not now (or close), trailing = open, nil = close without deciding.
@@ -422,7 +368,8 @@ struct PeekOverlay: View {
         let peek = peek
         DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.22)) {
             switch edge {
-            case .leading?: peek.snooze.isEmpty ? onClose() : onNotNow(peek)
+            case .leading?:
+                if let item = peek.waiting { onAnswer(item, .notNow) } else { onClose() }
             case .trailing?: onOpen(peek)
             case nil: onClose()
             }

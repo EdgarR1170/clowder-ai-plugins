@@ -36,7 +36,6 @@ function fixture(overrides = {}) {
       return { kind: 'settings-update', field, outcome: 'saved', callStatus: 'unchanged',
         applies: field === 'personaTone' ? 'next_call' : 'now' };
     },
-    resetPosition: async () => { calls.push(['reset']); return { kind: 'ok' }; },
     disableCompanion: async () => { calls.push(['disable']); return { kind: 'companion-lifecycle', action: 'disable', outcome: 'disabled' }; },
     ...overrides,
   };
@@ -123,11 +122,11 @@ test('unknown settlement is resolved by readback and never automatically replays
     readSettings: async () => { f.calls.push(['read']); return current; },
   });
   await f.controller.load();
-  await f.controller.requestUpdate('skin', 'yanyan-codex');
+  await f.controller.requestUpdate('proactivePolicy', 'ambient');
   assert.equal(f.calls.filter(([kind]) => kind === 'update').length, 1);
-  assert.equal(f.controller.state.values.skin, 'yanyan-codex');
+  assert.equal(f.controller.state.values.proactivePolicy, 'ambient');
   assert.deepEqual(f.controller.state.notice, {
-    kind: 'reconciled_saved', field: 'skin', callStopped: false,
+    kind: 'reconciled_saved', field: 'proactivePolicy', callStopped: false,
   });
 });
 
@@ -160,10 +159,10 @@ test('a lost update reply uses canonical readback instead of staying falsely unc
     readSettings: async () => { f.calls.push(['read']); return current; },
   });
   await f.controller.load();
-  await f.controller.requestUpdate('skin', 'yanyan-codex');
-  assert.equal(f.controller.state.values.skin, 'yanyan-codex');
+  await f.controller.requestUpdate('proactivePolicy', 'ambient');
+  assert.equal(f.controller.state.values.proactivePolicy, 'ambient');
   assert.deepEqual(f.controller.state.notice, {
-    kind: 'reconciled_saved', field: 'skin', callStopped: false,
+    kind: 'reconciled_saved', field: 'proactivePolicy', callStopped: false,
   });
   assert.equal(f.controller.state.retry, null);
 });
@@ -200,15 +199,14 @@ test('a late settings read cannot overwrite a newer read', async () => {
   assert.equal(f.controller.state.values.ballSize, 120);
 });
 
-test('reset is direct but disabling the installed companion requires confirmation', async () => {
+test('disabling the installed companion requires confirmation', async () => {
   const f = fixture();
   await f.controller.load();
-  await f.controller.resetPosition();
   f.controller.requestDisable();
-  assert.deepEqual(f.calls, [['read'], ['reset']]);
+  assert.deepEqual(f.calls, [['read']]);
   assert.equal(f.controller.state.page, 'disable');
   await f.controller.confirm();
-  assert.deepEqual(f.calls, [['read'], ['reset'], ['disable']]);
+  assert.deepEqual(f.calls, [['read'], ['disable']]);
   assert.equal(f.controller.state.phase, 'disabled');
 });
 
@@ -238,7 +236,7 @@ test('settlement stays on its originating settings page and reports trusted call
   } });
   await f.controller.load();
   f.controller.navigate('look');
-  await f.controller.requestUpdate('skin', 'yanyan-codex');
+  await f.controller.requestUpdate('proactivePolicy', 'ambient');
   assert.equal(f.controller.state.page, 'look');
   await f.controller.requestUpdate('householdReadsAllowed', false, { confirm: true });
   const settlement = await f.controller.confirm();
@@ -314,9 +312,9 @@ test('settings-invalidated: one notice reads once and applies the values only, w
   const f = fixture();
   await f.controller.load();
   f.controller.navigate('look');
-  await f.controller.requestUpdate('skin', 'yanyan-codex');
+  await f.controller.requestUpdate('proactivePolicy', 'ambient');
   const before = settlement(f.controller.state);
-  f.setCurrent(settings({ values: values({ skin: 'yanyan-codex', ballSize: 96 }) }));
+  f.setCurrent(settings({ values: values({ proactivePolicy: 'ambient', ballSize: 96 }) }));
   f.calls.length = 0; f.states.length = 0;
   await f.controller.invalidate();
   assert.deepEqual(f.calls, [['read']], 'one settings.read, never a write');
@@ -389,12 +387,12 @@ test('settings-invalidated: one failed read stays pending and converges with no 
   const f = fixture();
   await f.controller.load();
   f.controller.navigate('look');
-  await f.controller.requestUpdate('skin', 'yanyan-codex');
+  await f.controller.requestUpdate('proactivePolicy', 'ambient');
   const before = structuredClone(f.controller.state);
   f.client.readSettings = async () => {
     f.calls.push(['read']); reads += 1;
     return reads === 1 ? { kind: 'settings', status: 'unavailable', reason: 'temporarily_unavailable' }
-      : settings({ values: values({ skin: 'yanyan-codex', ballSize: 96 }) });
+      : settings({ values: values({ proactivePolicy: 'ambient', ballSize: 96 }) });
   };
   f.states.length = 0;
   const refresh = f.controller.invalidate();

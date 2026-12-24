@@ -21,13 +21,13 @@ Dev-only behaviour, to reach every state of the app from the simulator:
 - A message containing 慢 makes the streamed reply slow (about 20 seconds).
 - Stop answers 200 for the current run; a message containing 新一轮 starts a new
   run behind the app's back, so the next stop gets 409 execution_replaced.
-- A message containing 清空首页 empties the stars and the waiting card (the empty
+- A message containing 清空首页 empties the stars and what waits on them (the empty
   state); one containing 旧主机 also drops `starsAsOf` (a host without home data).
 - PUT /v1/conversations/:id/home {"onHome": bool} pins or unpins the conversation
   (homePinned everywhere it shows; a star past the first twelve folds again when
   unpinned) and pushes a home event, like the gateway's 「首页」 label.
-- POST /v1/waiting/snooze {"ids"} (1 to 200, like the gateway) takes those waiting
-  items off home (Not now) and pushes a home event.
+- POST /v1/todo/actions on what waits on home (`home_asks_fixture.py`) answers it as the mailbox does: off home, with
+  a home event, `x-home-run` / `x-home-version` on the answer, and an undo for 处理了 and 忽略.
 - Lead presentation: every message carries `bubbles` and `process` (made up from
   its earlier parts); GET .../messages/:mid/process answers after a short pause
   with up to 5 made-up steps and counts the rest in `more`; PUT .../process-view
@@ -41,15 +41,30 @@ Dev-only behaviour, to reach every state of the app from the simulator:
 Dev-only endpoints (no device key; for the UI test and for poking by hand):
 - GET /dev/requests[?since=<seq>]: every request the app made, in order
   ({"requests": [{"seq", "method", "path", "body"}]}).
+- POST /dev/memory-receipts {"conversationId"?}: a reply that wrote memory (a written and a failed receipt of its
+  turn) and a receipt with no reply to sit under; answers their ids. GET /v1/memory/matters/<id>/write-receipt reads them.
+- POST /dev/guest-letter {"conversationId"?}: a letter from a friend's cat, the reply our cat sent and what he says
+  about it, a person writing from another chat app, and a notice; answers their message ids.
+- POST /dev/dispatch-slip {"conversationId"?}: three approved open-thread cards with the slips of the conversations
+  they opened (working with a saved work, waiting for the owner, quiet with a work its message carries); GET /v1/glance
+  answers their last words and works. POST /dev/dispatch-slip-says {"conversationId"?, "text"?}: the cat on it says
+  something new (its line and its time as a moon on home move; who runs it stays).
+- POST /dev/choices {"conversationId"?}: choices a cat asks (alone, a pair answered together, a whisper, a card grid,
+  one bound to a runtime decision); answers their message ids. PATCH …/messages/<id>/block-state saves an answer.
+- POST /dev/widgets {"conversationId"?, "set"?}: HTML widgets a cat made (a short one with a button, a tall one past
+  720 px; with "set": "height", one whose height follows the box's and one whose button hides most of it, seeded once
+  per conversation); answers their message ids. GET …/messages/<id>/widgets/<blockId> reads a widget's page as the host's block route does.
 - POST /dev/draft {"conversationId", "text"}: changes the host draft as the desktop
   would (bumps the revision), so the phone's next save gets 409 draft_changed.
 - POST /dev/process-fail {"messageId"}: the next process detail fetch of that
   message answers 503 once (the card's error line and 重试).
-- POST /dev/reset-home: home as the fixture has it again (after 清空首页, Not now, pins).
+- POST /dev/reset-home: home as the fixture has it again (after 清空首页, answers, pins).
 - POST /dev/many-waiting {"count", "conversationId"}: that many made-up waiting items.
-- POST /dev/snooze-delay {"ms"}: the next Not now answers after ms, pushing a home that still
+- POST /dev/ask-delay {"ms"}: the next answer to what waits on home takes ms, pushing a home that still
   lists its items halfway through (a home sent while the request is on its way).
-- POST /dev/snooze-fail: the next Not now answers 503 upstream_unavailable.
+- POST /dev/ask-fail {"how"}: that answer is "refused" (still open), "lost" (503, nothing written) or "landed" (503,
+  but written).
+- POST /dev/ask-edit {"id", "text"}: the cat edited what it asks; no home says so until the app reads one.
 - POST /dev/pin-delay {"ms"}: the next pin or unpin is written that late.
 - POST /dev/offline {"seconds"}: drops every connection for that long, like 断网.
 - POST /dev/home-delay {"ms"}: the next GET /v1/home takes the home as it is when the request
@@ -60,34 +75,56 @@ Dev-only endpoints (no device key; for the UI test and for poking by hand):
 - POST /dev/cancel-next {"status": "canceled" | "removed"}: the next first send answers 503 (its outcome
   unknown); its retry then finds the host's receipt says that (withdrawn or deleted on another device
   meanwhile) and answers 202 with it, adding no message.
-- POST /dev/dismiss-fail {"ms"}: the next 忽略 answers 503 upstream_unavailable after ms.
-- POST /dev/verdict-fail: the next 不用我做 or 要我做 answers 503 upstream_unavailable.
+- POST /dev/send-delay {"ms"}: the next send waits that long before it is answered (to pick more pictures while
+  one is on its way).
+- POST /dev/pictures {"conversationId"}: a cat posts two made-up pictures with a title, then one alone
+  (`images` blocks; GET /v1/media?u= serves them, like the gateway). A send may carry `images` too
+  (1 to 4, base64): its message shows them, read back from /v1/media.
+- POST /dev/gallery {"conversationId", "slowSecondMs"}: a cat posts two new pictures side by side; every read of the
+  second answers slowSecondMs late until POST /dev/slow-off (reads made before it stay late).
+- POST /dev/work-picture {"conversationId"}: a cat posts a picture work (its media is never kept: `no-store`).
+- POST /dev/withdraw: that work is withdrawn; its media answers 404 media_not_found from then on.
 - POST /dev/restart {"putOff": [waiting ids], "push": bool}: as if the gateway started again: the next
   run, whose versions count from 1, with those waiting items put off on the desktop meanwhile; with
   "push", its first home goes out as an event at once.
+- POST /dev/phone-storage {"writable": bool}: the app's folder for this Mac on the simulator (--sim) made
+  read-only, as if the phone had no room, or writable again (also when the mock stops).
+- GET /dev/outbox?conversationId=<id> & POST /dev/outbox {"conversationId", "messages"}: reads or seeds the
+  app's outbox file for that conversation on the simulator (--sim).
+- POST /dev/forget-phone: the Mac no longer knows the phone: its key answers 401 device_unknown until it
+  pairs again.
 """
 
+import home_activity_fixture as home_activity
+import home_asks_fixture as home_asks
 import argparse
+import base64
 import copy
 import hashlib
 import json
 import os
 import re
 import secrets
+import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.normpath(os.path.join(HERE, "..", "..", "protocol", "fixtures"))
+SHELL_COPY_FALLBACK = os.path.normpath(
+    os.path.join(HERE, "..", "CatCafeKit", "Sources", "CatCafeKit", "Resources", "todo-shell-copy-fallback.json")
+)
 ACTIVE = ("thinking", "working", "replying")
-CONV_KEYS = ("id", "title", "pinned", "cat", "status", "running", "needsYou", "unread", "lastHumanAt", "presentation", "homePinned")
+CONV_KEYS = ("id", "title", "pinned", "cat", "status", "running", "needsYou", "unread", "lastHumanAt", "presentation", "homePinned", "isGeneral")
 HOME_ROWS = 12
 
 
@@ -96,7 +133,7 @@ def load_fixture(name):
         return json.load(f) if name.endswith(".json") else f.read()
 
 
-TIME_KEYS = {"at", "lastActiveAt", "lastHumanAt", "oldestAt", "asOf", "startedAt", "starsAsOf", "serverTime", "staleSince", "lastAt"}
+TIME_KEYS = {"at", "lastActiveAt", "lastHumanAt", "oldestAt", "asOf", "startedAt", "starsAsOf", "serverTime", "lastAt"}
 
 
 def shift_times(node, delta):
@@ -113,6 +150,44 @@ def shift_times(node, delta):
 
 def now_ms():
     return int(time.time() * 1000)
+
+
+def demo_png(width, height, top, bottom):
+    """A made-up picture: a vertical gradient from `top` to `bottom` (RGB) with a faint 80 px check,
+    so zooming in shows it moving. PNG bytes."""
+    rows = bytearray()
+    for y in range(height):
+        t = y / max(1, height - 1)
+        base = [int(a + (c - a) * t) for a, c in zip(top, bottom)]
+        light = bytes(min(255, v + 18) for v in base)
+        dark = bytes(base)
+        row = bytearray(b"\x00")
+        for x0 in range(0, width, 80):
+            cell = light if (x0 // 80 + y // 80) % 2 else dark
+            row += cell * min(80, width - x0)
+        rows += row
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
+
+
+# A picture work's media on the host (made up), served `no-store` like cat-cafe does.
+WORK_MEDIA_PATH = "/api/content-publications/work%3A" + "ab12" * 16 + "/media/1"
+DEMO_DOC_REF = "entry:" + "dd44" * 16
+DEMO_HTML_REF = "work:" + "aa11" * 16
+DEMO_IMG_REF = "work:" + "bb22" * 16
+DEMO_VID_REF = "work:" + "cc33" * 16
+DEMO_VID_COVER_PATH = f"/api/works/cover/image?contentRef={quote(DEMO_VID_REF, safe='')}&ownerRevision=1&coverRevision=1"
+DEMO_IMG_V1_PATH = f"/api/content-publications/{quote(DEMO_IMG_REF, safe='')}/media/1"
+DEMO_IMG_V2_PATH = f"/api/content-publications/{quote(DEMO_IMG_REF, safe='')}/media/2"
+
+
+def media_src(host_path):
+    """The gateway path a picture block carries for a host upload."""
+    return "/v1/media?u=" + quote(host_path, safe="")
 
 
 def cat(cat_id, name, model):
@@ -183,15 +258,34 @@ def made_up_steps(msg, shown=5):
 
 XIANXIAN = cat("opus55", "宪宪", "Opus 5.5")
 XIAOTAIYANG = cat("codex61-sol", "小太阳", "GPT-6.1 Sol")
-XIAOXINGXING = cat("codex62-astra", "小星星", "GPT-6.2 Astra")
+XIAOXINGXING = cat("codex63-astra", "小星星", "GPT-6.3 Astra")
 NAIGAI = cat("gemini-neon", "奶盖", "Gemini 4 Neon")
+TANTAN = cat("gemini-carbon", "碳碳", "Gemini 4 Carbon")
 OWNER = {"kind": "user"}
 
+MENTION_CATS = [
+    {"id": "opus55", "name": "宪宪", "nickname": "宪宪", "displayName": "布偶猫 Opus 5.5", "handle": "@opus55",
+     "handles": ["@opus55"], "model": "Opus 5.5", "breedId": "ragdoll", "breedName": "布偶猫", "role": "总设计、导演",
+     "avatarUrl": "/v1/avatars/opus55", "isLead": True},
+    {"id": "codex63-astra", "name": "小星星", "nickname": "小星星·砚砚", "displayName": "缅因猫 Astra", "handle": "@codex63-astra",
+     "handles": ["@codex63-astra", "@astra"], "model": "GPT-6.3 Astra", "breedId": "maine", "breedName": "缅因猫", "role": "难题与独审",
+     "avatarUrl": "/v1/avatars/codex63-astra", "isLead": False},
+    {"id": "gemini-neon", "name": "奶盖", "nickname": "奶盖·烁烁", "displayName": "暹罗猫 Neon", "handle": "@gemini-neon",
+     "handles": ["@gemini-neon", "@neon"], "model": "Gemini 4 Neon", "breedId": "siamese", "breedName": "暹罗猫", "role": "全栈攻坚、前端审美",
+     "avatarUrl": "/v1/avatars/gemini-neon", "isLead": False},
+    {"id": "codex61-sol", "name": "小太阳", "nickname": "小太阳·砚砚", "displayName": "缅因猫 Sol", "handle": "@codex61-sol",
+     "handles": ["@codex61-sol", "@sol"], "model": "GPT-6.1 Sol", "breedId": "maine", "breedName": "缅因猫", "role": "日常开发上线",
+     "avatarUrl": "/v1/avatars/codex61-sol", "isLead": False},
+    {"id": "gemini-carbon", "name": "碳碳", "nickname": "碳碳·烁烁", "displayName": "暹罗猫 Carbon", "handle": "@gemini-carbon",
+     "handles": ["@gemini-carbon", "@carbon"], "model": "Gemini 4 Carbon", "breedId": "siamese", "breedName": "暹罗猫", "role": "建模、前端、破局",
+     "avatarUrl": "/v1/avatars/gemini-carbon", "isLead": False},
+]
 
-def route_text(cid, text):
+
+def route_text(cid, text, preferred_cats=None):
     """Like the host's routing preview: the @s in the text (not on quote lines) to known cats decide it;
-    an @ to a -retired cat cannot run; with no @, the conversation's own cat (who replied last)."""
-    known = {c["id"]: c["name"] for c in (XIANXIAN, XIAOTAIYANG, XIAOXINGXING, NAIGAI)}
+    an @ to a -retired cat cannot run; with no @, the conversation's own cat (or preferredCats for new threads)."""
+    known = {c["id"]: c["name"] for c in (XIANXIAN, XIAOTAIYANG, XIAOXINGXING, NAIGAI, TANTAN)}
     targets, unavailable = [], []
     for line in text.split("\n"):
         if line.lstrip().startswith(">"):
@@ -204,7 +298,24 @@ def route_text(cid, text):
     if targets or unavailable:
         return {"targets": targets, "reason": "current_message_mentions", "unavailable": unavailable,
                 "requiresConfirmation": bool(unavailable)}
-    c = STATE.conversations[cid].get("cat")
+    if cid is None:
+        prefs = preferred_cats if preferred_cats is not None else []
+        for pid in prefs:
+            if pid in known:
+                return {"targets": [{"catId": pid, "name": known[pid]}], "reason": "preferred_cat", "unavailable": [], "requiresConfirmation": False}
+        return {"targets": [{"catId": XIANXIAN["id"], "name": XIANXIAN["name"]}], "reason": "default_cat", "unavailable": [], "requiresConfirmation": False}
+    convo = STATE.conversations[cid]
+    if convo.get("defaultRecipients"):
+        return {
+            "targets": [{"catId": c["id"], "name": c["name"]} for c in convo["defaultRecipients"]],
+            "reason": "recent_replier",
+            "unavailable": [],
+            "requiresConfirmation": False,
+        }
+    prefs = convo.get("preferredCats") or []
+    c = convo.get("cat")
+    if prefs and prefs[0] in known and not STATE.messages.get(cid):
+        return {"targets": [{"catId": prefs[0], "name": known[prefs[0]]}], "reason": "preferred_cat", "unavailable": [], "requiresConfirmation": False}
     fallback = [{"catId": c["id"], "name": c["name"]}] if c else []
     return {"targets": fallback, "reason": "recent_replier", "unavailable": [], "requiresConfirmation": False}
 
@@ -234,16 +345,32 @@ def ensure_cert(cert_dir, host_name):
 # State
 
 
-class State:
+class State(home_asks.HomeAsks):
     def __init__(self):
+        # Matter write receipts the phone reads for memory receipt rows: (matterId, actorKey, requestId) -> snapshot.
+        self.matter_writes = {}
+        # GET /v1/glance: what each dispatched conversation is up to (seeded by /dev/dispatch-slip).
+        self.glances = {}
+        # HTML widget pages the phone reads when it shows a widget: (conversationId, messageId, blockId) -> host block.
+        self.widget_pages = {}
+        self.height_widgets = {}
         self.lock = threading.Condition()
-        self.home = load_fixture("home.json")
+        self.home = home_asks.with_source_hashes(load_fixture("home.json"))
+        self.start_asks()
+        self.home_removed = set()
+        self.primary_cats = {}
+        self.primary_portraits = {}
+        self.home_face_delay_ms = 0
+        self.home_activity_mode = "empty"
+        self.home_activity_started = now_ms()
+        self.home_activity_stopped = set()
         # The fixture's clock is fixed; move home's times to now so "5 小时" and "昨天" read as they would.
         self.time_shift = now_ms() - self.home["serverTime"]
         shift_times(self.home, self.time_shift)
         self.group_fixture = load_fixture("group.json")
         self.pair = load_fixture("pair.response.json")
         self.device_key = self.pair["deviceKey"]
+        self.locked_folder = None         # dev: the app's folder made read-only by /dev/phone-storage
         self.events = []              # (id, name, data)
         # Ids start at the start time in microseconds, so they keep increasing across restarts.
         self.first_event_id = int(time.time() * 1_000_000)
@@ -257,23 +384,69 @@ class State:
         self.process_views = {}       # id -> "brief" | "detail"
         self.drafts = {}              # id -> {"text", "revision"}
         self.process_fail_once = set()  # message ids whose next process fetch fails
-        self.snooze_delay_ms = 0          # dev: the next Not now answers after this long
-        self.home_delay_ms = 0
+        self.home_delay_ms = 0            # dev: the next home read answers this late, with the home of when it came
+        # Host uploads by path (made-up pictures and the ones sent from the phone): (mime, bytes).
+        self.media = {}
+        self.send_delay_ms = 0
+        self.create_delay_ms = 0
+        self.sends_on_way = {}            # clientId -> Event set when that send is answered
         # The gateway counts its starts in its data folder; the mock keeps none, so it starts from the
         # clock in seconds (each mock start orders after the last), then counts up on /dev/restart.
         self.run = int(time.time())
         self.home_version = 0
-        self.snooze_fail_once = False     # dev: the next Not now answers 503
-        self.dismiss_fail_ms = None       # dev: the next 忽略 answers 503 after this long
-        self.verdict_fail_once = False    # dev: the next correction answers 503
+        self.focus_fail_delay_ms = None   # dev: the next POST /v1/focus answers 503 after this long
         self.preview_delay_ms = 0         # dev: routing previews answer this late
         self.reroute_once = False         # dev: the next expectTo check finds other cats
         self.cancel_next = None           # dev: the next first send fails, and its retry's receipt says this
         self.cancel_ids = {}              # dev: client id -> the receipt status its retry finds
-        self.pin_delay_ms = 0             # dev: the next pin or unpin is written this late            # dev: the next home read answers this late, with the home of when it came
+        self.pin_delay_ms = 0             # dev: the next pin or unpin is written this late
+        self.slow_media = {}              # dev: host path -> ms each read of it answers late (until /dev/slow-off)
         self.requests = []            # what the app asked, for GET /dev/requests
         self.children = {}            # id -> [Conversation]
         self.groups = {}              # id -> (info, [conversation ids])
+        self.created_by_client_id = {}  # clientId -> Conversation
+        self.full_page_cids = set()     # dev: conversations whose GET returns all messages (e.g. 250-msg scroll test)
+        self.speech_ready = False       # phone dictation: whether the Mac recognizer is on
+        self.prepare_gate = None        # threading.Event: /v1/speech/prepare waits for it while set
+        self.speech_windows = {}        # phone dictation: the window being spoken into, as sent in parts
+        self.listen_position = {}
+        self.learning = False
+        self.continuation = None
+        self.disconnect_next_stream = False
+        self.works = {}               # contentRef -> dict with summary/revisions/contents
+        self.work_annotations = {}    # (contentRef, revision) -> [WorkAnnotation]
+        self.tasks = {}               # taskId -> TaskDetail dict
+        self.todo_snapshot_version = 1
+        self.todo_items = []
+        self.todo_originals = {}
+        self.handoff_outage = None
+        self.todo_manifest = [
+            {"id": "F128", "label": "线程", "badgeLabel": "Thread", "cardContractVersion": 2, "lifecycleVersion": 1, "decisionSurface": "inline_card"},
+            {"id": "F139", "label": "定时", "badgeLabel": "Schedule", "cardContractVersion": 2, "lifecycleVersion": 1, "decisionSurface": "inline_card"},
+            {"id": "F221", "label": "品味", "badgeLabel": "Taste", "cardContractVersion": 1, "lifecycleVersion": 1, "decisionSurface": "inline_card"},
+            {"id": "F225", "label": "会话交接", "badgeLabel": "Handoff", "cardContractVersion": 1, "lifecycleVersion": 1, "decisionSurface": "inline_card"},
+        ]
+        self.todo_settled = []
+        self.todo_handled_mentions = []
+        self.todo_ignored = []
+        self.todo_undo_store = {}
+        self.todo_attention_groups = [
+            {"id": "grp_demo_mobile", "name": "Mobile Parity"},
+            {"id": "grp_demo_infra", "name": "Core Infra"},
+        ]
+        self.todo_cats_meta = [
+            {"id": "opus55", "nickname": "宪宪", "displayName": "布偶猫 Opus 5.5", "clientId": "anthropic", "defaultModel": "claude-opus-5-5", "cli": {"effort": "max"}},
+            {"id": "codex63-astra", "nickname": "小星星", "displayName": "缅因猫 Astra", "clientId": "openai", "defaultModel": "gpt-6.3-astra", "cli": {"effort": "xhigh"}},
+            {"id": "gemini-neon", "nickname": "奶盖", "displayName": "暹罗猫 Neon", "clientId": "google", "defaultModel": "gemini-4-neon-xhigh", "cli": {"effort": "xhigh"}},
+            {"id": "codex61-sol", "nickname": "小太阳", "displayName": "缅因猫 Sol", "clientId": "openai", "defaultModel": "gpt-6.1-sol", "cli": {"effort": "high"}},
+        ]
+        self.shell_copy_bytes = b'{"v":1,"version":"empty","entries":{}}'
+        self.shell_copy_etag = '"mock-empty"'
+        if os.path.exists(SHELL_COPY_FALLBACK):
+            with open(SHELL_COPY_FALLBACK, "rb") as f:
+                self.shell_copy_bytes = f.read()
+            digest = hashlib.sha256(self.shell_copy_bytes).hexdigest()[:16]
+            self.shell_copy_etag = f'"mock-{digest}"'
         self._seed()
 
     # -- seed -------------------------------------------------------------
@@ -346,6 +519,194 @@ class State:
         # The card in 「总」 links to this message.
         self._plant(main, "msg_demo_0150", XIANXIAN,
                     "手机 App 第一版：**网关插件做好了**，App 在写。\n\n- 配对和证书固定：好了\n- 断线重连：在测", 1795958800000)
+        self._seed_pr2_works_and_tasks()
+
+    def _seed_pr2_works_and_tasks(self):
+        t = now_ms()
+        self.media[DEMO_IMG_V1_PATH] = ("image/png", demo_png(960, 720, (248, 224, 196), (176, 95, 69)))
+        self.media[DEMO_IMG_V2_PATH] = ("image/png", demo_png(960, 720, (250, 236, 212), (192, 138, 42)))
+        self.media[DEMO_VID_COVER_PATH] = ("image/png", demo_png(960, 600, (46, 54, 68), (118, 92, 74)))
+
+        html_v1 = """<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font-family:-apple-system,sans-serif;background:#FCF7F0;color:#141413;margin:0;padding:22px 18px;line-height:1.7}
+h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F4730}.tag{display:inline-block;background:#F3E3DA;color:#8F4730;font-size:12px;padding:2px 9px;border-radius:999px;margin-bottom:12px}
+.card{background:#FFFBF6;border:1px solid #E5DFD5;border-radius:14px;padding:14px;margin:12px 0}</style></head>
+<body><span class="tag">第 1 版草稿</span><h1>手机端信息架构（初版）</h1>
+<p>这一版先把底栏收成三格：首页、作品和总。打开首页就能看到置顶对话和等你的事项。</p>
+<div class="card"><h2>一、底栏三格</h2><p>作品格把各条对话里做出来的网页、图片和视频都收在一处，方便随时翻看和批注。</p></div></body></html>"""
+
+        html_v2 = """<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font-family:-apple-system,sans-serif;background:#FCF7F0;color:#141413;margin:0;padding:22px 18px;line-height:1.7}
+h1{font-size:21px;margin:0 0 8px}h2{font-size:16px;margin:20px 0 8px;color:#8F4730}.tag{display:inline-block;background:#F3E3DA;color:#8F4730;font-size:12px;padding:2px 9px;border-radius:999px;margin-bottom:12px}
+.card{background:#FFFBF6;border:1px solid #E5DFD5;border-radius:14px;padding:14px;margin:12px 0}</style></head>
+<body><span class="tag">第 2 版 · 最新</span><h1>手机端信息架构（最终稿）</h1>
+<p><strong>CatCafe</strong> 底栏保持三格：首页、作品、总。点开任意一件作品都会全屏铺开，底部保留聊这件作品的快捷条。</p>
+<div class="card"><h2>一、划字批注与红图钉</h2><p>在网页作品里长按选中任意一段文字，可以直接记下批注并在文末插上红色编号图钉，也可以把原句引用回原对话。</p></div>
+<div class="card"><h2>二、视频按需播放</h2><p>视频作品打开时先展示封面帧和播放按钮，点一下播放后才按字节区间流式加载，不浪费流量。</p></div></body></html>"""
+
+        self.works = {
+            DEMO_HTML_REF: {
+                "contentRef": DEMO_HTML_REF,
+                "title": "手机端信息架构（最终稿）",
+                "kind": "html",
+                "mime": "text/html",
+                "currentOwnerRevision": 2,
+                "revisions": [1, 2],
+                "threadId": "thread_demo_main",
+                "threadTitle": "家里的大事",
+                "cat": XIANXIAN,
+                "updatedAt": t - 180_000,
+                "placed": True,
+                "contents": {1: ("text/html; charset=utf-8", html_v1.encode("utf-8")), 2: ("text/html; charset=utf-8", html_v2.encode("utf-8"))},
+            },
+            DEMO_VID_REF: {
+                "contentRef": DEMO_VID_REF,
+                "title": "看图发图 · 演示录屏",
+                "kind": "video",
+                "mime": "video/mp4",
+                "currentOwnerRevision": 1,
+                "revisions": [1],
+                "threadId": "thread_demo_phone",
+                "threadTitle": "手机 App 第一版",
+                "cat": NAIGAI,
+                "updatedAt": t - 540_000,
+                "coverSrc": media_src(DEMO_VID_COVER_PATH),
+                "placed": False,
+                "contents": {1: ("video/mp4", b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 4096)},
+            },
+            DEMO_IMG_REF: {
+                "contentRef": DEMO_IMG_REF,
+                "title": "首页配色与卡片层次草图",
+                "kind": "image",
+                "mime": "image/png",
+                "currentOwnerRevision": 2,
+                "revisions": [1, 2],
+                "threadId": "thread_demo_learning",
+                "threadTitle": "示例模型优化",
+                "cat": NAIGAI,
+                "updatedAt": t - 1_200_000,
+                "coverSrc": media_src(DEMO_IMG_V2_PATH),
+                "placed": True,
+                "contents": {1: self.media[DEMO_IMG_V1_PATH], 2: self.media[DEMO_IMG_V2_PATH]},
+            },
+        }
+        self.work_annotations[(DEMO_HTML_REF, 2)] = [
+            {
+                "id": "ann_demo_1",
+                "index": 1,
+                "body": "红图钉要跟网页正文保持清晰对比，点开直接看原句和意见。",
+                "quote": "插上红色编号图钉",
+                "prefix": "可以直接记下批注并在文末",
+                "suffix": "，也可以把原句引用回原对话。",
+                "ownerRevision": 2,
+                "authorName": "我",
+                "authorKind": "human",
+                "createdAt": t - 120_000,
+                "resolved": False,
+            },
+            {
+                "id": "ann_demo_2",
+                "index": 2,
+                "body": "外网下这个按需加载很省流量，保留。",
+                "quote": "先展示封面帧和播放按钮",
+                "prefix": "视频作品打开时",
+                "suffix": "，点一下播放后才按字节区间流式加载",
+                "ownerRevision": 2,
+                "authorName": "宪宪",
+                "authorKind": "cat",
+                "createdAt": t - 60_000,
+                "resolved": False,
+            },
+        ]
+
+        # Plant a tappable HTML work card on the main conversation so Screen 5 shows it immediately.
+        main_msgs = self.messages.setdefault("thread_demo_main", [])
+        if not any(m["id"] == "msg_demo_work_card" for m in main_msgs):
+            main_msgs.append(message(
+                "thread_demo_main",
+                "msg_demo_work_card",
+                author(XIANXIAN),
+                "手机端信息架构的最终稿做好了，点下面卡片可以直接全屏翻看和划字批注。",
+                t - 150_000,
+                blocks=[{
+                    "kind": "work",
+                    "contentRef": DEMO_HTML_REF,
+                    "ownerRevision": 2,
+                    "title": "手机端信息架构（最终稿）",
+                    "mediaKind": "html",
+                    "mime": "text/html",
+                }],
+            ))
+
+        self.tasks = {
+            "task_demo_review": {
+                "id": "task_demo_review",
+                "title": "手机端作品格与任务页（PR2）",
+                "plan": "补齐底栏作品格、全屏查看与划字批注、视频按需播放，以及对话里的任务页和重命名。",
+                "status": "doing",
+                "statusLabel": "进行中",
+                "needsMe": True,
+                "updatedAt": t - 90_000,
+                "threadId": "thread_demo_main",
+                "targetThreadId": "thread_demo_phone",
+                "targetThreadTitle": "手机 App 第一版",
+                "ownerCat": NAIGAI,
+                "isEntrusted": True,
+                "steps": [
+                    {"title": "网关补齐作品列表、Range 206 内容与批注读写接口", "status": "done", "at": t - 900_000},
+                    {"title": "iOS 补齐作品格、全屏网页红图钉批注与视频封面按需播放", "status": "done", "at": t - 420_000},
+                    {"title": "请确认作品页和任务页的交互是否顺手，确认后即可点收下", "status": "doing", "note": "需要你确认"},
+                ],
+                "works": [self._work_summary(DEMO_HTML_REF), self._work_summary(DEMO_VID_REF)],
+                "blocker": "请点开下面两件作品看看排布和划字批注，满意就能直接收下。",
+                "nextStep": "请确认作品页和任务页的交互是否顺手，确认后即可点收下",
+                "canAccept": True,
+                "canStop": True,
+                "entrustedRevision": 4,
+            },
+            "task_demo_doing": {
+                "id": "task_demo_doing",
+                "title": "网关唤醒后增量同步优化",
+                "plan": "合盖唤醒后只补拉有变动的线程，避免全量重扫。",
+                "status": "doing",
+                "statusLabel": "进行中",
+                "needsMe": False,
+                "updatedAt": t - 360_000,
+                "threadId": "thread_demo_main",
+                "targetThreadId": "thread_demo_reconnect",
+                "targetThreadTitle": "示例：网关断线重连测试",
+                "ownerCat": XIAOTAIYANG,
+                "isEntrusted": True,
+                "steps": [
+                    {"title": "统计合盖唤醒后的请求分布", "status": "done"},
+                    {"title": "改按游标增量补拉最近活跃对话", "status": "doing"},
+                    {"title": "跑断线重连回归套件", "status": "todo"},
+                    {"title": "提交代码请独立审查", "status": "todo"},
+                ],
+                "works": [],
+                "canAccept": False,
+                "canStop": True,
+                "entrustedRevision": 2,
+            },
+        }
+
+    def _work_summary(self, ref):
+        w = self.works[ref]
+        out = {
+            "contentRef": w["contentRef"],
+            "ownerRevision": w["currentOwnerRevision"],
+            "currentOwnerRevision": w["currentOwnerRevision"],
+            "title": w["title"],
+            "kind": w["kind"],
+            "mime": w["mime"],
+            "threadId": w["threadId"],
+            "threadTitle": w["threadTitle"],
+            "cat": w["cat"],
+            "updatedAt": w["updatedAt"],
+        }
+        if w.get("coverSrc"):
+            out["coverSrc"] = w["coverSrc"]
+        return out
 
     def _make(self, cid, title, c, kind, text, needs_you=0, unread=0):
         status = {"kind": kind, "text": text, "at": now_ms() - 600_000}
@@ -458,6 +819,7 @@ class State:
     def home_body(self):
         with self.lock:
             body = copy.deepcopy(self.home)
+            body["stars"] = home_asks.in_his_order([s for s in body["stars"] if s["id"] not in self.home_removed])
             body["run"] = self.run
             body["version"] = self.next_version()
         body["serverTime"] = now_ms()
@@ -485,12 +847,7 @@ class State:
             self.run += 1
             self.home_version = 0
             self.home["waiting"] = [w for w in self.home["waiting"] if w["id"] not in put_off]
-            for star in self.home["stars"]:
-                left = [w for w in self.home["waiting"] if w["conversationId"] == star["id"]]
-                star["needsYou"] = len(left)
-                star["waiting"] = {"count": len(left), "oldestAt": min(w["at"] for w in left)} if left else None
-                if not left:
-                    star["why"] = [w for w in star["why"] if w["kind"] != "waiting"]
+            self.recount_waiting()
         if push:
             self.emit("home", self.home_body())
 
@@ -514,105 +871,1289 @@ class State:
         self.emit("home", self.home_body())
         return version
 
-    def add_waiting(self, count, cid):
-        """Dev: many made-up waiting items in one conversation, for putting off a long list."""
+    def set_general(self, cid):
+        """Tags `cid` with 「总」 (or clears 「总」 when cid is None) and pushes a home event."""
         with self.lock:
-            star = next((x for x in self.home["stars"] if x["id"] == cid), None)
-            base = now_ms() - 3600_000
-            for i in range(count):
-                self.home["waiting"].append({
-                    "id": f"wait_demo_bulk_{i:04d}", "kind": "mention", "conversationId": cid,
-                    "conversationName": star["name"] if star else cid, "cat": star["cat"] if star else None,
-                    "line": f"示例：第 {i + 1} 件", "text": f"示例：第 {i + 1} 件等你看。", "messageId": None, "at": base - i * 1000,
-                })
-            if star:
-                own = [w for w in self.home["waiting"] if w["conversationId"] == cid]
-                star["needsYou"] = len(own)
-                star["waiting"] = {"count": len(own), "oldestAt": min(w["at"] for w in own)}
-        self.emit("home", self.home_body())
-
-    def dismiss_stale(self, ids):
-        """忽略: the items leave home, stale or waiting (the host closes them like the inbox's ignore; no cat
-        wakes). Ids not on the lists are ignored. Answers what left, and the write's version."""
-        with self.lock:
-            dismissed = [w["id"] for key in ("stale", "quiet") for w in self.home.get(key, []) if w["id"] in ids]
-            for key in ("stale", "quiet"):
-                self.home[key] = [w for w in self.home.get(key, []) if w["id"] not in ids]
-        waiting = [w["id"] for w in self.home["waiting"] if w["id"] in ids]
-        if waiting:
-            # Off the waiting card as a Not now takes them, but for good.
-            _, version = self.snooze(waiting)
-            return dismissed + waiting, version
-        version = self.next_version()
-        self.emit("home", self.home_body())
-        return dismissed, version
-
-    def verdict(self, item_id, needs_owner):
-        """His correction of one cat's @, like the gateway's `withVerdict`: not needed moves it to quiet (its
-        ask dropped), needed moves it back to waiting, or to stale once it has waited a week. Either way the
-        judgement becomes his. None when no listed @ has that id (approvals are not corrected)."""
-        with self.lock:
-            lists = ("waiting", "stale") if not needs_owner else ("quiet",)
-            found = next(((key, w) for key in lists for w in self.home.get(key, []) if w["id"] == item_id and w["kind"] == "mention"), None)
-            if not found:
-                return None
-            key, item = found
-            self.home[key] = [w for w in self.home[key] if w["id"] != item_id]
-            now = now_ms()
-            item = dict(item)
-            item["judgement"] = {"needsOwner": needs_owner, "reason": (item.get("judgement") or {}).get("reason", ""),
-                                 "by": "owner", "at": now}
-            if not needs_owner:
-                item.pop("ask", None)
-                item.pop("staleSince", None)
-                target = "quiet"
-            elif now - item["at"] >= 7 * 24 * 3600 * 1000:
-                item["staleSince"] = item["at"] + 7 * 24 * 3600 * 1000
-                target = "stale"
-            else:
-                target = "waiting"
-            rows = self.home.setdefault(target, [])
-            # Like the gateway: by time among quiet or stale; at the end of waiting (the host orders it next read).
-            later = len(rows) if target == "waiting" else next((i for i, w in enumerate(rows) if w["at"] > item["at"]), len(rows))
-            rows.insert(later, item)
+            target_conv = None
+            for k, convo in self.conversations.items():
+                convo["isGeneral"] = (k == cid)
+                if k == cid:
+                    target_conv = copy.deepcopy(convo)
+            for slot in self.home["talking"]:
+                target = slot["latest"] if slot.get("kind") == "group" else slot
+                target["isGeneral"] = (target["id"] == cid)
             for star in self.home["stars"]:
-                if star["id"] != item["conversationId"]:
-                    continue
-                own = [w for w in self.home["waiting"] if w["conversationId"] == star["id"]]
-                star["needsYou"] = len(own)
-                star["waiting"] = {"count": len(own), "oldestAt": min(w["at"] for w in own)} if own else None
-                kinds = [w for w in star["why"] if w["kind"] != "waiting"]
-                star["why"] = kinds + ([{"kind": "waiting"}] if own else [])
-                for kid in star.get("kids", []):
-                    kid["waiting"] = any(w["conversationId"] == kid["id"] for w in self.home["waiting"])
+                star["isGeneral"] = (star["id"] == cid)
+                if star["id"] == cid and target_conv is None:
+                    target_conv = {k: star[k] for k in CONV_KEYS if k in star}
+            self.home["generalConversationId"] = cid
+            self.home["generalConversation"] = target_conv
         version = self.next_version()
         self.emit("home", self.home_body())
         return version
 
+    def create_conversation(self, client_id=None, title=None, preferred_cats=None):
+        with self.lock:
+            key = client_id.lower() if isinstance(client_id, str) and client_id else None
+            if key and key in self.created_by_client_id:
+                return copy.deepcopy(self.created_by_client_id[key])
+            cid = f"thread_demo_new_{secrets.token_hex(4)}"
+            now = now_ms()
+            by_id = {c["id"]: c for c in (XIANXIAN, XIAOTAIYANG, XIAOXINGXING, NAIGAI, TANTAN)}
+            prefs = list(preferred_cats) if isinstance(preferred_cats, list) else []
+            lead = next((by_id[p] for p in prefs if p in by_id), None)
+            convo = {
+                "id": cid,
+                "title": title or "新对话",
+                "pinned": False,
+                "cat": lead,
+                "preferredCats": prefs,
+                "status": {"kind": "idle", "text": "安静", "at": now, "key": "idle"},
+                "running": 0,
+                "needsYou": 0,
+                "unread": 0,
+                "lastHumanAt": now,
+                "presentation": "plain",
+                "homePinned": False,
+                "isGeneral": False,
+            }
+            self.conversations[cid] = convo
+            self.messages[cid] = []
+            if key:
+                self.created_by_client_id[key] = copy.deepcopy(convo)
+            return copy.deepcopy(convo)
+
+    def seed_bulk_threads(self, count=51, target_title="Jasper Secret Finding"):
+        with self.lock:
+            base = now_ms() - 10_000_000
+            for i in range(count):
+                cid = f"thread_demo_bulk_{i + 1:03d}"
+                at = base - i * 60_000
+                convo = {
+                    "id": cid,
+                    "title": target_title if i == count - 1 else f"示例归档对话 {i + 1}",
+                    "pinned": False,
+                    "cat": XIANXIAN,
+                    "status": {"kind": "idle", "text": "安静", "at": at, "key": "idle"},
+                    "running": 0,
+                    "needsYou": 0,
+                    "unread": 0,
+                    "lastHumanAt": at,
+                    "presentation": "plain",
+                    "homePinned": False,
+                    "isGeneral": False,
+                }
+                self.conversations[cid] = convo
+                self.messages.setdefault(cid, [])
+
+    def seed_guest_letter(self, cid="thread_demo_main"):
+        """Words from outside this home, as the gateway passes them on (all made up)."""
+        now = now_ms()
+        rows = {
+            "letter": ({"kind": "guest", "name": "猫猫好友 · 山上的猫"},
+                       "你们家今天下雪了吗？\n\n我们这里从昨晚下到现在，院子里只剩一串脚印：\n\n- 去的时候是四只脚\n- 回来的时候是**三只**，有一只揣在肚子底下"),
+            "sent": ({"kind": "guest", "name": "猫猫好友"},
+                     "宪宪给山上的猫咖家山上的猫的回信，已寄到：\n\n没下，我们这里晒得肚皮发烫。那只脚暖和过来了吗？"),
+            "cat": (author(XIANXIAN), "回好了，他家下雪，我们家晒太阳。"),
+            "person": ({"kind": "guest", "name": "小林"}, "周五那顿饭改到六点，可以吗？"),
+            "notice": ({"kind": "other", "name": "系统提示"}, "示例：这条是系统提示"),
+        }
+        ids = {}
+        for i, (key, (who, text)) in enumerate(rows.items()):
+            ids[key] = "msg_demo_guest_%s_%d" % (key, now)
+            self.messages.setdefault(cid, []).append(message(cid, ids[key], who, text, now - 5_000 + i * 500))
+        return ids
+
+    def seed_memory_receipts(self, cid="thread_demo_main"):
+        """A reply that wrote memory, as the host writes it: the reply (its turn's response), a receipt that wrote a
+        matter page and one that failed, both of that turn; then a receipt of a stopped turn with no reply to sit under."""
+        now = now_ms()
+        turn = "inv_demo_mem_%d" % now
+        reply = message(cid, "msg_demo_mem_reply_%d" % now, author(XIANXIAN), "示例：读书计划我改好了，顺手把结论记进了事情页。", now - 3_000)
+        reply["replyTurn"] = {"invocationId": turn, "response": True, "canHostMemory": True}
+
+        def receipt(mid, at, rows, turn_id=None):
+            group = {"v": 1, "groupId": "remember_" + mid, "rows": rows}
+            if turn_id:
+                group["turnInvocationId"] = turn_id
+            msg = message(cid, mid, author(XIANXIAN), "这次提交的 %d 项记忆" % len(rows), at,
+                          blocks=[{"kind": "card", "title": "这次记忆提交结果", "body": "",
+                                   "meta": {"kind": "memory_group", "memoryGroup": group}}])
+            msg["replyTurn"] = {"invocationId": turn_id or "inv_demo_mem_other", "response": False, "canHostMemory": False}
+            return msg
+
+        plan_ref = {"actorKey": "agent:opus55", "requestId": "req_demo_mem_%d_1" % now, "operation": "append", "revision": 3}
+        note_ref = {"actorKey": "agent:opus55", "requestId": "req_demo_mem_%d_2" % now, "operation": "create", "revision": 1}
+        written = receipt("msg_demo_mem_ok_%d" % now, now - 2_000, [{
+            "itemId": "item_1", "target": "matter", "statusCode": 200, "status": "applied",
+            "resultRef": "matter_demo_plan", "matterWriteRef": plan_ref, "turnInvocationId": turn}], turn)
+        failed = receipt("msg_demo_mem_fail_%d" % now, now - 1_500, [{
+            "itemId": "item_1", "target": "matter", "statusCode": 409, "error": "示例：这页刚被改过，没有写入"}], turn)
+        alone = receipt("msg_demo_mem_alone_%d" % now, now - 1_000, [{
+            "itemId": "item_1", "target": "matter", "statusCode": 201, "status": "applied",
+            "resultRef": "matter_demo_note", "matterWriteRef": note_ref}])
+        source = {"threadId": cid, "messageId": reply["id"], "sourceRevision": "1",
+                  "author": {"kind": "user", "userId": "default-user"}, "timestamp": now - 60_000}
+        with self.lock:
+            self.matter_writes[("matter_demo_plan", plan_ref["actorKey"], plan_ref["requestId"])] = {
+                "operation": "append", "matter": {"matterId": "matter_demo_plan", "title": "示例：十二月读书计划", "revision": 3},
+                "recordedAt": now - 2_000, "writer": {"kind": "agent", "catId": "opus55"},
+                "entries": [{"entryId": "entry_demo_1", "status": "active", "source": source, "sourceStatus": "current",
+                             "summary": "示例：读书计划改成每周两篇，周末复盘一次。",
+                             "summaryAuthor": {"kind": "agent", "catId": "opus55"}, "recordedAt": now - 2_000,
+                             "quote": "示例：一周两篇就够了，周末我们一起复盘。", "attribution": "author"}],
+            }
+            self.matter_writes[("matter_demo_note", note_ref["actorKey"], note_ref["requestId"])] = {
+                "operation": "create", "matter": {"matterId": "matter_demo_note", "title": "示例：听读稿的写法", "revision": 1},
+                "recordedAt": now - 1_000, "writer": {"kind": "agent", "catId": "opus55"},
+                "descriptionChange": {"before": "", "after": "示例：听读稿先讲结论，再讲来源。", "author": {"kind": "agent", "catId": "opus55"}},
+                "entries": [{"entryId": "entry_demo_2", "status": "active",
+                             "source": {"kind": "thread", "threadId": cid, "origin": "invocation"},
+                             "sourceStatus": "thread_only", "recordedAt": now - 1_000, "attribution": "author"}],
+            }
+        for msg in (reply, written, failed, alone):
+            self.add_message(msg)
+        return {"reply": reply["id"], "written": written["id"], "failed": failed["id"], "alone": alone["id"]}
+
+    def seed_dispatch_slip(self, cid="thread_demo_main"):
+        """Three approved open-thread cards in `cid`, each with the slip of the conversation it opened: one a cat is
+        working in (it delivered a saved work), one waiting for the owner, one quiet whose last work came in its
+        message. Home says which runs and which waits; GET /v1/glance says their last words and works."""
+        now = now_ms()
+        kids = [
+            ("thread_demo_slip_run", "示例：派活条子施工", XIAOXINGXING),
+            ("thread_demo_slip_wait", "示例：手机同款", NAIGAI),
+            ("thread_demo_slip_quiet", "示例：大窗收尾", XIANXIAN),
+        ]
+        work_ref = "work:" + "b" * 64
+        glances = {
+            kids[0][0]: {"conversationId": kids[0][0],
+                         "line": {"cat": XIAOXINGXING, "text": "示例：条子接上了，等你和在做都跟侧栏同一处判断。",
+                                  "at": now - 180_000, "messageId": "msg_demo_slip_run_1"},
+                         "work": {"title": "示例：派活条子稿", "messageId": "msg_demo_slip_run_2", "at": now - 120_000,
+                                  "block": {"kind": "work", "contentRef": work_ref, "ownerRevision": 1,
+                                            "title": "示例：派活条子稿", "mediaKind": "html", "mime": "text/html"}}},
+            kids[1][0]: {"conversationId": kids[1][0],
+                         "line": {"cat": NAIGAI, "text": "示例：两种做法我都试了，选哪种要你定。",
+                                  "at": now - 900_000, "messageId": "msg_demo_slip_wait_1"},
+                         "work": None},
+            kids[2][0]: {"conversationId": kids[2][0],
+                         "line": {"cat": XIANXIAN, "text": "示例：大窗收好了，截图在下面。",
+                                  "at": now - 7_200_000, "messageId": "msg_demo_slip_quiet_1"},
+                         "work": {"title": "示例截图.png", "messageId": "msg_demo_slip_quiet_1", "at": now - 7_200_000}},
+        }
+        cards = []
+        for i, (kid, title, c) in enumerate(kids):
+            self._make(kid, title, c, "idle", "安静")
+            self.add_message(message(kid, glances[kid]["line"]["messageId"], author(c), glances[kid]["line"]["text"],
+                                     glances[kid]["line"]["at"]))
+            cards.append(message(cid, "msg_demo_slip_card_%d_%d" % (i, now), author(XIANXIAN), "示例：这件我派出去了。",
+                                 now - 3_600_000 + i * 1_000, blocks=[{
+                                     "kind": "card", "title": "新对话：" + title, "tone": "decision",
+                                     "body": "示例：派一只猫去做这件。",
+                                     "meta": {"approval": {"producerId": "F128", "canonicalProposalId": "prop_demo_slip_%d" % i}},
+                                     "resolution": {"status": "approved", "threadId": kid, "threadTitle": title,
+                                                    "decidedAt": now - 3_500_000}}]))
+        with self.lock:
+            self.glances.update(glances)
+            # The three are moons of `cid`'s star, as the host lists a conversation's children; their times move home.
+            star = next((x for x in self.home["stars"] if x["id"] == cid), None)
+            if star is not None:
+                ids = {k for k, _, _ in kids}
+                star["kids"] = [{"id": k, "title": t, "lastActiveAt": glances[k]["line"]["at"], "running": i == 0,
+                                 "waiting": i == 1} for i, (k, t, _) in enumerate(kids)] + \
+                               [k for k in star.get("kids", []) if k["id"] not in ids]
+            self.home["working"] = [w for w in self.home["working"] if w["id"] != kids[0][0]] + [{
+                "id": kids[0][0], "title": kids[0][1], "parentId": cid, "cat": XIAOXINGXING, "startedAt": now - 60_000}]
+            self.home["waiting"] = [w for w in self.home["waiting"] if w["conversationId"] != kids[1][0]] + [{
+                "id": "wait_demo_slip", "kind": "mention", "conversationId": kids[1][0], "conversationName": kids[1][1],
+                "cat": NAIGAI, "line": "示例：选哪种？", "text": glances[kids[1][0]]["line"]["text"],
+                "messageId": "msg_demo_slip_wait_1", "at": now - 900_000, "sourceHash": "demo-slip-wait-v1"}]
+        for card in cards:
+            self.add_message(card)
+        self.emit("home", self.home_body())
+        return {"cards": [c["id"] for c in cards], "conversations": [k for k, _, _ in kids], "work": work_ref}
+
+    def dispatch_slip_says(self, kid, text):
+        """The cat on `kid` says something new: its last line moves and so does its time as a moon on home (the
+        gateway reads home again when a moon speaks); the state (who runs it, whether it waits) stays as it was."""
+        now = now_ms()
+        with self.lock:
+            glance = self.glances.get(kid)
+            if glance is None or glance.get("line") is None:
+                return None
+            mid = "msg_demo_slip_more_%d" % now
+            glance["line"] = dict(glance["line"], text=text, at=now, messageId=mid)
+            who = glance["line"]["cat"]
+            for star in self.home["stars"]:
+                for moon in star.get("kids", []):
+                    if moon["id"] == kid:
+                        moon["lastActiveAt"] = now
+        self.add_message(message(kid, mid, author(who), text, now))
+        self.emit("home", self.home_body())
+        return {"messageId": mid}
+
+    def seed_choices(self, cid="thread_demo_main"):
+        """Choices a cat asks, as the gateway passes the host's interactive blocks: one alone (with a custom answer), two
+        side by side (answered together), a whisper, a card grid with a draw, and one bound to a runtime decision."""
+        now = now_ms()
+        alone = message(cid, "msg_demo_choice_alone_%d" % now, author(XIANXIAN), "示例：午饭吃什么？", now - 5_000, blocks=[{
+            "kind": "interactive", "id": "choice_lunch", "interactiveType": "select", "title": "示例：午饭",
+            "options": [{"id": "noodle", "label": "示例：面"}, {"id": "rice", "label": "示例：饭", "description": "示例：多加一份菜"},
+                        {"id": "other", "label": "示例：别的", "customInput": True, "customInputPlaceholder": "示例：想吃什么"}]}])
+        pair = message(cid, "msg_demo_choice_pair_%d" % now, author(XIANXIAN), "示例：这两件一起定。", now - 4_000, blocks=[
+            {"kind": "interactive", "id": "choice_tools", "interactiveType": "multi-select", "title": "示例：用哪些工具",
+             "maxSelect": 2, "options": [{"id": "pen", "label": "示例：笔", "emoji": "✏️"}, {"id": "ruler", "label": "示例：尺"},
+                                         {"id": "glue", "label": "示例：胶水"}]},
+            {"kind": "interactive", "id": "choice_ship", "interactiveType": "confirm", "title": "示例：今天上线？",
+             "options": [{"id": "__confirm__", "label": "示例：上线"}, {"id": "__cancel__", "label": "示例：再等等"}]}])
+        whisper = message(cid, "msg_demo_choice_whisper_%d" % now, author(XIANXIAN), "示例：悄悄问一句", now - 3_000, blocks=[{
+            "kind": "interactive", "id": "choice_secret", "interactiveType": "select",
+            "options": [{"id": "yes", "label": "示例：好"}, {"id": "no", "label": "示例：不好"}]}])
+        whisper["whisperTo"] = ["opus55"]
+        grid = message(cid, "msg_demo_choice_grid_%d" % now, author(XIANXIAN), "示例：抽一张今天的任务卡", now - 2_000, blocks=[{
+            "kind": "interactive", "id": "choice_cards", "interactiveType": "card-grid", "allowRandom": True,
+            "options": [{"id": "read", "label": "示例：读一篇", "emoji": "📖", "group": "示例：轻松"},
+                        {"id": "walk", "label": "示例：散步", "emoji": "🚶", "group": "示例：轻松"},
+                        {"id": "fix", "label": "示例：修一个小毛病", "emoji": "🔧", "group": "示例：认真"},
+                        {"id": "draw", "label": "示例：画一张图", "emoji": "🎨", "group": "示例：认真"}]}])
+        runtime = message(cid, "msg_demo_choice_runtime_%d" % now, author(XIANXIAN), "示例：这一步要你定", now - 1_000, blocks=[{
+            "kind": "interactive", "id": "choice_runtime", "interactiveType": "select", "runtimeDecision": True,
+            "options": [{"id": "keep", "label": "示例：保留"}, {"id": "drop", "label": "示例：去掉"}]}])
+        for msg in (alone, pair, whisper, grid, runtime):
+            self.add_message(msg)
+        return {"alone": alone["id"], "pair": pair["id"], "whisper": whisper["id"], "grid": grid["id"], "runtime": runtime["id"]}
+
+    def seed_settled_cards(self, cid="thread_demo_main"):
+        """Two approval cards a cat posted, both decided and gone from To-do, as the host stamps them (`meta.approval`):
+        a schedule approved whose record proves the task was created, and a taste rejected. The host's settled record of
+        each is read by id (`/v1/todo/items/approval:<producer>:<id>`), as desktop's chat receipt reads it."""
+        now = now_ms()
+        schedule_id, taste_id = "schedule-proposal-demo-settled", "taste-proposal-demo-settled"
+        proof = f"schedule-proposal:{schedule_id}:checkpoint:create:dyn-demo-water"
+        cards = message(cid, "msg_demo_settled_cards_%d" % now, author(XIANXIAN), "示例：这两件请你定一下。", now - 2_000, blocks=[
+            {"kind": "card", "title": "提议创建定时任务：示例：每天早上提醒喝水", "tone": "info",
+             "body": "批准后才会创建并注册该任务；当前尚未产生调度副作用。",
+             "fields": [{"label": "Task ID", "value": "dyn-demo-water"}, {"label": "Template", "value": "reminder"}],
+             "actions": [{"label": "批准并创建", "action": "schedule:approve", "payload": {"proposalId": schedule_id}},
+                         {"label": "驳回", "action": "schedule:reject", "payload": {"proposalId": schedule_id}}],
+             "meta": {"approval": {"producerId": "F139", "canonicalProposalId": schedule_id}}},
+            {"kind": "card", "title": "提议捕捉品味信号：示例：说明能删就删", "tone": "info",
+             "actions": [{"label": "同意", "action": "taste:approve", "payload": {"proposalId": taste_id}},
+                         {"label": "拒绝", "action": "taste:reject", "payload": {"proposalId": taste_id}}],
+             "meta": {"approval": {"producerId": "F221", "canonicalProposalId": taste_id}}},
+        ])
+        settled = {
+            f"approval:F139:{schedule_id}": {
+                "proposalId": schedule_id, "sourceFeatureId": "F139", "ownerUserId": "owner_demo",
+                "requesterCatId": "opus55", "summary": "提议创建定时任务：示例：每天早上提醒喝水",
+                "resolution": "accepted", "decidedAt": now - 60_000, "decidedBy": "owner_demo",
+                "detail": {"mutationKind": "create", "taskId": "dyn-demo-water", "canonicalEffectProofRef": proof},
+                "materialization": {"state": "succeeded", "effectProofRef": proof},
+            },
+            f"approval:F221:{taste_id}": {
+                "proposalId": taste_id, "sourceFeatureId": "F221", "ownerUserId": "owner_demo",
+                "requesterCatId": "opus55", "summary": "提议捕捉品味信号：示例：说明能删就删",
+                "resolution": "rejected", "decidedAt": now - 30_000, "decidedBy": "owner_demo",
+                "detail": {}, "materialization": {"state": "not_started"},
+            },
+        }
+        with self.lock:
+            if not hasattr(self, "todo_settled_by_item_id"):
+                self.todo_settled_by_item_id = {}
+            self.todo_settled_by_item_id.update(settled)
+        self.add_message(cards)
+        return {"message": cards["id"]}
+
+    def seed_widgets(self, cid="thread_demo_main", which=None):
+        """HTML widgets as the gateway passes them (no HTML in the list), their pages kept for the widget route: a short
+        one whose button changes its own words (the page's script runs), and a tall one past the 720 px fold.
+
+        The pages name PingFang SC first, as the works viewer does for a Chinese page: the iOS 26.3 simulator's web
+        views cannot fall back to it from the system stack (its file sits in the Mac's font assets), so they would draw
+        the Chinese as boxes there. Real phones have it."""
+        if which == "height":
+            return self.seed_height_widgets(cid)
+        now = now_ms()
+        short_html = ("<!doctype html><html><body style='margin:0;font:16px PingFang SC,-apple-system;padding:12px'>"
+                      "<p id='words'>示例：今天读了 3 篇</p>"
+                      "<button id='more' style='font:inherit'>示例：再读一篇</button>"
+                      "<script>var n=3;document.getElementById('more').addEventListener('click',function(){"
+                      "n+=1;document.getElementById('words').textContent='示例：今天读了 '+n+' 篇';});</script>"
+                      "</body></html>")
+        tall_html = ("<!doctype html><html><body style='margin:0;font:16px PingFang SC,-apple-system'>"
+                     "<div style='height:1200px;background:linear-gradient(#f6efe3,#e9dcc6);padding:12px;box-sizing:border-box'>"
+                     "<p>示例：很长的一页</p></div><p style='margin:8px 12px'>示例：最底下</p></body></html>")
+        short = message(cid, "msg_demo_widget_short_%d" % now, author(XIANXIAN), "示例：今天的读书进度。", now - 2_000,
+                        blocks=[{"kind": "html_widget", "id": "widget_reading", "title": "示例：读书进度", "height": 160}])
+        tall = message(cid, "msg_demo_widget_tall_%d" % now, author(XIANXIAN), "示例：一张很长的图表。", now - 1_000,
+                       blocks=[{"kind": "html_widget", "id": "widget_tall", "height": 400}])
+        with self.lock:
+            for msg, html in ((short, short_html), (tall, tall_html)):
+                block = dict(msg["blocks"][0], v=1, html=html)
+                self.widget_pages[(cid, msg["id"], block["id"])] = {"threadId": cid, "messageId": msg["id"], "block": block}
+        for msg in (short, tall):
+            self.add_message(msg)
+        return {"short": short["id"], "tall": tall["id"]}
+
+    def seed_height_widgets(self, cid):
+        """Two pages whose height the box must not simply follow: one at least as tall as the box (min-height:100vh with
+        the default margins, so always taller by its margins), and one whose button hides most of it. Both are the
+        conversation's own cat's: another cat's message is folded to a line, its widget not drawn until it is opened.
+        The first page says the viewport it is laid out in, and the width it was first laid out at. Seeded once per
+        conversation, so each test can ask for it."""
+        if cid in self.height_widgets:
+            return self.height_widgets[cid]
+        now = now_ms()
+        who = author(self.conversations.get(cid, {}).get("cat") or XIANXIAN)
+        screen_html = ("<!doctype html><html><head><script>var w0=innerWidth;</script></head>"
+                       "<body style='min-height:100vh;font:16px PingFang SC,-apple-system'>"
+                       "<p id='vp'>示例：铺满一屏的页面</p><script>setInterval(function(){"
+                       "document.getElementById('vp').textContent='示例：铺满一屏的页面，视口 '+innerHeight+'，起始宽 '+w0;},250);"
+                       "</script></body></html>")
+        shrink_html = ("<!doctype html><html><body style='margin:0;font:16px PingFang SC,-apple-system;padding:12px'>"
+                       "<button id='hide' style='font:inherit'>示例：收起这一段</button>"
+                       "<div id='part' style='height:400px;background:#f6efe3'>示例：可以收起的一段</div>"
+                       "<script>document.getElementById('hide').addEventListener('click',function(){"
+                       "document.getElementById('part').style.display='none';});</script>"
+                       "</body></html>")
+        screen = message(cid, "msg_demo_widget_screen_%d" % now, who, "示例：铺满一屏的小工具。", now - 2_000,
+                         blocks=[{"kind": "html_widget", "id": "widget_screen", "height": 200}])
+        shrink = message(cid, "msg_demo_widget_shrink_%d" % now, who, "示例：能收起一段的小工具。", now - 1_000,
+                         blocks=[{"kind": "html_widget", "id": "widget_shrink", "height": 120}])
+        with self.lock:
+            for msg, html in ((screen, screen_html), (shrink, shrink_html)):
+                block = dict(msg["blocks"][0], v=1, html=html)
+                self.widget_pages[(cid, msg["id"], block["id"])] = {"threadId": cid, "messageId": msg["id"], "block": block}
+        for msg in (screen, shrink):
+            self.add_message(msg)
+        self.height_widgets[cid] = {"screen": screen["id"], "shrink": shrink["id"]}
+        return self.height_widgets[cid]
+
+    def save_choice(self, cid, mid, body):
+        """PATCH …/block-state: the host's answered state on the choice, as the web's patchBlockState leaves it."""
+        block_id, selected = body.get("blockId"), body.get("selectedIds")
+        if not isinstance(block_id, str) or not block_id or not isinstance(selected, list) or not selected:
+            return 400, {"code": "bad_request", "message": "blockId and selectedIds are required"}
+        with self.lock:
+            msg = next((m for m in self.messages.get(cid, []) if m["id"] == mid), None)
+            block = next((b for b in (msg or {}).get("blocks", []) if b.get("kind") == "interactive" and b.get("id") == block_id), None)
+            if block is None:
+                return 404, {"code": "not_found", "message": "Block not found"}
+            block["disabled"], block["selectedIds"] = True, list(selected)
+        return 200, {"ok": True}
+
+    def seed_long_thread(self, cid="thread_demo_long", count=250):
+        with self.lock:
+            now = now_ms()
+            convo = {
+                "id": cid,
+                "title": "示例：250 条长对话滚动测试",
+                "pinned": False,
+                "cat": XIANXIAN,
+                "status": {"kind": "replied", "text": "刚回", "at": now, "key": "replied"},
+                "running": 0,
+                "needsYou": 0,
+                "unread": 0,
+                "lastHumanAt": now - 60_000,
+                "presentation": "plain",
+                "homePinned": False,
+                "isGeneral": False,
+            }
+            self.conversations[cid] = convo
+            msgs = []
+            for i in range(count):
+                at = now - (count - i) * 30_000
+                if i % 3 == 0:
+                    msgs.append(message(cid, f"msg_demo_long_{i:04d}", OWNER, f"第 {i + 1} 轮问题：请核对 `metric_{i}` 的延迟数据。", at))
+                else:
+                    body = (
+                        f"第 {i + 1} 条回复：**单卡延迟**稳定在 `{17.5 + (i % 7) * 0.1:.1f} ms`，"
+                        f"相关记录见 [主对话](/thread/thread_demo_main)。\n\n"
+                        f"- 采样窗口：最近 30 分钟\n- 结论：滚动流畅度与选字引用正常"
+                    )
+                    msgs.append(message(cid, f"msg_demo_long_{i:04d}", author(XIANXIAN if i % 2 else NAIGAI), body, at))
+            self.messages[cid] = msgs
+            self.full_page_cids.add(cid)
+            return convo
+
+    def seed_polish_fixtures(self):
+        """Dev: synthetic conversations for the 4 v6 polish fixes (decided/pending proposal cards,
+        full-width Markdown card fields, sub-threads strip, and running cat + host defaultRecipients)."""
+        with self.lock:
+            now = now_ms()
+            child = self._make(
+                "thread_demo_polish_child",
+                "示例：首页卡片渲染改造",
+                NAIGAI,
+                "replied",
+                "刚回",
+            )
+            self.messages[child["id"]] = [
+                message(child["id"], "msg_demo_polish_child_1", author(NAIGAI), "子对话已经建好，这里继续跟进卡片渲染改造。", now - 60_000),
+            ]
+
+            approved = self._make(
+                "thread_demo_polish_approved",
+                "示例：已同意提议卡片",
+                XIANXIAN,
+                "replied",
+                "刚回",
+            )
+            self.messages[approved["id"]] = [
+                message(approved["id"], "msg_demo_polish_app_0", OWNER, "把卡片改造拆一条子对话单独推进吧。", now - 240_000),
+                message(
+                    approved["id"],
+                    "msg_demo_polish_app_1",
+                    author(XIANXIAN),
+                    "好，我把开子对话的提议发出来了，已批准并建好。",
+                    now - 180_000,
+                    blocks=[{
+                        "kind": "card",
+                        "title": "提议新建子对话",
+                        "tone": "info",
+                        "fields": [
+                            {"label": "标题", "value": "首页卡片渲染改造"},
+                            {"label": "负责人", "value": "奶盖"},
+                            {
+                                "label": "首条消息",
+                                "value": (
+                                    "把已处理卡片改成**状态回执**并补全整宽 Markdown 渲染：\n\n"
+                                    "- 隐藏「批准并创建」「驳回」按钮\n"
+                                    "- 展示 `已同意 · 对话已开` 与可点「打开 ›」\n"
+                                    "- 长字段上下排布，不再大片右缩进"
+                                ),
+                            },
+                        ],
+                        "resolution": {
+                            "status": "approved",
+                            "threadId": child["id"],
+                        },
+                    }],
+                ),
+            ]
+
+            rejected = self._make(
+                "thread_demo_polish_rejected",
+                "示例：已拒绝提议卡片",
+                XIANXIAN,
+                "replied",
+                "刚回",
+            )
+            self.messages[rejected["id"]] = [
+                message(rejected["id"], "msg_demo_polish_rej_0", OWNER, "这条提议先别开，按电脑同一套规矩来。", now - 220_000),
+                message(
+                    rejected["id"],
+                    "msg_demo_polish_rej_1",
+                    author(XIANXIAN),
+                    "明白，这条提议已经记录为已拒绝。",
+                    now - 160_000,
+                    blocks=[{
+                        "kind": "card",
+                        "title": "提议新建子对话",
+                        "tone": "info",
+                        "fields": [
+                            {"label": "标题", "value": "单独维护移动端专属文案"},
+                            {
+                                "label": "首条消息",
+                                "value": "在移动端新建一套**独立文案表**与按钮命名，与电脑端分别迭代。",
+                            },
+                        ],
+                        "resolution": {
+                            "status": "rejected",
+                            "reason": "手机和电脑统一用同一套规则与文案，不另造一套",
+                        },
+                    }],
+                ),
+            ]
+
+            pending = self._make(
+                "thread_demo_polish_pending",
+                "示例：待批提议卡片",
+                XIANXIAN,
+                "replied",
+                "刚回",
+            )
+            self.messages[pending["id"]] = [
+                message(pending["id"], "msg_demo_polish_pen_0", OWNER, "还有一条待确认的子对话提议？", now - 200_000),
+                message(
+                    pending["id"],
+                    "msg_demo_polish_pen_1",
+                    author(XIANXIAN),
+                    "对，这一条还在等你拍板，按钮原样保留着。",
+                    now - 140_000,
+                    blocks=[{
+                        "kind": "card",
+                        "title": "提议新建子对话",
+                        "tone": "warning",
+                        "fields": [
+                            {"label": "标题", "value": "补充离线草稿冲突回归"},
+                            {"label": "负责人", "value": "小星星"},
+                            {
+                                "label": "首条消息",
+                                "value": "补两条**端到端**回归：\n\n1. 电脑修改草稿后手机保存命中 `409`\n2. 点选「用电脑上的」后草稿即时同步",
+                            },
+                        ],
+                        "actions": [
+                            {"label": "批准并创建"},
+                            {"label": "驳回"},
+                        ],
+                    }],
+                ),
+            ]
+
+            running = self._make(
+                "thread_demo_polish_running",
+                "示例：非主猫在跑顶栏",
+                XIANXIAN,
+                "thinking",
+                "在想…",
+            )
+            running["status"]["cat"] = XIAOXINGXING
+            running["defaultRecipients"] = [XIAOXINGXING]
+            self.messages[running["id"]] = [
+                message(running["id"], "msg_demo_polish_run_0", author(XIANXIAN), "这条对话平常是我主带，有难题可以随时叫小星星。", now - 300_000),
+                message(running["id"], "msg_demo_polish_run_1", OWNER, "@codex63-astra 帮我复核一下这组卡片渲染边界。", now - 30_000),
+            ]
+            return {
+                "child": child["id"],
+                "approved": approved["id"],
+                "rejected": rejected["id"],
+                "pending": pending["id"],
+                "running": running["id"],
+            }
+
+    def seed_original_approvals(self, version=2, fail_first_rejection=False):
+        """Serve the actual contract inputs in the owner-attention wire shape, with live timestamps."""
+        directory = os.path.join(HERE, "..", "CatCafeKit", "Tests", "CatCafeKitTests", "Fixtures")
+        now = now_ms()
+        items, records, manifest = [], {}, []
+        for producer in ("F225", "F231"):
+            with open(os.path.join(directory, f"{producer}.v2.json"), encoding="utf-8") as file:
+                fixture = json.load(file)
+            case = next(row["input"] for row in fixture["cases"] if row["input"]["name"].endswith("canonical-copy"))
+            approval = case["item"]
+            approval.pop("ownerUserId", None)
+            approval.update(createdAt=now, expiresAt=now + 86400000)
+            proposal_id = approval["proposalId"]
+            manifest.append({"id": producer, "cardContractVersion": version, "lifecycleVersion": 1})
+            items.append({
+                "id": f"decision:approval:{producer}:{proposal_id}", "kind": "decision",
+                "version": f"{proposal_id}-revision-1", "group": "decisions", "threadId": "example-origin",
+                "threadTitle": "Example discussion", "catId": approval["requesterCatId"],
+                "ask": approval["summary"], "at": now,
+                "decision": {"approval": approval, "originalApprovalCard": case["originalCard"]},
+            })
+            records[proposal_id] = case["original"]
+        with self.lock:
+            self.todo_manifest = [row for row in self.todo_manifest if row["id"] not in ("F225", "F231")] + manifest
+            self.todo_originals = records
+            self.handoff_outage = "reject" if fail_first_rejection else None
+            self.todo_items = items
+            self.todo_settled = []
+            self.todo_settled_by_item_id = {}
+            self.todo_snapshot_version += 1
+            ver = self.todo_snapshot_version
+        self.emit("attention", {"snapshotVersion": ver, "generatedAt": now})
+        return {"snapshotVersion": ver}
+
+    def seed_todo_fixtures(self):
+        """Seed rich synthetic To-do Batch 1 fixtures for bilingual zh/en verification (all 7 desktop groups + F128 round + F139 + F221 + F225 fallback + settled history)."""
+        now = now_ms()
+        with self.lock:
+            self.todo_snapshot_version += 1
+            # This suite intentionally represents a prior manifest even after the v2 UI test.
+            for entry in self.todo_manifest:
+                if entry["id"] in ("F225", "F231"):
+                    entry["cardContractVersion"] = 1
+            round_key = "round_demo_todo_1"
+            p1_id = "prop_demo_round_1"
+            p2_id = "prop_demo_round_2"
+            s1_id = "sched_demo_1"
+            t1_id = "taste_demo_1"
+            t2_id = "taste_demo_sensitive_2"
+            h1_id = "handoff_demo_1"
+
+            def nav(tid, mid):
+                return {
+                    "state": "anchored",
+                    "originRef": {"kind": "message", "threadId": tid, "messageId": mid},
+                    "approvalCardRef": {"threadId": tid, "messageId": mid},
+                }
+
+            p1_detail = {
+                "title": "Mobile To-do Contract Parity",
+                "reason": "Wire lossless passthrough and Swift contract tests for Batch 1 producers.",
+                "parentThreadId": "thread_demo_main",
+                "preferredCats": ["gemini-neon"],
+                "projectPath": "/workspace/demo-plugins",
+                "initialMessage": "@gemini-neon Wire the Batch 1 **To-do** parity pass and verify both languages.",
+                "reportingMode": "final-only",
+                "declaredWorkMode": "subtask",
+                "memberEfforts": {"gemini-neon": "high"},
+                "suggestedGroupId": "grp_demo_mobile",
+                "suggestedPinned": True,
+            }
+            p2_detail = {
+                "title": "Approval Card Bilingual Suite",
+                "reason": "Run paired Chinese and English simulator verification on identical fixtures.",
+                "parentThreadId": "thread_demo_main",
+                "preferredCats": ["codex63-astra"],
+                "projectPath": "/workspace/demo-plugins",
+                "initialMessage": "@codex63-astra Review Batch 1 native cards and fallback safety.",
+                "reportingMode": "final-only",
+                "declaredWorkMode": "investigation",
+                "memberEfforts": {"codex63-astra": "medium"},
+                "suggestedGroupId": "grp_demo_mobile",
+                "suggestedPinned": False,
+            }
+            s1_detail = {
+                "mutationKind": "update",
+                "taskId": "sched_demo_daily",
+                "trigger": {"type": "cron", "expression": "0 9 * * 1-5", "timezone": "America/Los_Angeles"},
+                "deliveryThreadId": "thread_demo_main",
+                "expectedFingerprint": "fp_demo_before",
+                "previousParams": {"prompt": "Check nightly status", "limit": 5},
+                "params": {"prompt": "Check nightly status and send bilingual digest", "limit": 10},
+            }
+            t1_detail = {
+                "takeaway": "Keep desktop wording verbatim on shared mobile surfaces; never invent parallel copy.",
+                "scene": "Mobile To-do and Approval Cards",
+                "dimension": "visual-quality",
+                "privacy": "public",
+                "tags": ["parity", "mobile"],
+                "quotes": ["Phone and desktop are one product — only the layout adapts."],
+                "decisionDigest": "sha256:demo_taste_digest_1",
+            }
+            t2_detail = {
+                "takeaway": "Review sensitive correction rule with collapsed original quote.",
+                "scene": "Private family workflow boundary",
+                "dimension": "architecture-aesthetics",
+                "privacy": "sensitive",
+                "tags": ["privacy", "correction"],
+                "quotes": ["SENSITIVE_QUOTE_HIDDEN_BY_DEFAULT"],
+                "correction": {
+                    "reason": "outdated",
+                    "suggestedPatch": {
+                        "takeaway": "Use updated bilingual desktop wording instead of legacy shortcut.",
+                        "dimension": "architecture-aesthetics",
+                    },
+                },
+                "decisionDigest": "sha256:demo_taste_digest_2",
+            }
+            h1_detail = {
+                "summary": "Carry ongoing thread context to a fresh session with verified handoff notes.",
+                "targetThread": "thread_demo_main",
+                "handoffPacket": "Checklist: 3 open steps, 0 destructive operations.",
+            }
+
+            self.todo_originals = {
+                p1_id: {
+                    "proposalId": p1_id,
+                    "status": "pending",
+                    "sourceThreadId": "thread_demo_main",
+                    "sourceCatId": "opus55",
+                    "createdAt": now - 180_000,
+                    "createdBy": "owner_demo",
+                    **p1_detail,
+                },
+                p2_id: {
+                    "proposalId": p2_id,
+                    "status": "pending",
+                    "sourceThreadId": "thread_demo_main",
+                    "sourceCatId": "opus55",
+                    "createdAt": now - 175_000,
+                    "createdBy": "owner_demo",
+                    **p2_detail,
+                },
+                s1_id: {
+                    "proposalId": s1_id,
+                    "ownerUserId": "owner_demo",
+                    "requesterCatId": "codex61-sol",
+                    "createdAt": now - 240_000,
+                    "status": "pending",
+                    "publication": {
+                        "state": "anchored",
+                        "envelope": {
+                            "canonicalProposalId": s1_id,
+                            "sourceFeatureId": "F139",
+                            "ownerUserId": "owner_demo",
+                            "requesterCatId": "codex61-sol",
+                            "createdAt": now - 240_000,
+                            "originRef": {"kind": "message", "threadId": "thread_demo_main", "messageId": "msg_demo_sched_1"},
+                            "approvalCardRef": {"threadId": "thread_demo_main", "messageId": "msg_demo_sched_1"},
+                        },
+                    },
+                    "mutation": {
+                        "kind": "update",
+                        "taskId": "sched_demo_daily",
+                        "expectedFingerprint": "fp_demo_before",
+                        "params": {"prompt": "Check nightly status and send bilingual digest", "limit": 10},
+                        "taskSnapshot": {
+                            "id": "sched_demo_daily",
+                            "templateId": "tpl_digest",
+                            "enabled": True,
+                            "deliveryThreadId": "thread_demo_main",
+                            "trigger": {"type": "cron", "expression": "0 9 * * 1-5", "timezone": "America/Los_Angeles"},
+                            "params": {"prompt": "Check nightly status", "limit": 5},
+                            "display": {
+                                "label": "Weekday morning digest",
+                                "description": "Summarizes open overnight runs and posts into the main thread.",
+                            },
+                        },
+                    },
+                },
+                t1_id: {
+                    "proposalId": t1_id,
+                    "status": "pending",
+                    "decisionDigest": "sha256:demo_taste_digest_1",
+                },
+                t2_id: {
+                    "proposalId": t2_id,
+                    "status": "pending",
+                    "decisionDigest": "sha256:demo_taste_digest_2",
+                },
+            }
+
+            long_review_summary = (
+                "A complete work review needs a decision on the new revision before this evening, "
+                "including the full verification checklist and final sentence. END MARKER"
+            )
+
+            # Mirror real host companion-decision-items.ts:99: `ownerUserId` is omitted from inner
+            # `decision.approval` and supplied by the outer `OwnerAttentionSnapshotV1.ownerUserId`.
+            self.todo_items = [
+                {
+                    "id": f"decision:approval:F128:{p1_id}",
+                    "version": "v1",
+                    "group": "decisions",
+                    "threadId": "thread_demo_main",
+                    "threadTitle": "家里的大事",
+                    "catId": "opus55",
+                    "ask": p1_detail["title"],
+                    "at": now - 180_000,
+                    "kind": "decision",
+                    "decision": {
+                        "approval": {
+                            "proposalId": p1_id,
+                            "sourceFeatureId": "F128",
+                            "requesterCatId": "opus55",
+                            "createdAt": now - 180_000,
+                            "inlineApprovable": True,
+                            "decisionMode": "inline",
+                            "summary": p1_detail["title"],
+                            "detail": p1_detail,
+                            "navigation": nav("thread_demo_main", "msg_demo_round_1"),
+                            "resolution": "open",
+                            "materialization": {"state": "not_started"},
+                            "round": {
+                                "key": round_key,
+                                "replaced": {
+                                    "proposalId": "prop_demo_round_1_prev",
+                                    "before": {
+                                        "preferredCats": ["codex61-sol"],
+                                        "memberEfforts": {"gemini-neon": "medium"},
+                                    },
+                                },
+                            },
+                        }
+                    },
+                },
+                {
+                    "id": f"decision:approval:F128:{p2_id}",
+                    "version": "v1",
+                    "group": "decisions",
+                    "threadId": "thread_demo_main",
+                    "threadTitle": "家里的大事",
+                    "catId": "opus55",
+                    "ask": p2_detail["title"],
+                    "at": now - 175_000,
+                    "kind": "decision",
+                    "decision": {
+                        "approval": {
+                            "proposalId": p2_id,
+                            "sourceFeatureId": "F128",
+                            "requesterCatId": "opus55",
+                            "createdAt": now - 175_000,
+                            "inlineApprovable": True,
+                            "decisionMode": "inline",
+                            "summary": p2_detail["title"],
+                            "detail": p2_detail,
+                            "navigation": nav("thread_demo_main", "msg_demo_round_2"),
+                            "resolution": "open",
+                            "materialization": {"state": "not_started"},
+                            "round": {"key": round_key},
+                        }
+                    },
+                },
+                {
+                    "id": f"decision:approval:F139:{s1_id}",
+                    "version": "v1",
+                    "group": "decisions",
+                    "threadId": "thread_demo_main",
+                    "threadTitle": "家里的大事",
+                    "catId": "codex61-sol",
+                    "ask": "Update weekday digest schedule",
+                    "at": now - 240_000,
+                    "kind": "decision",
+                    "decision": {
+                        "approval": {
+                            "proposalId": s1_id,
+                            "sourceFeatureId": "F139",
+                            "requesterCatId": "codex61-sol",
+                            "createdAt": now - 240_000,
+                            "inlineApprovable": True,
+                            "decisionMode": "inline",
+                            "summary": "Update weekday digest schedule",
+                            "detail": s1_detail,
+                            "navigation": nav("thread_demo_main", "msg_demo_sched_1"),
+                            "resolution": "open",
+                            "materialization": {"state": "not_started"},
+                        }
+                    },
+                },
+                {
+                    "id": f"decision:approval:F221:{t1_id}",
+                    "version": "v1",
+                    "group": "decisions",
+                    "threadId": "thread_demo_phone",
+                    "threadTitle": "手机 App 第一版",
+                    "catId": "gemini-neon",
+                    "ask": "Keep desktop wording verbatim on shared mobile surfaces",
+                    "at": now - 300_000,
+                    "kind": "decision",
+                    "decision": {
+                        "approval": {
+                            "proposalId": t1_id,
+                            "sourceFeatureId": "F221",
+                            "requesterCatId": "gemini-neon",
+                            "createdAt": now - 300_000,
+                            "inlineApprovable": True,
+                            "decisionMode": "inline",
+                            "summary": "Keep desktop wording verbatim on shared mobile surfaces",
+                            "detail": t1_detail,
+                            "navigation": nav("thread_demo_phone", "msg_demo_taste_1"),
+                            "resolution": "open",
+                            "materialization": {"state": "not_started"},
+                        }
+                    },
+                },
+                {
+                    "id": f"decision:approval:F221:{t2_id}",
+                    "version": "v1",
+                    "group": "decisions",
+                    "threadId": "thread_demo_phone",
+                    "threadTitle": "手机 App 第一版",
+                    "catId": "gemini-neon",
+                    "ask": "Review sensitive correction rule with collapsed original quote",
+                    "at": now - 310_000,
+                    "kind": "decision",
+                    "decision": {
+                        "approval": {
+                            "proposalId": t2_id,
+                            "sourceFeatureId": "F221",
+                            "requesterCatId": "gemini-neon",
+                            "createdAt": now - 310_000,
+                            "inlineApprovable": True,
+                            "decisionMode": "inline",
+                            "summary": "Review sensitive correction rule with collapsed original quote",
+                            "detail": t2_detail,
+                            "navigation": nav("thread_demo_phone", "msg_demo_taste_2"),
+                            "resolution": "open",
+                            "materialization": {"state": "not_started"},
+                        }
+                    },
+                },
+                {
+                    "id": f"decision:approval:F225:{h1_id}",
+                    "version": "v1",
+                    "group": "decisions",
+                    "threadId": "thread_demo_main",
+                    "threadTitle": "家里的大事",
+                    "catId": "opus55",
+                    "ask": "Session handoff proposal (F225)",
+                    "at": now - 360_000,
+                    "kind": "decision",
+                    "decision": {
+                        "approval": {
+                            "proposalId": h1_id,
+                            "sourceFeatureId": "F225",
+                            "requesterCatId": "opus55",
+                            "createdAt": now - 360_000,
+                            "inlineApprovable": True,
+                            "decisionMode": "inline",
+                            "summary": "Session handoff proposal (F225)",
+                            "detail": h1_detail,
+                            "navigation": nav("thread_demo_main", "msg_demo_handoff_1"),
+                            "resolution": "open",
+                            "materialization": {"state": "not_started"},
+                        }
+                    },
+                },
+                {
+                    "id": "decision:review_demo_long",
+                    "version": "v1",
+                    "group": "other",
+                    "threadId": "thread_demo_phone",
+                    "threadTitle": "手机 App 第一版",
+                    "catId": "codex63-astra",
+                    "ask": long_review_summary[:79] + "…",
+                    "at": now - 390_000,
+                    "kind": "decision",
+                    "decision": {
+                        "decisionRef": "f309.content_review:review_demo_long",
+                        "kind": "judgment",
+                        "summary": long_review_summary,
+                        "linkedNeedsMe": [
+                            {
+                                "receipt": {
+                                    "eligible": True,
+                                    "kind": "judgment",
+                                    "producer": {"producerId": "f309.content_review", "subjectRef": "review_demo_long"},
+                                    "recommendation": "Approve revision 2 after checking screenshots.",
+                                },
+                                "ownerRead": {
+                                    "work": {"title": "Mobile parity walkthrough", "ownerCatId": "gemini-neon"},
+                                    "brief": {"outcome": {"state": "known", "value": "Confirm desktop and phone parity"}},
+                                },
+                            }
+                        ],
+                    },
+                },
+                {
+                    "id": "mention:msg_demo_mention_1",
+                    "version": "v1",
+                    "group": "mentions",
+                    "threadId": "thread_demo_phone",
+                    "threadTitle": "手机 App 第一版",
+                    "catId": "codex63-astra",
+                    "ask": "Should we bundle the fallback copy snapshot for offline launch?",
+                    "at": now - 420_000,
+                    "kind": "mention",
+                    "mention": {
+                        "messageId": "msg_demo_mention_1",
+                        "content": "@you Should we bundle the fallback copy snapshot for offline launch? Runtime fetch updates it over ETag/304 whenever the host is reachable.",
+                        "context": "Discussing Batch 1 runtime shell-copy loading and offline degradation.",
+                        "thread": {"leadId": "mention:msg_demo_mention_1", "open": 1},
+                    },
+                },
+                {
+                    "id": "mention:msg_demo_stale_1",
+                    "version": "v1",
+                    "group": "stale_mentions",
+                    "threadId": "thread_demo_learning",
+                    "threadTitle": "示例模型优化",
+                    "catId": "codex61-sol",
+                    "ask": "Archive last week's latency table?",
+                    "at": now - 9 * 24 * 3600 * 1000,
+                    "kind": "mention",
+                    "mention": {
+                        "messageId": "msg_demo_stale_1",
+                        "content": "@you Archive last week's latency table once the new benchmark settles?",
+                        "thread": {"leadId": "mention:msg_demo_stale_1", "open": 1},
+                    },
+                },
+                {
+                    "id": "draft:thread_demo_phone",
+                    "version": "v1",
+                    "group": "drafts",
+                    "threadId": "thread_demo_phone",
+                    "threadTitle": "手机 App 第一版",
+                    "at": now - 600_000,
+                    "kind": "draft",
+                    "draft": {
+                        "revision": 3,
+                        "updatedAt": now - 600_000,
+                        "preview": "Notes for Batch 2: add F225 and F231 native cards after Batch 1 lands...",
+                        "length": 146,
+                        "hasAttachments": True,
+                        "private": False,
+                    },
+                },
+                {
+                    "id": "reminder:rem_demo_1",
+                    "version": "v1",
+                    "group": "reminders",
+                    "threadId": "thread_demo_main",
+                    "threadTitle": "家里的大事",
+                    "at": now - 900_000,
+                    "kind": "reminder",
+                    "reminder": {
+                        "key": "rem_demo_1",
+                        "category": "maintenance",
+                        "title": "Host restart pending after contract PR merges",
+                        "detail": "Install mobile build once host runtime serves the new shell-copy endpoint.",
+                    },
+                },
+                {
+                    "id": "mention:msg_demo_quiet_1",
+                    "version": "v1",
+                    "group": "quiet",
+                    "threadId": "thread_demo_main",
+                    "threadTitle": "家里的大事",
+                    "catId": "gemini-neon",
+                    "ask": "FYI: Swift contract tests passed 43/43.",
+                    "at": now - 1_200_000,
+                    "kind": "mention",
+                    "mention": {
+                        "messageId": "msg_demo_quiet_1",
+                        "content": "FYI: Swift contract tests passed 43/43 — no action needed.",
+                    },
+                },
+            ]
+
+            self.drafts["thread_demo_phone"] = {
+                "text": "Notes for Batch 2: add F225 and F231 native cards after Batch 1 lands, then align Watch notifications with the authoritative host To-do badge.",
+                "revision": 3,
+            }
+
+            self.todo_settled = [
+                {
+                    "proposalId": "prop_demo_settled_1",
+                    "sourceFeatureId": "F128",
+                    "ownerUserId": "owner_demo",
+                    "requesterCatId": "opus55",
+                    "summary": "Polish v6 conversation header & receipts",
+                    "resolution": "accepted",
+                    "decidedAt": now - 3_600_000,
+                    "decidedBy": "owner_demo",
+                    "navigation": nav("thread_demo_main", "msg_demo_settled_1"),
+                },
+                {
+                    "proposalId": "sched_demo_settled_2",
+                    "sourceFeatureId": "F139",
+                    "ownerUserId": "owner_demo",
+                    "requesterCatId": "codex61-sol",
+                    "summary": "Remove temporary weekend reminder",
+                    "resolution": "rejected",
+                    "decidedAt": now - 7_200_000,
+                    "decidedBy": "owner_demo",
+                    "navigation": nav("thread_demo_main", "msg_demo_settled_2"),
+                },
+            ]
+            self.todo_handled_mentions = [
+                {
+                    "decisionRef": f"user_mention:thread_demo_main:msg_hist_{i}",
+                    "kind": "user_mention",
+                    "summary": "对话中的请求",
+                    "userMention": {
+                        "threadId": "thread_demo_main",
+                        "threadTitle": "家里的大事",
+                        "messageId": f"msg_hist_{i}",
+                        "catId": "codex63-astra",
+                        "content": f"Handled history message #{i}: verified desktop parity item.",
+                        "timestamp": now - (i * 60_000),
+                        "handled": True,
+                        "handledReason": "done" if i % 2 == 1 else "replied",
+                        "handledAt": now - (i * 30_000),
+                        "expectedRevision": i,
+                    },
+                }
+                for i in range(1, 22)
+            ]
+            self.todo_ignored = [
+                {
+                    "decisionRef": "approval:F128:prop_demo_ignored_1",
+                    "kind": "approval",
+                    "summary": "Deferred exploration thread (ignored)",
+                    "preferenceCoordinate": {"kind": "approval", "sourceFeatureId": "F128", "proposalId": "prop_demo_ignored_1"},
+                    "approval": {
+                        "proposalId": "prop_demo_ignored_1",
+                        "sourceFeatureId": "F128",
+                        "requesterCatId": "opus55",
+                        "createdAt": now - 5_000_000,
+                        "summary": "Deferred exploration thread (ignored)",
+                        "navigation": nav("thread_demo_main", "msg_demo_ignored_1"),
+                    },
+                }
+            ]
+            self.todo_undo_store = {}
+            self.todo_settled_by_item_id = {}
+            self.todo_mentions_omitted = False
+            ver = self.todo_snapshot_version
+        self.emit("attention", {"snapshotVersion": ver, "generatedAt": now})
+        return {"snapshotVersion": ver, "count": len(self.todo_items)}
+
+    def todo_snapshot(self):
+        with self.lock:
+            omitted = getattr(self, "todo_mentions_omitted", False)
+            visible_items = [it for it in self.todo_items if not (omitted and it.get("group") == "mentions")]
+            counts = {"decisions": 0, "other": 0, "mentions": 0, "stale_mentions": 0, "drafts": 0, "reminders": 0, "quiet": 0}
+            for item in visible_items:
+                g = item.get("group")
+                if g in counts:
+                    counts[g] += 1
+            badge_n = counts["decisions"] + counts["other"] + counts["mentions"]
+            ok = {"status": "ok", "exhaustiveness": "exhaustive"}
+            mentions_src = {"status": "unavailable", "exhaustiveness": "unknown"} if omitted else ok
+            return {
+                "v": 1,
+                "ownerUserId": "owner_demo",
+                "snapshotVersion": self.todo_snapshot_version,
+                "generatedAt": now_ms(),
+                "status": "partial" if omitted else "ok",
+                "sources": {"decisions": ok, "mentions": mentions_src, "asks": ok, "drafts": ok, "reminders": ok},
+                "consistency": {"state": "consistent", "reasons": []},
+                "counts": {"badge": {"count": badge_n, "known": badge_n}, "groups": counts},
+                "items": copy.deepcopy(visible_items),
+            }
+
+    def todo_action(self, body):
+        action = body.get("action") or ""
+        targets = body.get("items") or []
+        ids = {t.get("id") for t in targets if isinstance(t, dict) and t.get("id")}
+        now = now_ms()
+        undo_id = None
+        with self.lock:
+            if action == "undo_ignore":
+                uid = body.get("undoId")
+                saved = self.todo_undo_store.pop(uid, []) if uid else []
+                for it in saved:
+                    if not any(x["id"] == it["id"] for x in self.todo_items):
+                        self.todo_items.append(it)
+                self.todo_ignored = [x for x in self.todo_ignored if x.get("id") not in {i["id"] for i in saved}]
+                self.todo_snapshot_version += 1
+                ver = self.todo_snapshot_version
+                item_reads = [
+                    {"v": 1, "ownerUserId": "owner_demo", "id": i["id"], "readAt": now, "state": "open", "item": copy.deepcopy(i)}
+                    for i in saved
+                ]
+                out = {"v": 1, "action": action, "outcome": "done", "items": item_reads, "snapshotVersion": ver}
+            elif action == "restore_decision":
+                self.todo_ignored = [
+                    x for x in self.todo_ignored
+                    if x.get("decisionRef") not in ids and x.get("id") not in ids
+                ]
+                self.todo_snapshot_version += 1
+                ver = self.todo_snapshot_version
+                item_reads = [
+                    {"v": 1, "ownerUserId": "owner_demo", "id": target_id, "readAt": now, "state": "open", "item": None}
+                    for target_id in ids
+                ]
+                out = {"v": 1, "action": action, "outcome": "done", "items": item_reads, "snapshotVersion": ver}
+            else:
+                matched = [it for it in self.todo_items if it["id"] in ids]
+                item_reads = []
+                if action == "set_verdict":
+                    needs_owner = bool(body.get("needsOwner"))
+                    for it in matched:
+                        it["group"] = "mentions" if needs_owner else "quiet"
+                        item_reads.append({"v": 1, "ownerUserId": "owner_demo", "id": it["id"], "readAt": now, "state": "open", "item": copy.deepcopy(it)})
+                elif action in ("ignore", "mark_done", "not_now", "discard_draft"):
+                    self.todo_items = [it for it in self.todo_items if it["id"] not in ids]
+                    if action == "ignore":
+                        undo_id = f"undo_demo_{now}"
+                        self.todo_undo_store[undo_id] = copy.deepcopy(matched)
+                        for it in matched:
+                            m = it.get("mention") or {}
+                            self.todo_ignored.insert(0, {
+                                "decisionRef": it["id"],
+                                "kind": "user_mention",
+                                "summary": "对话中的请求",
+                                "userMention": {
+                                    "threadId": it.get("threadId") or "thread_demo_main",
+                                    "threadTitle": it.get("threadTitle") or "",
+                                    "messageId": m.get("messageId") or it["id"],
+                                    "catId": it.get("catId") or "",
+                                    "content": m.get("content") or it.get("ask") or it["id"],
+                                    "timestamp": it.get("at") or now,
+                                    "handled": True,
+                                    "handledReason": "ignored",
+                                    "handledAt": now,
+                                    "expectedRevision": m.get("expectedRevision") or 1,
+                                },
+                            })
+                            item_reads.append({"v": 1, "ownerUserId": "owner_demo", "id": it["id"], "readAt": now, "state": "settled", "settled": {"kind": "mention", "handledReason": "ignored"}})
+                    elif action == "mark_done":
+                        undo_id = f"undo_demo_{now}"
+                        self.todo_undo_store[undo_id] = copy.deepcopy(matched)
+                        for it in matched:
+                            m = it.get("mention") or {}
+                            self.todo_handled_mentions.insert(0, {
+                                "decisionRef": it["id"],
+                                "kind": "user_mention",
+                                "summary": "对话中的请求",
+                                "userMention": {
+                                    "threadId": it.get("threadId") or "thread_demo_main",
+                                    "threadTitle": it.get("threadTitle") or "",
+                                    "messageId": m.get("messageId") or it["id"],
+                                    "catId": it.get("catId") or "",
+                                    "content": m.get("content") or it.get("ask") or it["id"],
+                                    "timestamp": it.get("at") or now,
+                                    "handled": True,
+                                    "handledReason": "done",
+                                    "handledAt": now,
+                                    "expectedRevision": m.get("expectedRevision") or 1,
+                                },
+                            })
+                            item_reads.append({"v": 1, "ownerUserId": "owner_demo", "id": it["id"], "readAt": now, "state": "settled", "settled": {"kind": "mention", "handledReason": "done"}})
+                    elif action == "discard_draft":
+                        for it in matched:
+                            item_reads.append({"v": 1, "ownerUserId": "owner_demo", "id": it["id"], "readAt": now, "state": "gone", "reason": "missing"})
+                    else:
+                        for it in matched:
+                            item_reads.append({"v": 1, "ownerUserId": "owner_demo", "id": it["id"], "readAt": now, "state": "open", "item": copy.deepcopy(it)})
+                self.todo_snapshot_version += 1
+                ver = self.todo_snapshot_version
+                out = {"v": 1, "action": action, "outcome": "done", "items": item_reads, "snapshotVersion": ver}
+                if undo_id:
+                    out["undoId"] = undo_id
+        self.emit("attention", {"snapshotVersion": ver, "generatedAt": now})
+        return out
+
+    def todo_settle_proposal(self, feature_id, proposal_id, resolution):
+        now = now_ms()
+        with self.lock:
+            orig = self.todo_originals.get(proposal_id)
+            if orig is not None:
+                orig["status"] = "approved" if resolution == "accepted" else "rejected"
+            item_id = f"decision:approval:{feature_id}:{proposal_id}"
+            removed = next((it for it in self.todo_items if it["id"] == item_id), None)
+            self.todo_items = [it for it in self.todo_items if it["id"] != item_id]
+            if removed is not None:
+                app_obj = (removed.get("decision") or {}).get("approval") or {}
+                settled_entry = {
+                    "proposalId": proposal_id,
+                    "sourceFeatureId": feature_id,
+                    "ownerUserId": "owner_demo",
+                    "requesterCatId": app_obj.get("requesterCatId"),
+                    "summary": app_obj.get("summary") or removed.get("ask") or proposal_id,
+                    "resolution": resolution,
+                    "decidedAt": now,
+                    "decidedBy": "owner_demo",
+                    "navigation": app_obj.get("navigation"),
+                    "materialization": {"state": "succeeded" if feature_id in ("F225", "F231") and resolution == "accepted" else "not_started"},
+                }
+                self.todo_settled.insert(0, settled_entry)
+                if not hasattr(self, "todo_settled_by_item_id"):
+                    self.todo_settled_by_item_id = {}
+                self.todo_settled_by_item_id[item_id] = settled_entry
+            self.todo_snapshot_version += 1
+            ver = self.todo_snapshot_version
+        self.emit("attention", {"snapshotVersion": ver, "generatedAt": now})
+        return {"ok": True, "proposalId": proposal_id, "resolution": resolution}
+
+    def todo_request_revision(self, proposal_ids, instruction):
+        now = now_ms()
+        ask_obj = {"messageId": f"msg_demo_rev_{now}", "instruction": instruction, "requestedAt": now}
+        with self.lock:
+            for it in self.todo_items:
+                app_obj = (it.get("decision") or {}).get("approval")
+                if app_obj and app_obj.get("proposalId") in proposal_ids:
+                    if app_obj.get("round") is not None:
+                        app_obj["round"]["ask"] = ask_obj
+            self.todo_snapshot_version += 1
+            ver = self.todo_snapshot_version
+        self.emit("attention", {"snapshotVersion": ver, "generatedAt": now})
+        return {"ok": True, "proposalIds": list(proposal_ids), "messageId": ask_obj["messageId"]}
+
     def reset_home(self):
         """Home as the fixture has it again (times moved to now), for a test that needs the stars."""
         with self.lock:
-            self.home = load_fixture("home.json")
+            self.home = home_asks.with_source_hashes(load_fixture("home.json"))
+            self.start_asks()
             shift_times(self.home, self.time_shift)
         self.emit("home", self.home_body())
-
-    def snooze(self, ids):
-        """Not now: the waiting items leave home (the host would bring them back in three days)."""
-        with self.lock:
-            gone = [w for w in self.home["waiting"] if w["id"] in ids]
-            self.home["waiting"] = [w for w in self.home["waiting"] if w["id"] not in ids]
-            for star in self.home["stars"]:
-                left = [w for w in self.home["waiting"] if w["conversationId"] == star["id"]]
-                if any(w["conversationId"] == star["id"] for w in gone):
-                    star["needsYou"] = len(left)
-                    star["waiting"] = {"count": len(left), "oldestAt": min(w["at"] for w in left)} if left else None
-                    if not left:
-                        star["why"] = [w for w in star["why"] if w["kind"] != "waiting"]
-                for kid in star.get("kids", []):
-                    kid["waiting"] = any(w["conversationId"] == kid["id"] for w in self.home["waiting"])
-        version = self.next_version()
-        self.emit("home", self.home_body())
-        return now_ms() + 3 * 24 * 3600 * 1000, version
 
     def add_message(self, msg, replaces=None):
         if msg["author"].get("kind") == "cat":
@@ -633,6 +2174,8 @@ class State:
 
     def log_request(self, method, path, body):
         with self.lock:
+            if isinstance(body, dict) and isinstance(body.get("__raw__"), (bytes, bytearray)):
+                body = {"bytes": len(body["__raw__"])}
             self.requests.append({"seq": len(self.requests) + 1, "method": method, "path": path, "body": body})
 
     def play_fixture_once(self):
@@ -678,14 +2221,16 @@ class State:
         slow = "慢" in owner_text
         run = secrets.token_hex(3)
         lead = convo.get("presentation") == "lead"
-        c = convo.get("cat") or XIANXIAN
+        by_id = {x["id"]: x for x in (XIANXIAN, XIAOTAIYANG, XIAOXINGXING, NAIGAI, TANTAN)}
+        routed = route_text(cid, owner_text)["targets"]
+        c = (by_id.get(routed[0]["catId"]) if routed else None) or convo.get("cat") or XIANXIAN
 
         def go():
             time.sleep(0.6)
-            self.set_status(cid, {"kind": "thinking", "text": "在想…", "at": now_ms(),
+            self.set_status(cid, {"kind": "thinking", "text": "在想…", "at": now_ms(), "cat": c,
                                   "executionId": f"exec_{run}", "invocationId": f"inv_{run}"})
             time.sleep(3.0 if slow else 1.4)
-            self.set_status(cid, {"kind": "replying", "text": "在回你", "at": now_ms(),
+            self.set_status(cid, {"kind": "replying", "text": "在回你", "at": now_ms(), "cat": c,
                                   "executionId": f"exec_{run}", "invocationId": f"inv_{run}"})
             earlier = ["我去推理优化和手机 App 两条线各看一眼。", "两边都看完了。"]
             answer = ("收到。我去看了一眼：\n\n"
@@ -710,6 +2255,10 @@ class State:
                            "fields": [{"label": "目标", "value": "≤ 18 ms"}, {"label": "现在", "value": "18.8 ms"}],
                            "links": [{"label": "A 队", "conversationId": "thread_demo_team_a"},
                                      {"label": "这件事的 4 条线", "groupId": "group:demo_inference"}]}]
+            with self.lock:
+                if convo.get("cat") is None:
+                    convo["cat"] = c
+                convo["defaultRecipients"] = [c]
             final = message(cid, f"msg_demo_reply_{run}", author(c), answer, now_ms(), blocks,
                             earlier=earlier if lead else None)
             self.add_message(final, replaces=stream_id)
@@ -735,9 +2284,11 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- helpers ----------------------------------------------------------
 
-    def send_json(self, status, body):
+    def send_json(self, status, body, headers=None):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -748,7 +2299,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         length = int(self.headers.get("Content-Length") or 0)
-        return json.loads(self.rfile.read(length) or b"{}") if length else {}
+        raw = self.rfile.read(length) if length else b""
+        if (self.headers.get("Content-Type") or "").startswith("application/octet-stream"):
+            return {"__raw__": raw}
+        return json.loads(raw or b"{}") if raw else {}
 
     def offline(self):
         if time.time() < STATE.offline_until:
@@ -760,6 +2314,29 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return False
 
+    def phone_storage(self, writable):
+        folder = phone_folder()
+        if folder is None or not os.path.isdir(folder):
+            return self.error(409, "no_phone_folder", "start the mock with --sim <simulator udid>, after the app paired")
+        os.chmod(folder, 0o755 if writable else 0o555)
+        STATE.locked_folder = None if writable else folder
+        return self.send_json(200, {"writable": writable})
+
+    def phone_outbox(self, cid, messages=None):
+        folder = phone_folder()
+        if folder is None or not os.path.isdir(folder):
+            return self.error(409, "no_phone_folder", "start the mock with --sim <simulator udid>, after the app paired")
+        safe = "".join(c if (c.isalnum() or c in "-_.") else "_" for c in f"outbox-{cid}")
+        path = os.path.join(folder, safe)
+        if messages is not None:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(messages, f, ensure_ascii=False)
+            return self.send_json(200, {"written": len(messages)})
+        if not os.path.exists(path):
+            return self.send_json(200, {"messages": []})
+        with open(path, "r", encoding="utf-8") as f:
+            return self.send_json(200, {"messages": json.load(f)})
+
     def authorized(self):
         if self.headers.get("Authorization") != f"Bearer {STATE.device_key}":
             self.error(401, "device_unknown", "这台手机没有配对")
@@ -769,16 +2346,19 @@ class Handler(BaseHTTPRequestHandler):
     # -- routes -----------------------------------------------------------
 
     def do_GET(self):
-        if self.offline():
-            return
         url = urlparse(self.path)
         parts = [unquote(p) for p in url.path.strip("/").split("/")]
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if not (parts and parts[0] == "dev") and self.offline():
+            return
         if parts == ["dev", "requests"]:
             since = int(query.get("since") or 0)
             with STATE.lock:
                 return self.send_json(200, {"requests": [r for r in STATE.requests if r["seq"] > since]})
-        STATE.log_request("GET", url.path, None)
+        if parts == ["dev", "outbox"]:
+            return self.phone_outbox(query.get("conversationId") or "thread_demo_main")
+        request_path = self.path if parts[:3] == ["v1", "home", "portraits"] and parts[-1] == "image" else url.path
+        STATE.log_request("GET", request_path, None)
         if not self.authorized():
             return
         if parts == ["v1", "home"]:
@@ -787,6 +2367,195 @@ class Handler(BaseHTTPRequestHandler):
             if delay:
                 time.sleep(delay / 1000)
             return self.send_json(200, body)
+        if parts[:2] == ["v1", "home"]:
+            if parts[2:] == ["happening-now"]:
+                with STATE.lock:
+                    result = home_activity.projection(now_ms(), STATE.home_activity_mode,
+                                                      STATE.home_activity_stopped, STATE.home_activity_started)
+                if result is None:
+                    return self.error(404, "not_found", "Home source unavailable")
+                return self.send_json(200, result)
+            if parts[2:] == ["holds", home_activity.JOB]:
+                return self.send_json(200, {
+                    "taskId": home_activity.JOB, "catId": home_activity.CAT,
+                    "access": {"lifecycleVisibility": "full"}, "lifecycle": {"mode": "wake_when"},
+                    "job": {"jobId": "example-output", "originTaskId": home_activity.JOB,
+                            "state": "running", "command": "example test",
+                            "createdAt": STATE.home_activity_started, "tail": "Example output"},
+                })
+            if len(parts) == 4 and parts[2] == "portraits":
+                return self.send_json(200, {"candidates": {"items": [{
+                    "record": {"name": "Example portrait.png", "indexedVersionRef": home_activity.PORTRAIT},
+                }, {
+                    "record": {"name": "Second example portrait.png", "indexedVersionRef": home_activity.OTHER_PORTRAIT},
+                }]}})
+            if len(parts) == 5 and parts[2] == "portraits" and parts[4] == "image":
+                colors = {
+                    home_activity.PORTRAIT: ((255, 220, 160), (190, 105, 48)),
+                    home_activity.OTHER_PORTRAIT: ((184, 221, 250), (62, 104, 175)),
+                }.get(query.get("ref"))
+                if colors is None:
+                    return self.error(404, "avatar_not_found", "Unknown fixture portrait")
+                data = demo_png(64, 64, *colors)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            if parts[2:] == ["sessions", "example-session", "invocations", home_activity.CHILD]:
+                return self.send_json(200, home_activity.trajectory())
+        if parts == ["v1", "conversations", home_activity.THREAD, "trajectory", home_activity.CHILD]:
+            return self.send_json(200, {"threadId": home_activity.THREAD, "invocationId": home_activity.CHILD,
+                                        "sessionId": "example-session"})
+        if parts == ["v1", "cats"]:
+            return self.send_json(200, {"cats": MENTION_CATS})
+        if parts == ["v1", "glance"]:
+            # What the conversations of the slips on screen are up to; ids it does not know are left out.
+            ids = [i for i in (query.get("ids") or "").split(",") if i]
+            if not ids or len(ids) > 24:
+                return self.send_json(400, {"code": "bad_request", "message": "ids must be 1–24 conversation ids"})
+            with STATE.lock:
+                return self.send_json(200, {"items": [copy.deepcopy(STATE.glances[i]) for i in ids if i in STATE.glances]})
+        if parts == ["v1", "routes"]:
+            # No relay line here: the mock is one address (protocol "Relay line").
+            return self.send_json(200, {"relay": None})
+        if parts == ["v1", "ui", "shell-copy"]:
+            if self.headers.get("If-None-Match") == STATE.shell_copy_etag:
+                self.send_response(304)
+                self.send_header("ETag", STATE.shell_copy_etag)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("ETag", STATE.shell_copy_etag)
+            self.send_header("Content-Length", str(len(STATE.shell_copy_bytes)))
+            self.end_headers()
+            self.wfile.write(STATE.shell_copy_bytes)
+            return
+        if parts == ["v1", "todo"]:
+            return self.send_json(200, STATE.todo_snapshot())
+        if len(parts) == 4 and parts[:3] == ["v1", "todo", "items"]:
+            item_id = parts[3]
+            asked = STATE.read_ask(item_id)
+            if asked:
+                return self.send_json(200, asked)
+            now = now_ms()
+            with STATE.lock:
+                found = next((it for it in STATE.todo_items if it["id"] == item_id), None)
+                settled = getattr(STATE, "todo_settled_by_item_id", {}).get(item_id)
+                outage = STATE.handoff_outage if item_id == "decision:approval:F225:example-f225" else None
+                if outage in ("read", "recover"):
+                    STATE.handoff_outage = "recover" if outage == "read" else None
+            if outage == "read":
+                return self.send_json(503, {"error": "Confirmation unavailable"})
+            if found:
+                return self.send_json(200, {
+                    **({"attempt": {"outcome": "not_done", "reason": "still_open"}} if outage == "recover" else {}),
+                    "v": 1,
+                    "ownerUserId": "owner_demo",
+                    "id": item_id,
+                    "readAt": now,
+                    "state": "open",
+                    "item": copy.deepcopy(found),
+                })
+            return self.send_json(200, {
+                "v": 1,
+                "ownerUserId": "owner_demo",
+                "id": item_id,
+                "readAt": now,
+                "state": "settled",
+                "settled": {"kind": "approval", "approval": copy.deepcopy(settled or {"resolution": "accepted", "materialization": {"state": "not_started"}})},
+                "attempt": {"outcome": "done"},
+            })
+        if parts == ["v1", "todo", "history", "mentions"]:
+            personal_view = query.get("personalView", "visible")
+            offset = int(query.get("offset") or 0)
+            limit = int(query.get("limit") or 20)
+            with STATE.lock:
+                pool = STATE.todo_ignored if personal_view == "ignored" else STATE.todo_handled_mentions
+                total = len(pool)
+                page_items = copy.deepcopy(pool[offset:offset + limit])
+            has_more = (offset + len(page_items)) < total
+            return self.send_json(200, {
+                "items": page_items,
+                "page": {"offset": offset, "limit": limit, "hasMore": has_more},
+                "totalCount": total,
+            })
+        if parts == ["v1", "approval-hub", "pending"]:
+            with STATE.lock:
+                approvals = [copy.deepcopy(it["decision"]["approval"]) for it in STATE.todo_items if (it.get("decision") or {}).get("approval")]
+                manifest = copy.deepcopy(STATE.todo_manifest)
+            return self.send_json(200, {"items": approvals, "count": len(approvals), "manifest": manifest})
+        if parts == ["v1", "approval-hub", "settled", "page"]:
+            limit = int(query.get("limit") or 30)
+            with STATE.lock:
+                settled = copy.deepcopy(STATE.todo_settled[:limit])
+                manifest = copy.deepcopy(STATE.todo_manifest)
+                has_more = len(STATE.todo_settled) > limit
+                total = len(STATE.todo_settled)
+            return self.send_json(200, {"items": settled, "count": total, "manifest": manifest, "page": {"limit": limit, "nextCursor": "c1" if has_more else None, "hasMore": has_more}})
+        if parts == ["v1", "config", "thread-attention"]:
+            with STATE.lock:
+                snapshot = {"groups": copy.deepcopy(STATE.todo_attention_groups),
+                            "primaryCats": dict(STATE.primary_cats), "primaryAvatarRefs": dict(STATE.primary_portraits)}
+                delay, STATE.home_face_delay_ms = STATE.home_face_delay_ms, 0
+            if delay:
+                time.sleep(delay / 1000)
+            return self.send_json(200, snapshot)
+        if parts == ["v1", "cats", "metadata"]:
+            return self.send_json(200, {"cats": copy.deepcopy(STATE.todo_cats_meta)})
+        if len(parts) == 3 and parts[:2] == ["v1", "proposals"]:
+            orig = STATE.todo_originals.get(parts[2])
+            if not orig:
+                return self.error(404, "proposal_not_found", "Proposal not found")
+            return self.send_json(200, {"proposal": copy.deepcopy(orig)})
+        if len(parts) == 3 and parts[:2] == ["v1", "schedule-proposals"]:
+            orig = STATE.todo_originals.get(parts[2])
+            if not orig:
+                return self.error(404, "proposal_not_found", "Proposal not found")
+            return self.send_json(200, {"proposal": copy.deepcopy(orig)})
+        if len(parts) == 3 and parts[0] == "v1" and parts[1] in ("session-handoff", "profile-updates"):
+            with STATE.lock:
+                original = copy.deepcopy(STATE.todo_originals.get(parts[2]))
+            if original is None:
+                return self.send_json(404, {"error": "Unknown proposal"})
+            return self.send_json(200, {"proposal": original} if parts[1] == "session-handoff" else original)
+        if len(parts) == 3 and parts[:2] == ["v1", "taste-proposals"]:
+            orig = STATE.todo_originals.get(parts[2])
+            if not orig:
+                return self.error(404, "proposal_not_found", "Proposal not found")
+            return self.send_json(200, {"proposal": copy.deepcopy(orig)})
+        if len(parts) == 4 and parts[:2] == ["v1", "taste-proposals"] and parts[3] == "decision-preview":
+            orig = STATE.todo_originals.get(parts[2])
+            if not orig:
+                return self.error(404, "proposal_not_found", "Proposal not found")
+            return self.send_json(200, {"proposalId": parts[2], "decisionDigest": orig.get("decisionDigest", "")})
+        if parts == ["v1", "speech", "input"]:
+            return self.send_json(200, {"installed": True, "ready": STATE.speech_ready, "starting": False})
+        if parts == ["v1", "works"]:
+            return self.list_works(query)
+        if len(parts) == 5 and parts[:3] == ["v1", "memory", "matters"] and parts[4] == "write-receipt":
+            # The fixed record of one matter write (gateway passthrough to the host's write receipt).
+            with STATE.lock:
+                snapshot = STATE.matter_writes.get((parts[3], query.get("actorKey"), query.get("requestId")))
+            return self.send_json(200, snapshot) if snapshot else self.send_json(404, {"code": "not_found", "message": "No such write"})
+        if len(parts) == 7 and parts[:2] == ["v1", "conversations"] and parts[3] == "messages" and parts[5] == "widgets":
+            # One HTML widget's page (gateway passthrough to the host's block route).
+            with STATE.lock:
+                found = STATE.widget_pages.get((parts[2], parts[4], parts[6]))
+            return self.send_json(200, found) if found else self.send_json(404, {"error": "widget_block_unavailable"})
+        if len(parts) >= 3 and parts[:2] == ["v1", "works"]:
+            ref = parts[2]
+            if len(parts) == 3:
+                return self.work_detail(ref, query)
+            if parts[3:] == ["content"]:
+                return self.work_content(ref, query)
+            if parts[3:] == ["annotations"]:
+                return self.get_work_annotations(ref, query)
+        if len(parts) == 3 and parts[:2] == ["v1", "tasks"]:
+            return self.get_task(parts[2])
         if parts == ["v1", "events"]:
             return self.stream(self.headers.get("Last-Event-ID"))
         if parts == ["v1", "conversations"]:
@@ -797,6 +2566,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error(404, "conversation_not_found", "没有这条对话")
             if len(parts) == 3:
                 return self.detail(cid)
+            if parts[3:] == ["tasks"]:
+                return self.list_conversation_tasks(cid)
+            if parts[3:] == ["draft"]:
+                with STATE.lock:
+                    d = dict(STATE.draft(cid))
+                return self.send_json(200, {"draft": d})
             if parts[3:] == ["messages"]:
                 return self.older(cid, query)
             if len(parts) == 6 and parts[3] == "messages" and parts[5] == "process":
@@ -810,31 +2585,78 @@ class Handler(BaseHTTPRequestHandler):
             return self.group(parts[2])
         if len(parts) == 3 and parts[:2] == ["v1", "avatars"]:
             return self.avatar(parts[2])
+        if parts == ["v1", "media"]:
+            return self.media(query.get("u") or "")
         self.error(404, "bad_request", "没有这个口")
 
     def do_POST(self):
-        if self.offline():
-            return
         path = urlparse(self.path).path
         parts = [unquote(p) for p in path.strip("/").split("/")]
+        if not (parts and parts[0] == "dev") and self.offline():
+            return
         body = self.body()
+        if parts == ["dev", "learning"]:
+            STATE.learning = True
+            STATE.continuation = "fail-once" if body.get("interruptWorks") else None
+            STATE.disconnect_next_stream = bool(body.get("disconnectNextStream"))
+            STATE.listen_position = {}
+            # Leading frontmatter, as cats write it on study notes: the reader starts at the heading.
+            doc = "---\ndoc_kind: study\ncreated: 2026-12-20\ntopics: [reading, plan]\n---\n\n# Reading plan\n\n| 大问题 | 原来的题目 | 笔记 |\n|---|---|---|\n| 为什么 | 1、4 | **问题 A** |\n| 怎么做 | 2、3 | 练习 B |\n\n> Check this example.\n\n- First\n  - Nested\n\n```\nlet answer = 42\n```"
+            # {"plainText": true}: the same words as a .txt file, which the reader shows as written.
+            doc_name, doc_mime = ("阅读计划.txt", "text/plain") if body.get("plainText") else ("阅读计划.md", "text/markdown")
+            STATE.works[DEMO_DOC_REF] = {
+                "title": doc_name, "contentRef": DEMO_DOC_REF, "kind": "document", "mime": doc_mime,
+                "currentOwnerRevision": 1, "revisions": [1], "threadId": "thread_demo_main",
+                "threadTitle": "家里的大事", "cat": XIANXIAN, "updatedAt": now_ms(),
+                "contents": {1: (doc_mime + "; charset=utf-8", doc.encode())},
+            }
+            return self.send_json(200, {})
         if parts == ["dev", "new-message"]:
             # A cat's message arrives in a conversation now (live to a phone that has it open).
             cid = body.get("conversationId") or "thread_demo_main"
             msg = message(cid, "msg_demo_arrived_%d" % now_ms(), author(XIANXIAN), body.get("text") or "示例：刚到的消息", now_ms())
+            if body.get("workCard"):
+                msg["blocks"] = [{"kind": "work", "contentRef": DEMO_HTML_REF, "ownerRevision": 2,
+                                  "title": "手机端信息架构（最终稿）", "mediaKind": "html"}]
             STATE.add_message(msg)
             return self.send_json(200, {"id": msg["id"]})
         if parts == ["dev", "draft"]:
             return self.desktop_draft(body)
+        if parts == ["dev", "phone-storage"]:
+            return self.phone_storage(bool(body.get("writable", True)))
+        if parts == ["dev", "outbox"]:
+            return self.phone_outbox(body.get("conversationId") or "thread_demo_main", body.get("messages") or [])
+        if parts == ["dev", "forget-phone"]:
+            STATE.device_key = "forgotten-" + secrets.token_hex(8)
+            return self.send_json(200, {})
+        if parts == ["dev", "send-delay"]:
+            STATE.send_delay_ms = int(body.get("ms", 0))
+            return self.send_json(200, {})
+        if parts == ["dev", "pictures"]:
+            return self.plant_pictures(body.get("conversationId") or "thread_demo_main")
+        if parts == ["dev", "gallery"]:
+            return self.plant_gallery(body.get("conversationId") or "thread_demo_main", int(body.get("slowSecondMs", 0)))
+        if parts == ["dev", "slow-off"]:
+            with STATE.lock:
+                STATE.slow_media.clear()
+            return self.send_json(200, {})
+        if parts == ["dev", "work-picture"]:
+            return self.plant_work_picture(body.get("conversationId") or "thread_demo_main")
+        if parts == ["dev", "withdraw"]:
+            with STATE.lock:
+                STATE.media.pop(WORK_MEDIA_PATH, None)
+            return self.send_json(200, {})
         if parts == ["dev", "many-waiting"]:
             STATE.add_waiting(int(body.get("count", 0)), body.get("conversationId", "thread_demo_main"))
             return self.send_json(200, {})
         if parts == ["dev", "pin-delay"]:
             STATE.pin_delay_ms = int(body.get("ms", 0))
             return self.send_json(200, {})
-        if parts == ["dev", "snooze-fail"]:
-            STATE.snooze_fail_once = True
+        if parts == ["dev", "ask-fail"]:
+            STATE.ask_fail = body.get("how") or "refused"
             return self.send_json(200, {})
+        if parts == ["dev", "ask-edit"]:
+            return self.send_json(200 if STATE.edit_ask(body.get("id"), body.get("text") or "") else 404, {})
         if parts == ["dev", "offline"]:
             STATE.offline_until = time.time() + float(body.get("seconds", 25))
             with STATE.lock:
@@ -843,8 +2665,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["dev", "home-delay"]:
             STATE.home_delay_ms = int(body.get("ms", 0))
             return self.send_json(200, {})
-        if parts == ["dev", "snooze-delay"]:
-            STATE.snooze_delay_ms = int(body.get("ms", 0))
+        if parts == ["dev", "ask-delay"]:
+            STATE.ask_delay_ms = int(body.get("ms", 0))
             return self.send_json(200, {})
         if parts == ["dev", "reset-home"]:
             STATE.reset_home()
@@ -858,11 +2680,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["dev", "cancel-next"]:
             STATE.cancel_next = body.get("status") or "canceled"
             return self.send_json(200, {})
-        if parts == ["dev", "verdict-fail"]:
-            STATE.verdict_fail_once = True
-            return self.send_json(200, {})
-        if parts == ["dev", "dismiss-fail"]:
-            STATE.dismiss_fail_ms = int(body.get("ms", 0))
+        if parts == ["dev", "focus-fail-delay"]:
+            STATE.focus_fail_delay_ms = int(body.get("ms", 0))
             return self.send_json(200, {})
         if parts == ["dev", "restart"]:
             STATE.restart(set(body.get("putOff", [])), bool(body.get("push")))
@@ -870,62 +2689,279 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["dev", "process-fail"]:
             STATE.process_fail_once.add(body.get("messageId"))
             return self.send_json(200, {})
+        if parts == ["dev", "general"]:
+            STATE.set_general(body.get("conversationId"))
+            return self.send_json(200, {"generalConversationId": STATE.home.get("generalConversationId")})
+        if parts == ["dev", "memory-receipts"]:
+            # A reply with its turn's memory receipts (one written, one failed) and a receipt with no reply to sit under.
+            return self.send_json(200, STATE.seed_memory_receipts(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "guest-letter"]:
+            return self.send_json(200, STATE.seed_guest_letter(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "choices"]:
+            return self.send_json(200, STATE.seed_choices(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "settled-cards"]:
+            return self.send_json(200, STATE.seed_settled_cards(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "dispatch-slip"]:
+            return self.send_json(200, STATE.seed_dispatch_slip(body.get("conversationId") or "thread_demo_main"))
+        if parts == ["dev", "dispatch-slip-says"]:
+            said = STATE.dispatch_slip_says(body.get("conversationId") or "thread_demo_slip_run", body.get("text") or "示例：又说了一句。")
+            return self.send_json(200, said) if said else self.send_json(404, {"code": "not_found", "message": "No such slip"})
+        if parts == ["dev", "widgets"]:
+            return self.send_json(200, STATE.seed_widgets(body.get("conversationId") or "thread_demo_main", body.get("set")))
+        if parts == ["dev", "long-thread"]:
+            convo = STATE.seed_long_thread(body.get("conversationId") or "thread_demo_long", int(body.get("count") or 250))
+            return self.send_json(200, {"conversation": convo})
+        if parts == ["dev", "create-delay"]:
+            STATE.create_delay_ms = int(body.get("ms", 0))
+            return self.send_json(200, {})
+        if parts == ["dev", "bulk-threads"]:
+            STATE.seed_bulk_threads(int(body.get("count") or 51), body.get("title") or "Jasper Secret Finding")
+            return self.send_json(200, {"count": len(STATE.conversations)})
+        if parts == ["dev", "polish-fixtures"]:
+            return self.send_json(200, STATE.seed_polish_fixtures())
+        if parts == ["dev", "original-approvals"]:
+            return self.send_json(200, STATE.seed_original_approvals(
+                body.get("version", 2), body.get("failFirstRejection", False)
+            ))
+        if parts == ["dev", "inbox-arrival"]:
+            now = now_ms()
+            with STATE.lock:
+                if body.get("reset"):
+                    STATE.todo_items = []
+                else:
+                    message_id = body.get("id", "msg_demo_live_mention")
+                    item_id = "mention:" + message_id
+                    if not any(row["id"] == item_id for row in STATE.todo_items):
+                        STATE.todo_items.append({
+                            "id": item_id, "version": "v1", "group": "mentions", "kind": "mention",
+                            "threadId": body.get("threadId", "thread_demo_phone"),
+                            "threadTitle": body.get("threadTitle", "Another conversation"),
+                            "catId": "codex63-astra", "at": now, "ask": "Can you review this?",
+                            "mention": {"messageId": message_id, "content": "@you Can you review this?",
+                                        "thread": {"leadId": item_id, "open": 1}},
+                        })
+                STATE.todo_snapshot_version += 1
+                ver = STATE.todo_snapshot_version
+            STATE.emit("attention", {"snapshotVersion": ver, "generatedAt": now})
+            return self.send_json(200, {"snapshotVersion": ver})
+        if parts == ["dev", "todo-fixtures"]:
+            return self.send_json(200, STATE.seed_todo_fixtures())
+        if parts == ["dev", "todo-partial-mentions"]:
+            with STATE.lock:
+                STATE.todo_mentions_omitted = bool(body.get("omitted"))
+                STATE.todo_snapshot_version += 1
+                ver = STATE.todo_snapshot_version
+            return self.send_json(200, {"snapshotVersion": ver, "omitted": STATE.todo_mentions_omitted})
         STATE.log_request("POST", path, body)
         if parts == ["v1", "pair"]:
             if not body.get("code"):
                 return self.error(400, "code_invalid", "缺配对码")
+            STATE.device_key = STATE.pair["deviceKey"]
             return self.send_json(200, STATE.pair)
+        if parts == ["dev", "home-activity"]:
+            mode = body.get("mode")
+            if mode not in ("ready", "partial", "empty", "older"):
+                return self.error(400, "bad_request", "Invalid fixture mode")
+            with STATE.lock:
+                STATE.home_activity_mode = mode
+                STATE.home_activity_stopped.clear()
+                STATE.home_activity_started = now_ms() - 60_000
+            return self.send_json(200, {"mode": mode})
+        if parts == ["dev", "home-face"]:
+            cid = home_activity.THREAD
+            portrait = body.get("portrait")
+            with STATE.lock:
+                STATE.primary_cats[cid] = "opus55"
+                if portrait is None:
+                    STATE.primary_portraits.pop(cid, None)
+                else:
+                    STATE.primary_portraits[cid] = portrait
+                STATE.home_face_delay_ms = int(body.get("delayMs", 0))
+            if body.get("notify", True):
+                STATE.emit("thread_attention_changed", {})
+            return self.send_json(200, {"accepted": True})
+        if parts == ["dev", "speech-input"]:
+            STATE.speech_ready = bool(body.get("ready", False))
+            return self.send_json(200, {"ready": STATE.speech_ready})
+        if parts == ["dev", "speech-prepare"]:
+            # {"hold": true}: listening documents wait; {"hold": false}: release them.
+            if body.get("hold"):
+                STATE.prepare_gate = threading.Event()
+            elif STATE.prepare_gate is not None:
+                STATE.prepare_gate.set()
+                STATE.prepare_gate = None
+            return self.send_json(200, {"hold": STATE.prepare_gate is not None})
         if not self.authorized():
             return
+        if parts == ["v1", "speech", "input", "start"]:
+            STATE.speech_ready = True
+            return self.send_json(200, {"ok": True})
+        if parts == ["v1", "speech", "input", "transcribe"]:
+            if not STATE.speech_ready:
+                return self.error(503, "speech_unavailable", "Speech recognition on the Mac is not available")
+            if "__raw__" in body:
+                # Window parts, as the gateway takes them: samples from `from` on; the window is rebuilt here.
+                query = parse_qs(urlparse(self.path).query)
+                name, start = query.get("window", [""])[0], int(query.get("from", ["0"])[0])
+                held = STATE.speech_windows.get(name)
+                if held is None and start != 0 or held is not None and start * 2 > len(held):
+                    return self.error(409, "window_restart", "Send this recording window again from its start")
+                STATE.speech_windows = {name: (held or bytearray())[:start * 2] + body["__raw__"]}
+                return self.send_json(200, {"text": "Review the reading plan"})
+            try:
+                audio = base64.b64decode(body.get("audio", ""), validate=True)
+            except Exception:
+                audio = b""
+            if not audio.startswith(b"RIFF"):
+                return self.error(400, "bad_request", "The Mac could not read this recording")
+            return self.send_json(200, {"text": "Review the reading plan"})
+        if parts == ["v1", "speech", "prepare"]:
+            gate = STATE.prepare_gate
+            if gate is not None:
+                gate.wait(timeout=30)
+            source = body["contentRef"]
+            return self.send_json(200, {
+                "identity": {"projectPath": "demo", "relativePath": source, "contentDigest": "demo"},
+                "sentences": [{"text": "Sentence %d" % i, "anchor": str(i)} for i in range(8)],
+                "position": STATE.listen_position.get(source),
+                "replacesDigest": None if source in STATE.listen_position else "previous-version",
+            })
+        if parts == ["v1", "speech", "stream"]:
+            if STATE.disconnect_next_stream:
+                STATE.disconnect_next_stream = False
+                return self.error(503, "upstream_unavailable", "Offline")
+            import io, wave
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as audio:
+                audio.setparams((1, 2, 16000, 0, "NONE", ""))
+                audio.writeframes(b"\x00\x00" * 32000)
+            chunk = {"type": "chunk", "chunkIndex": 0, "audioBase64": base64.b64encode(buf.getvalue()).decode()}
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+            self.wfile.flush()
+            time.sleep(0.15)
+            self.wfile.write(b'data: {"type":"asset","pcmChunkCount":1}\n\n')
+            self.close_connection = True
+            return
+        if parts == ["v1", "conversations", home_activity.THREAD, "executions", home_activity.LIVE, "cancel"]:
+            if body != {"catId": home_activity.CAT, "expectedInvocationId": home_activity.CHILD}:
+                return self.error(409, "different_execution", "Example execution changed")
+            with STATE.lock:
+                STATE.home_activity_stopped.add(home_activity.LIVE)
+            return self.send_json(200, {"ok": True, "cancelled": True})
         if parts == ["v1", "focus"]:
-            STATE.focus = body.get("conversationId")
-            return self.send_json(200, {})
-        if parts == ["v1", "stale", "dismiss"]:
-            ids = body.get("ids")
-            reason = body.get("reason")
-            if not isinstance(ids, list) or not 1 <= len(set(ids)) <= 200 or not all(isinstance(i, str) and 0 < len(i) <= 600 for i in ids):
-                return self.error(400, "bad_request", "ids must be 1 to 200 stale ids of at most 600 characters")
-            if reason is not None and (not isinstance(reason, str) or len(reason.strip()) > 500):
-                return self.error(400, "bad_request", "reason must be a string of at most 500 characters")
-            if STATE.dismiss_fail_ms is not None:
-                delay, STATE.dismiss_fail_ms = STATE.dismiss_fail_ms, None
+            if STATE.focus_fail_delay_ms is not None:
+                delay, STATE.focus_fail_delay_ms = STATE.focus_fail_delay_ms, None
                 time.sleep(delay / 1000)
                 return self.error(503, "upstream_unavailable", "Cat Café is not reachable on this Mac right now")
-            dismissed, version = STATE.dismiss_stale(set(ids))
-            return self.send_json(200, {"dismissed": dismissed, "run": STATE.run, "version": version})
-        if parts == ["v1", "ask", "verdict"]:
-            item_id, needs_owner = body.get("id"), body.get("needsOwner")
-            if not isinstance(item_id, str) or not 0 < len(item_id) <= 600 or not isinstance(needs_owner, bool):
-                return self.error(400, "bad_request", "id must be a string of at most 600 characters and needsOwner a boolean")
-            if STATE.verdict_fail_once:
-                STATE.verdict_fail_once = False
-                return self.error(503, "upstream_unavailable", "Cat Café is not reachable on this Mac right now")
-            version = STATE.verdict(item_id, needs_owner)
-            if version is None:
-                return self.error(404, "ask_not_listed", "That @ is not listed on home")
-            return self.send_json(200, {"id": item_id, "needsOwner": needs_owner, "run": STATE.run, "version": version})
-        if parts == ["v1", "waiting", "snooze"]:
-            ids = body.get("ids")
-            if not isinstance(ids, list) or not 1 <= len(set(ids)) <= 200 or not all(isinstance(i, str) and 0 < len(i) <= 600 for i in ids):
-                return self.error(400, "bad_request", "ids must be 1 to 200 waiting ids of at most 600 characters")
-            delay = STATE.snooze_delay_ms
+            STATE.focus = body.get("conversationId")
+            return self.send_json(200, {})
+        if parts == ["v1", "todo", "actions"]:
+            answer = STATE.answer_asks(body)
+            return self.send_json(*answer) if answer else self.send_json(200, STATE.todo_action(body))
+        if parts == ["v1", "todo", "history", "mentions", "restore"]:
+            msg_id = body.get("messageId")
+            thread_id = body.get("threadId") or "thread_demo_main"
+            expected_rev = int(body.get("expectedRevision") or 1)
+            now = now_ms()
+            with STATE.lock:
+                found = None
+                remaining = []
+                for x in STATE.todo_handled_mentions:
+                    if found is None and (x.get("userMention") or {}).get("messageId") == msg_id:
+                        found = x
+                    else:
+                        remaining.append(x)
+                STATE.todo_handled_mentions = remaining
+                if found is not None:
+                    um = found.get("userMention") or {}
+                    item_id = f"mention:{msg_id}"
+                    if not any(it.get("id") == item_id for it in STATE.todo_items):
+                        STATE.todo_items.append({
+                            "id": item_id,
+                            "version": f"v{expected_rev + 1}",
+                            "group": "mentions",
+                            "threadId": um.get("threadId") or thread_id,
+                            "threadTitle": um.get("threadTitle") or "手机 App 第一版",
+                            "catId": um.get("catId") or "codex63-astra",
+                            "ask": um.get("content") or "",
+                            "at": um.get("timestamp") or now,
+                            "kind": "mention",
+                            "mention": {
+                                "messageId": msg_id,
+                                "content": um.get("content") or "",
+                                "expectedRevision": expected_rev + 1,
+                                "needsOwner": True,
+                            },
+                        })
+                    STATE.todo_snapshot_version += 1
+                    ver = STATE.todo_snapshot_version
+                else:
+                    ver = STATE.todo_snapshot_version
+            STATE.emit("attention", {"snapshotVersion": ver, "generatedAt": now})
+            return self.send_json(200, {"restored": True})
+        if parts == ["v1", "proposals", "request-revision"]:
+            return self.send_json(200, STATE.todo_request_revision(body.get("proposalIds") or [], body.get("instruction") or ""))
+        if len(parts) == 4 and parts[:2] == ["v1", "proposals"]:
+            if parts[3] == "approve":
+                return self.send_json(200, STATE.todo_settle_proposal("F128", parts[2], "accepted"))
+            if parts[3] == "reject":
+                return self.send_json(200, STATE.todo_settle_proposal("F128", parts[2], "rejected"))
+            if parts[3] == "request-revision":
+                return self.send_json(200, STATE.todo_request_revision([parts[2]], body.get("instruction") or ""))
+        if len(parts) == 4 and parts[:2] == ["v1", "schedule-proposals"]:
+            if parts[3] == "approve":
+                return self.send_json(200, STATE.todo_settle_proposal("F139", parts[2], "accepted"))
+            if parts[3] == "reject":
+                return self.send_json(200, STATE.todo_settle_proposal("F139", parts[2], "rejected"))
+        if len(parts) == 4 and parts[0] == "v1" and parts[1] in ("session-handoff", "profile-updates"):
+            feature = "F225" if parts[1] == "session-handoff" else "F231"
+            if parts[2] == "example-" + feature.lower() and parts[3] in ("approve", "reject"):
+                with STATE.lock:
+                    fail = feature == "F225" and parts[3] == "reject" and STATE.handoff_outage == "reject"
+                    if fail:
+                        STATE.handoff_outage = "read"
+                if fail:
+                    return self.send_json(503, {"error": "Decision unavailable"})
+                resolution = "accepted" if parts[3] == "approve" else "rejected"
+                return self.send_json(200, STATE.todo_settle_proposal(feature, parts[2], resolution))
+            return self.send_json(404, {"error": "Unknown decision"})
+        if len(parts) == 4 and parts[:2] == ["v1", "taste-proposals"]:
+            if parts[3] == "approve":
+                return self.send_json(200, STATE.todo_settle_proposal("F221", parts[2], "accepted"))
+            if parts[3] == "reject":
+                return self.send_json(200, STATE.todo_settle_proposal("F221", parts[2], "rejected"))
+        if parts == ["v1", "conversations"]:
+            delay, STATE.create_delay_ms = STATE.create_delay_ms, 0
             if delay:
-                # Dev: a slow Not now, with a home pushed meanwhile that still lists the items.
-                STATE.snooze_delay_ms = 0
-                time.sleep(delay / 2000)
-                STATE.emit("home", STATE.home_body())
-                time.sleep(delay / 2000)
-            if STATE.snooze_fail_once:
-                STATE.snooze_fail_once = False
-                return self.error(503, "upstream_unavailable", "Cat Café is not reachable on this Mac right now")
-            until, version = STATE.snooze(set(ids))
-            return self.send_json(200, {"snoozedUntil": until, "run": STATE.run, "version": version})
+                time.sleep(delay / 1000)
+            convo = STATE.create_conversation(body.get("clientId"), body.get("title"), body.get("preferredCats"))
+            return self.send_json(201, {"conversation": convo})
+        if parts == ["v1", "conversations", "routing-preview"]:
+            text = body.get("text")
+            if not isinstance(text, str) or len(text) > 50000:
+                return self.error(400, "bad_request", "text must be a string of at most 50000 characters")
+            if STATE.preview_delay_ms:
+                time.sleep(STATE.preview_delay_ms / 1000)
+            prefs = body.get("preferredCats")
+            if prefs is None:
+                prefs = []
+            return self.send_json(200, route_text(None, text, preferred_cats=prefs))
         if len(parts) == 4 and parts[:2] == ["v1", "conversations"] and parts[3] == "routing-preview":
             return self.routing_preview(parts[2], body)
         if len(parts) == 4 and parts[:2] == ["v1", "conversations"] and parts[3] == "messages":
             return self.send_message(parts[2], body)
         if len(parts) == 4 and parts[:2] == ["v1", "conversations"] and parts[3] == "stop":
             return self.stop(parts[2], body)
+        if len(parts) == 4 and parts[:2] == ["v1", "works"] and parts[3] == "annotations":
+            return self.create_work_annotation(parts[2], body)
+        if len(parts) == 4 and parts[:2] == ["v1", "tasks"] and parts[3] == "accept":
+            return self.accept_task(parts[2], body)
+        if len(parts) == 4 and parts[:2] == ["v1", "tasks"] and parts[3] == "stop":
+            return self.stop_task(parts[2], body)
         if len(parts) == 4 and parts[:2] == ["v1", "conversations"] and parts[3] == "read":
             # What the phone showed the owner; GET /dev/requests is where a test reads it back.
             seen = body.get("seen")
@@ -943,31 +2979,130 @@ class Handler(BaseHTTPRequestHandler):
         STATE.log_request("PUT", path, body)
         if not self.authorized():
             return
+        if parts == ["v1", "speech", "document"]:
+            source = body["identity"]["relativePath"]
+            if source not in STATE.listen_position and (
+                body.get("replacesDigest") != "previous-version" or not body.get("anchorOrder")
+            ):
+                return self.error(409, "document_changed", "Document has changed")
+            STATE.listen_position[source] = body["position"]
+            return self.send_json(200, {"ok": True})
         if len(parts) == 4 and parts[:2] == ["v1", "conversations"]:
             if parts[2] not in STATE.conversations:
                 return self.error(404, "conversation_not_found", "没有这条对话")
+            if parts[3] == "home-face":
+                cid = parts[2]
+                with STATE.lock:
+                    if body.get("primaryCatId") is None:
+                        STATE.primary_cats.pop(cid, None)
+                    else:
+                        STATE.primary_cats[cid] = body["primaryCatId"]
+                        chosen = next((cat for cat in MENTION_CATS if cat["id"] == body["primaryCatId"]), None)
+                        star = next((star for star in STATE.home["stars"] if star["id"] == cid), None)
+                        if chosen and star:
+                            star["cat"] = chosen
+                            star.setdefault("homeFields", {})["leadCatSource"] = "owner"
+                    if body.get("primaryAvatarRef") is None:
+                        STATE.primary_portraits.pop(cid, None)
+                    else:
+                        STATE.primary_portraits[cid] = body["primaryAvatarRef"]
+                    return self.send_json(200, {"primaryCats": dict(STATE.primary_cats),
+                                                "primaryAvatarRefs": dict(STATE.primary_portraits)})
             if parts[3] == "home":
                 return self.set_home(parts[2], body)
+            if parts[3] == "general":
+                version = STATE.set_general(parts[2])
+                return self.send_json(200, {"conversationId": parts[2], "run": STATE.run, "version": version})
             if parts[3] == "process-view":
                 return self.set_process_view(parts[2], body)
             if parts[3] == "draft":
                 return self.save_draft(parts[2], body)
         self.error(404, "bad_request", "没有这个口")
 
+    def do_PATCH(self):
+        if self.offline():
+            return
+        path = urlparse(self.path).path
+        parts = [unquote(p) for p in path.strip("/").split("/")]
+        body = self.body()
+        STATE.log_request("PATCH", path, body)
+        if not self.authorized():
+            return
+        if len(parts) == 6 and parts[:2] == ["v1", "conversations"] and parts[3] == "messages" and parts[5] == "block-state":
+            status, answer = STATE.save_choice(parts[2], parts[4], body)
+            return self.send_json(status, answer) if status == 200 else self.error(status, answer["code"], answer["message"])
+        if len(parts) == 4 and parts[:2] == ["v1", "conversations"] and parts[3] == "home":
+            cid = parts[2]
+            with STATE.lock:
+                star = next((star for star in STATE.home["stars"] if star["id"] == cid), None)
+                if star is None:
+                    return self.error(404, "conversation_not_found", "Example conversation not found")
+                if "homeName" in body:
+                    star["name"] = body["homeName"] or star["title"]
+                    star.setdefault("homeFields", {})["nameSource"] = "home" if body["homeName"] else "title"
+                    receipt = {"id": cid, "homeName": body["homeName"], "title": star["title"]}
+                elif isinstance(body.get("homeExcluded"), bool):
+                    if body["homeExcluded"]:
+                        STATE.home_removed.add(cid)
+                    else:
+                        STATE.home_removed.discard(cid)
+                    receipt = {"id": cid, "homeExcluded": body["homeExcluded"]}
+                else:
+                    return self.error(400, "bad_request", "Invalid Home setting")
+                return self.send_json(200, receipt)
+        if len(parts) == 3 and parts[:2] == ["v1", "conversations"]:
+            return self.rename_conversation(parts[2], body)
+        if len(parts) == 3 and parts[:2] == ["v1", "tasks"]:
+            return self.rename_task(parts[2], body)
+        self.error(404, "bad_request", "没有这个口")
+
+    def do_DELETE(self):
+        path = urlparse(self.path).path
+        parts = [unquote(p) for p in path.strip("/").split("/")]
+        STATE.log_request("DELETE", path, None)
+        if not self.authorized():
+            return
+        if parts[:3] == ["v1", "home", "holds"] and len(parts) == 4:
+            with STATE.lock:
+                STATE.home_activity_stopped.add(parts[3])
+            return self.send_json(200, {"ok": True})
+        return self.error(404, "not_found", "Example endpoint not found")
+
     # -- endpoints --------------------------------------------------------
 
     def detail(self, cid):
         with STATE.lock:
             msgs = STATE.messages.get(cid, [])
-            page = msgs[-12:]
+            page = msgs if cid in STATE.full_page_cids else msgs[-12:]
             kids = STATE.children.get(cid, [])
+            in_thread = []
+            for m in reversed(msgs):
+                a = m.get("author") or {}
+                if a.get("kind") == "cat" and a.get("catId") and a["catId"] not in in_thread:
+                    in_thread.append(a["catId"])
+            lead_cat = (STATE.conversations[cid].get("cat") or {}).get("id")
+            if lead_cat and lead_cat not in in_thread:
+                in_thread.append(lead_cat)
+            by_id = {c["id"]: c for c in (XIANXIAN, XIAOTAIYANG, XIAOXINGXING, NAIGAI, TANTAN)}
+            convo_copy = {k: v for k, v in STATE.conversations[cid].items() if k != "defaultRecipients"}
+            if STATE.conversations[cid].get("defaultRecipients"):
+                default_recipients = list(STATE.conversations[cid]["defaultRecipients"])
+            else:
+                default_recipients = [
+                    by_id[t["catId"]]
+                    for t in route_text(cid, "")["targets"]
+                    if t["catId"] in by_id
+                ]
             body = {
-                "conversation": STATE.conversations[cid],
+                "conversation": convo_copy,
                 "children": {"total": len(kids), "running": sum(1 for c in kids if c["status"]["kind"] in ACTIVE)},
                 "hasMore": len(msgs) > len(page),
                 "messages": page,
                 "processView": STATE.process_views.get(cid, "brief"),
                 "draft": dict(STATE.draft(cid)),
+                "phoneFocused": STATE.focus == cid,
+                "inThreadCatIds": in_thread,
+                "defaultRecipients": default_recipients,
             }
         self.send_json(200, body)
 
@@ -985,6 +3120,15 @@ class Handler(BaseHTTPRequestHandler):
     def all_conversations(self, query):
         everything = list(STATE.conversations.values())
         everything.sort(key=lambda c: -(c.get("lastHumanAt") or (c["status"].get("at") or 0)))
+        q = (query.get("q") or "").strip().lower()
+        if q:
+            star_names = {s["id"]: (s.get("name") or "").lower() for s in STATE.home.get("stars", [])}
+            everything = [
+                c for c in everything
+                if q in (c.get("title") or "").lower()
+                or q in star_names.get(c["id"], "")
+                or q in ((c.get("cat") or {}).get("name") or "").lower()
+            ]
         try:
             offset = int(query.get("cursor") or 0)
         except ValueError:
@@ -999,6 +3143,328 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(404, "group_not_found", "没有这个组")
         info, members = STATE.groups[gid]
         self.send_json(200, {"group": info, "conversations": [STATE.conversations[m] for m in members]})
+
+    def media(self, host_path):
+        # Like the gateway: host uploads by name (kept a day), work covers, and work media (never kept: a work can be withdrawn).
+        work = re.fullmatch(r"/api/content-publications/work%3A[0-9a-f]{64}/media/[1-9][0-9]*", host_path)
+        cover = host_path.startswith("/api/works/cover/image?")
+        if not work and not cover and not re.fullmatch(r"/uploads/[A-Za-z0-9._-]+", host_path):
+            return self.error(400, "bad_media_path", "不是能取的图")
+        with STATE.lock:
+            found = STATE.media.get(host_path)
+        if not found:
+            return self.error(404, "media_not_found", "没有这张图")
+        mime, data = found
+        with STATE.lock:
+            slow = STATE.slow_media.get(host_path, 0)
+        if slow:
+            time.sleep(slow / 1000)
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, no-store" if (work or cover) else "private, max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
+
+    # -- PR2 endpoints ----------------------------------------------------
+
+    def list_works(self, query):
+        flt = query.get("filter") or "recent"
+        if STATE.learning and not query.get("threadId") and flt == "recent" and not query.get("cursor"):
+            return self.send_json(200, {"works": [], "nextCursor": "next", "complete": False})
+        if flt not in ("recent", "placed", "html", "image", "video", "document"):
+            return self.error(400, "bad_request", "filter 不对")
+        q = (query.get("q") or "").strip().lower()
+        with STATE.lock:
+            items = []
+            for ref, w in STATE.works.items():
+                if flt == "placed" and not w.get("placed"):
+                    continue
+                if query.get("threadId") and w["threadId"] != query["threadId"]:
+                    continue
+                if flt in ("html", "image", "video", "document") and w["kind"] != flt:
+                    continue
+                summary = STATE._work_summary(ref)
+                if q:
+                    hay = f"{summary['title']} {summary['threadTitle']} {(summary.get('cat') or {}).get('name', '')}".lower()
+                    if q not in hay:
+                        continue
+                items.append(summary)
+            items.sort(key=lambda x: -x["updatedAt"])
+        if STATE.continuation and not query.get("threadId") and flt == "recent":
+            cursor = query.get("cursor")
+            if cursor == "next":
+                first = [item for item in items if item["contentRef"] == DEMO_DOC_REF]
+                # The newer delivery references an older revision. A later page
+                # supplies the saved second revision with its own title and body.
+                for item in items:
+                    if item["contentRef"] == DEMO_HTML_REF:
+                        first.append({**item, "title": "手机端信息架构（初稿）", "ownerRevision": 1,
+                                      "sourceMessageId": "demo-delivery", "updatedAt": item["updatedAt"] + 60_000})
+                return self.send_json(200, {"works": first, "nextCursor": "materials", "complete": False})
+            if cursor in ("materials", "duplicates"):
+                page = "duplicates" if cursor == "materials" else "more"
+                return self.send_json(200, {"works": [], "nextCursor": page, "complete": False})
+            if cursor == "more" and STATE.continuation == "fail-once":
+                STATE.continuation = "ready"
+                return self.error(502, "upstream_error", "Could not load the next works")
+        self.send_json(200, {"works": items, "total": len(items), "complete": True})
+
+    def work_detail(self, ref, query):
+        with STATE.lock:
+            w = STATE.works.get(ref)
+            if not w:
+                return self.error(404, "work_not_found", "没有这件作品")
+            rev = int(query.get("revision") or w["currentOwnerRevision"])
+            if rev not in w["contents"]:
+                rev = w["currentOwnerRevision"]
+            detail = {
+                "contentRef": w["contentRef"],
+                "title": w["title"],
+                "kind": w["kind"],
+                "mime": w["mime"],
+                "ownerRevision": rev,
+                "currentOwnerRevision": w["currentOwnerRevision"],
+                "revisions": list(w["revisions"]),
+                "threadId": w["threadId"],
+                "threadTitle": w["threadTitle"],
+                "cat": w["cat"],
+                "contentUrl": f"/v1/works/{quote(ref, safe='')}/content?revision={rev}",
+                "updatedAt": w["updatedAt"],
+            }
+            if w["kind"] == "image":
+                detail["coverSrc"] = media_src(DEMO_IMG_V1_PATH if rev == 1 else DEMO_IMG_V2_PATH)
+            elif w.get("coverSrc"):
+                detail["coverSrc"] = w["coverSrc"]
+        self.send_json(200, {"work": detail})
+
+    def work_content(self, ref, query):
+        with STATE.lock:
+            w = STATE.works.get(ref)
+            if not w:
+                return self.error(404, "work_not_found", "没有这件作品")
+            rev = int(query.get("revision") or w["currentOwnerRevision"])
+            pair = w["contents"].get(rev)
+        if not pair:
+            return self.error(404, "work_not_found", "没有这个版本")
+        mime, data = pair
+        range_hdr = self.headers.get("Range")
+        if range_hdr:
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", range_hdr.strip())
+            if m:
+                total = len(data)
+                start = int(m.group(1)) if m.group(1) else 0
+                end = min(total - 1, int(m.group(2))) if m.group(2) else total - 1
+                if start >= total or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{total}")
+                    self.end_headers()
+                    return
+                chunk = data[start:end + 1]
+                self.send_response(206)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(chunk)))
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cache-Control", "private, no-store")
+                self.end_headers()
+                self.wfile.write(chunk)
+                return
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "private, no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def get_work_annotations(self, ref, query):
+        rev = int(query.get("revision") or 1)
+        with STATE.lock:
+            anns = copy.deepcopy(STATE.work_annotations.get((ref, rev), []))
+        self.send_json(200, {"reviewId": f"rev_demo_{rev}" if anns else None, "revision": len(anns) if anns else None,
+                             "authorCatId": None, "annotations": anns})
+
+    def create_work_annotation(self, ref, body):
+        rev = int(body.get("revision") or 1)
+        note_body = (body.get("body") or "").strip()
+        quote_text = re.sub(r"\s+", " ", (body.get("quote") or "")).strip()
+        op_id = (body.get("operationId") or "").strip() or None
+        if not note_body or not quote_text:
+            return self.error(400, "bad_request", "缺 quote 或 body")
+        with STATE.lock:
+            anns = STATE.work_annotations.setdefault((ref, rev), [])
+            if op_id:
+                existing = next((a for a in anns if a.get("operationId") == op_id), None)
+                if existing:
+                    if existing.get("body") == note_body and existing.get("quote") == quote_text:
+                        all_anns = copy.deepcopy(anns)
+                        return self.send_json(200, {"reviewId": f"rev_demo_{rev}", "revision": len(all_anns),
+                                                    "annotation": copy.deepcopy(existing), "annotations": all_anns,
+                                                    "replayed": True})
+                    return self.error(409, "operation_reused", "同一提交编号对应的批注内容已变更")
+            ann = {
+                "id": f"ann_demo_{len(anns) + 1}_{now_ms()}",
+                "operationId": op_id,
+                "index": len(anns) + 1,
+                "body": note_body,
+                "quote": quote_text,
+                "prefix": (body.get("prefix") or "").strip() or None,
+                "suffix": (body.get("suffix") or "").strip() or None,
+                "ownerRevision": rev,
+                "authorName": "我",
+                "authorKind": "human",
+                "createdAt": now_ms(),
+                "resolved": False,
+            }
+            anns.append(ann)
+            all_anns = copy.deepcopy(anns)
+        self.send_json(201, {"reviewId": f"rev_demo_{rev}", "revision": len(all_anns), "annotation": ann, "annotations": all_anns})
+
+    def rename_conversation(self, cid, body):
+        title = (body.get("title") or "").strip()
+        if not title:
+            return self.error(400, "bad_request", "标题不能为空")
+        with STATE.lock:
+            convo = STATE.conversations.get(cid)
+            if not convo:
+                return self.error(404, "conversation_not_found", "没有这条对话")
+            convo["title"] = title
+            for star in STATE.home.get("stars", []):
+                if star["id"] == cid:
+                    star["title"] = title
+            if (STATE.home.get("generalConversation") or {}).get("id") == cid:
+                STATE.home["generalConversation"]["title"] = title
+            updated = copy.deepcopy(convo)
+        STATE.emit("home", STATE.home_body())
+        self.send_json(200, {"conversation": updated})
+
+    def list_conversation_tasks(self, cid):
+        with STATE.lock:
+            items = []
+            for t in STATE.tasks.values():
+                if t["threadId"] == cid or t["targetThreadId"] == cid:
+                    items.append({k: t[k] for k in ("id", "title", "plan", "status", "statusLabel", "needsMe", "updatedAt",
+                                                    "threadId", "targetThreadId", "targetThreadTitle", "ownerCat", "isEntrusted")})
+            order = ("blocked", "doing", "todo", "done", "cancelled")
+            items.sort(key=lambda x: (not x["needsMe"], order.index(x["status"]), -x["updatedAt"]))
+        self.send_json(200, {"tasks": items})
+
+    def get_task(self, tid):
+        with STATE.lock:
+            task = STATE.tasks.get(tid)
+            if not task:
+                return self.error(404, "task_not_found", "没有这个任务")
+            out = copy.deepcopy(task)
+        self.send_json(200, {"task": out})
+
+    def rename_task(self, tid, body):
+        title = (body.get("title") or "").strip()
+        if not title:
+            return self.error(400, "bad_request", "标题不能为空")
+        with STATE.lock:
+            task = STATE.tasks.get(tid)
+            if not task:
+                return self.error(404, "task_not_found", "没有这个任务")
+            task["title"] = title
+            task["updatedAt"] = now_ms()
+            out = copy.deepcopy(task)
+        self.send_json(200, {"task": out})
+
+    def accept_task(self, tid, body):
+        with STATE.lock:
+            task = STATE.tasks.get(tid)
+            if not task:
+                return self.error(404, "task_not_found", "没有这个任务")
+            if task.get("isEntrusted"):
+                expected = body.get("expectedRevision")
+                if not isinstance(expected, int) or expected < 1:
+                    return self.error(400, "missing_expected_revision", "缺少任务版本号")
+                if expected != task.get("entrustedRevision"):
+                    return self.error(409, "revision_conflict", "任务刚有更新，请刷新后再确认")
+            if not task.get("canAccept"):
+                return self.error(409, "task_running", "还在运行中，暂时不能收下")
+            task["status"] = "done"
+            task["statusLabel"] = "已完成"
+            task["needsMe"] = False
+            task["canAccept"] = False
+            task["canStop"] = False
+            task["blocker"] = None
+            if task.get("entrustedRevision"):
+                task["entrustedRevision"] += 1
+            task["updatedAt"] = now_ms()
+            for s in task.get("steps", []):
+                s["status"] = "done"
+            out = copy.deepcopy(task)
+        self.send_json(200, {"task": out})
+
+    def stop_task(self, tid, body):
+        with STATE.lock:
+            task = STATE.tasks.get(tid)
+            if not task:
+                return self.error(404, "task_not_found", "没有这个任务")
+            if task.get("isEntrusted"):
+                expected = body.get("expectedRevision")
+                if not isinstance(expected, int) or expected < 1:
+                    return self.error(400, "missing_expected_revision", "缺少任务版本号")
+                if expected != task.get("entrustedRevision"):
+                    return self.error(409, "revision_conflict", "任务刚有更新，请刷新后再确认")
+            if not task.get("canStop"):
+                return self.error(409, "task_not_stoppable", "没有正在等待的操作，无法停下")
+            task["status"] = "cancelled"
+            task["statusLabel"] = "已停下"
+            task["needsMe"] = False
+            task["canAccept"] = False
+            task["canStop"] = False
+            task["blocker"] = None
+            if task.get("entrustedRevision"):
+                task["entrustedRevision"] += 1
+            task["updatedAt"] = now_ms()
+            out = copy.deepcopy(task)
+        self.send_json(200, {
+            "task": out,
+            "stopOutcome": {"kind": "entrusted_cancelled", "executionStopState": "stopped"},
+        })
+
+    def plant_pictures(self, cid):
+        with STATE.lock:
+            if "/uploads/demo-dawn.png" not in STATE.media:
+                STATE.media["/uploads/demo-dawn.png"] = ("image/png", demo_png(1200, 800, (247, 214, 170), (196, 120, 92)))
+                STATE.media["/uploads/demo-dusk.png"] = ("image/png", demo_png(1200, 800, (160, 190, 230), (70, 80, 140)))
+                STATE.media["/uploads/demo-tall.png"] = ("image/png", demo_png(780, 1690, (236, 230, 220), (150, 170, 150)))
+        at = now_ms()
+        pair = message(cid, f"msg_demo_pictures_{at}", author(XIANXIAN), "两版放在一起看：", at,
+                       [{"kind": "images", "title": "示例：新对话页标题下那一行，现在 vs 改后",
+                         "items": [{"src": media_src("/uploads/demo-dawn.png"), "alt": "现在"},
+                                   {"src": media_src("/uploads/demo-dusk.png"), "alt": "改后"}]}])
+        single = message(cid, f"msg_demo_picture_{at}", author(XIANXIAN), "", at + 1,
+                         [{"kind": "images", "items": [{"src": media_src("/uploads/demo-tall.png"), "caption": "示例：一张竖图"}]}])
+        STATE.add_message(pair)
+        STATE.add_message(single)
+        return self.send_json(200, {"ids": [pair["id"], single["id"]]})
+
+    def plant_gallery(self, cid, slow_second_ms):
+        at = now_ms()
+        first, second = f"/uploads/demo-g{at}-a.png", f"/uploads/demo-g{at}-b.png"
+        with STATE.lock:
+            STATE.media[first] = ("image/png", demo_png(1000, 700, (240, 220, 190), (180, 120, 90)))
+            STATE.media[second] = ("image/png", demo_png(1000, 700, (190, 210, 240), (80, 100, 150)))
+            if slow_second_ms:
+                STATE.slow_media[second] = slow_second_ms
+        msg = message(cid, f"msg_demo_gallery_{at}", author(XIANXIAN), "两张：", at,
+                      [{"kind": "images", "title": "示例：两张图",
+                        "items": [{"src": media_src(first), "alt": "第一张"}, {"src": media_src(second), "alt": "第二张"}]}])
+        STATE.add_message(msg)
+        return self.send_json(200, {"id": msg["id"]})
+
+    def plant_work_picture(self, cid):
+        with STATE.lock:
+            STATE.media[WORK_MEDIA_PATH] = ("image/png", demo_png(1000, 700, (230, 200, 160), (120, 90, 140)))
+        at = now_ms()
+        card = message(cid, f"msg_demo_work_{at}", author(XIANXIAN), "作品做好了：", at,
+                       [{"kind": "images", "title": "示例作品", "items": [{"src": media_src(WORK_MEDIA_PATH), "alt": "示例作品"}]}])
+        STATE.add_message(card)
+        return self.send_json(200, {"id": card["id"]})
 
     def avatar(self, cat_id):
         if ARGS.avatars and re.fullmatch(r"[A-Za-z0-9_.-]+", cat_id):
@@ -1069,8 +3535,72 @@ class Handler(BaseHTTPRequestHandler):
 
 
     def send_message(self, cid, body):
+        # Like the gateway: a send still on its way is shared by a plain resend of its clientId (the phone tries the
+        # Mac's next address when one times out): that resend answers when the first does, and nothing is sent twice.
+        key = str(body.get("clientId") or "").lower()
+        mine = None
+        with STATE.lock:
+            first = STATE.sends_on_way.get(key) if key else None
+            if first is None and key:
+                mine = STATE.sends_on_way[key] = threading.Event()
+        if first is not None and body.get("retry") is not True:
+            first.wait()
+            with STATE.lock:
+                received = next((m for m in STATE.messages.get(cid, []) if (m.get("clientId") or "").lower() == key), None)
+            if received:
+                return self.send_json(202, {"clientId": key, "messageId": received["id"], "status": "accepted", "draftRevision": None})
+            return self.error(503, "upstream_unavailable", "家里的 Cat Café 没响应")
+        try:
+            return self._send_message(cid, body)
+        finally:
+            if mine is not None:
+                with STATE.lock:
+                    STATE.sends_on_way.pop(key, None)
+                mine.set()
+
+    def _send_message(self, cid, body):
         client_id, text = body.get("clientId"), (body.get("text") or "").strip()
-        if not client_id or not text:
+        delay, STATE.send_delay_ms = STATE.send_delay_ms, 0
+        # /dev/reroute belongs to the next send that arrives, not to one held by an earlier /dev/send-delay that
+        # answers later (it would take the reroute meant for a later send).
+        rerouted = False
+        if STATE.reroute_once and body.get("expectTo") is not None and body.get("retry") is not True:
+            STATE.reroute_once, rerouted = False, True
+        if delay:
+            time.sleep(delay / 1000)
+        images = body.get("images")
+        if images is not None:
+            # Like the gateway: 1 to 4 JPEG or PNG pictures, base64.
+            try:
+                if not isinstance(images, list) or not 1 <= len(images) <= 4:
+                    raise ValueError
+                images = [(i["type"], base64.b64decode(i["data"], validate=True)) for i in images]
+                if any(t not in ("image/jpeg", "image/png") or not d for t, d in images):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                return self.error(400, "bad_images", "图片不对：1 到 4 张 JPEG 或 PNG")
+        files = body.get("files")
+        if files is not None:
+            try:
+                if not isinstance(files, list) or not 1 <= len(files) <= 4:
+                    raise ValueError
+                files = [(f["name"], f.get("type") or "application/octet-stream", base64.b64decode(f["data"], validate=True)) for f in files]
+                if any(not n or not d or len(d) > 10 * 1024 * 1024 for n, _, d in files):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                return self.error(400, "bad_files", "文件不对")
+        if len(images or []) + len(files or []) > 5:
+            return self.error(400, "bad_files", "图片和文件合计最多 5 个")
+        quote_raw = body.get("quote")
+        quote_obj = None
+        if quote_raw is not None:
+            if not isinstance(quote_raw, dict) or not isinstance(quote_raw.get("messageId"), str) or not (quote_raw.get("text") or "").strip():
+                return self.error(400, "bad_quote", "引用不对")
+            q_text = quote_raw["text"].strip()
+            if len(q_text.encode("utf-16-le")) // 2 > 20000:
+                return self.error(400, "bad_quote", "引用超过 20000 字符上限")
+            quote_obj = {"text": q_text, "sourceMessageId": quote_raw["messageId"]}
+        if not client_id or not (text or images or files or quote_obj):
             return self.error(400, "bad_request", "缺 clientId 或 text")
         # Like the gateway: client ids compare and come back in lowercase.
         client_id = client_id.lower()
@@ -1080,6 +3610,23 @@ class Handler(BaseHTTPRequestHandler):
         if re.search(r"@[\w-]*-retired\b", text):
             return self.error(409, "target_unavailable", "那只猫现在叫不到")
         expect = body.get("expectTo")
+        mentions = body.get("mentions")
+        reply_to = body.get("replyTo")
+        if expect is not None and mentions is not None:
+            return self.error(400, "bad_request", "expectTo and mentions cannot be used together")
+        if reply_to is not None:
+            if not isinstance(reply_to, str) or not reply_to.strip() or len(reply_to.strip()) > 100:
+                return self.error(400, "bad_request", "replyTo must be a non-empty message id of at most 100 characters")
+        if mentions is not None:
+            if (
+                not isinstance(mentions, list)
+                or not 1 <= len(mentions) <= 50
+                or not all(isinstance(c, str) and c.strip() and len(c) <= 200 for c in mentions)
+                or len(set(mentions)) != len(mentions)
+            ):
+                return self.error(400, "bad_request", "mentions must be 1 to 50 distinct cat ids")
+            if any(c.endswith("-retired") for c in mentions):
+                return self.error(409, "target_unavailable", "那只猫现在叫不到")
         retry = body.get("retry") is True
         if not retry and STATE.cancel_next:
             STATE.cancel_ids[client_id] = STATE.cancel_next
@@ -1097,9 +3644,8 @@ class Handler(BaseHTTPRequestHandler):
         if expect is not None and not retry:
             # Like the gateway: the host's routing for this text now must be exactly these cats.
             now = {t["catId"] for t in route_text(cid, text)["targets"]}
-            if STATE.reroute_once:
-                STATE.reroute_once = False
-                now = {"codex62-astra"}
+            if rerouted:
+                now = {"codex63-astra"}
             if not isinstance(expect, list) or set(expect) != now:
                 return self.send_json(409, {"code": "recipients_changed", "message": "Whom this goes to changed since it was shown",
                                             "targets": [{"catId": c, "name": c} for c in sorted(now)]})
@@ -1110,7 +3656,18 @@ class Handler(BaseHTTPRequestHandler):
             existing = next((m for m in STATE.messages.get(cid, []) if (m.get("clientId") or "").lower() == client_id), None)
         if existing:
             return self.send_json(202, {"clientId": client_id, "messageId": existing["id"], "status": "accepted", "draftRevision": None})
-        msg = message(cid, f"msg_demo_owner_{client_id[:8].lower()}", OWNER, text, now_ms(), client_id=client_id)
+        blocks = []
+        if images:
+            items = []
+            with STATE.lock:
+                for i, (mime, data) in enumerate(images):
+                    host_path = f"/uploads/demo-sent-{client_id[:8]}-{i}.{'png' if mime == 'image/png' else 'jpg'}"
+                    STATE.media[host_path] = (mime, data)
+                    items.append({"src": media_src(host_path)})
+            blocks.append({"kind": "images", "items": items})
+        if files:
+            blocks.append({"kind": "files", "items": [{"name": n, "mimeType": t, "size": len(d)} for n, t, d in files]})
+        msg = message(cid, f"msg_demo_owner_{client_id[:8].lower()}", OWNER, text, now_ms(), blocks, quote=quote_obj, client_id=client_id)
         cleared = None
         with STATE.lock:
             # Sent from the composer showing this draft: the draft is done (a draft typed since stays).
@@ -1119,6 +3676,12 @@ class Handler(BaseHTTPRequestHandler):
                 draft["text"] = ""
                 draft["revision"] += 1
                 cleared = draft["revision"]
+            convo = STATE.conversations[cid]
+            if convo.get("cat") is None and not convo.get("defaultRecipients"):
+                by_id = {c["id"]: c for c in (XIANXIAN, XIAOTAIYANG, XIAOXINGXING, NAIGAI, TANTAN)}
+                routed = [by_id[t["catId"]] for t in route_text(cid, text)["targets"] if t["catId"] in by_id]
+                if routed:
+                    convo["defaultRecipients"] = routed
         self.send_json(202, {"clientId": client_id, "messageId": msg["id"], "status": "accepted", "draftRevision": cleared})
 
         def later():
@@ -1136,8 +3699,6 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE.lock:
                     STATE.home["stars"] = []
                     STATE.home["waiting"] = []
-                    STATE.home["stale"] = []
-                    STATE.home["quiet"] = []
                     STATE.home["composeTarget"] = None
                     if "旧主机" in text:
                         STATE.home["starsAsOf"] = None
@@ -1229,8 +3790,19 @@ def lan_ip():
         return "127.0.0.1"
 
 
+def phone_folder():
+    """The app's pairing folder for this mock's certificate on the simulator (`PairingFolders.folder(for:)`)."""
+    if not ARGS.sim:
+        return None
+    out = subprocess.run(["xcrun", "simctl", "get_app_container", ARGS.sim, "ai.clowder.catcafe", "data"],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        return None
+    return os.path.join(out.stdout.strip(), "Library", "Application Support", "CatCafe-pairings", FINGERPRINT)
+
+
 def main():
-    global ARGS, STATE
+    global ARGS, STATE, FINGERPRINT
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", type=int, default=8743)
     parser.add_argument("--bind", default="127.0.0.1", help="0.0.0.0 to reach it from a phone on the LAN")
@@ -1240,10 +3812,14 @@ def main():
     parser.add_argument("--page-size", type=int, default=10, help="page size of the full list (the gateway uses 50)")
     parser.add_argument("--cert-dir", default=os.path.join(tempfile.gettempdir(), "catcafe-devmock-cert"),
                         help="where the throwaway certificate lives (reused so pairing survives restarts)")
+    parser.add_argument("--sim", default=None, help="udid of the simulator the app runs on (for /dev/phone-storage)")
     ARGS = parser.parse_args()
     STATE = State()
+    # Stopped by a test runner (SIGTERM): leave through `finally`, which gives the phone its folder back.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
     cert, key, fingerprint = ensure_cert(ARGS.cert_dir, ARGS.host_name)
+    FINGERPRINT = fingerprint
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert, key)
@@ -1263,6 +3839,9 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        if STATE.locked_folder:
+            os.chmod(STATE.locked_folder, 0o755)
 
 
 if __name__ == "__main__":

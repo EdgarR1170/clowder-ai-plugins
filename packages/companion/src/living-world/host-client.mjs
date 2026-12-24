@@ -14,12 +14,14 @@
 // - Preferences: body-preferences carries the owner's 自主活动 setting (behaviorEnabled), which this window cannot read
 //   either; the Host sends it when the body opens and whenever it changes. Before the first one he lives as if it is on.
 // - Stored fields (bridge 1.9): body-area may name the scene fields the Host stores (sceneFields). The six of bridge 1.8
-//   are written as before; box (where you moved the box, Landy 11-28 #003454) only while the latest body-area names it.
+//   are written as before; box (where you moved the box, the owner 11-28 #003454) only while the latest body-area names it.
 //   A body-area without the list is an older Host: no box. The world hears the set whenever it changes.
 export const SCENE_FIELDS = Object.freeze(['pose', 'ball', 'paper', 'hat', 'activity', 'lastSolo']);
 /** Every scene field this body knows: bridge 1.8's six and box (bridge 1.9). */
 export const KNOWN_SCENE_FIELDS = Object.freeze([...SCENE_FIELDS, 'box']);
 export const RENEW_MS = 500;
+/** 逗宪宪 (F336, 12-15): what the companion menu can give him; a Host that relays the menu's choice sends body-gift. */
+export const GIFT_KINDS = Object.freeze(['ball', 'draft', 'box', 'plane']);
 export const READ_RETRY_FIRST_MS = 1000;
 export const READ_RETRY_MAX_MS = 30000;
 /** The contract's bounds on body-area.standHeight (CSS px). */
@@ -167,6 +169,8 @@ export function createBodyHostClient({
       world?.onArea(event.width, event.height, standHeight(event.standHeight));
     } else if (event.kind === 'body-preferences' && typeof event.behaviorEnabled === 'boolean') {
       world?.onPreferences({ behaviorEnabled: event.behaviorEnabled });
+    } else if (event.kind === 'body-gift' && GIFT_KINDS.includes(event.gift)) {
+      world?.onGift?.(event.gift);
     }
   }
   function onVisibility() {

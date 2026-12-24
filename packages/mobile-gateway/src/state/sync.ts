@@ -11,19 +11,21 @@ import {
 } from '../constants.js';
 import { Presenter, statusFor } from '../model/present.js';
 import { agentEffect, type AgentEvent } from '../model/agent-events.js';
+import { mapMessage } from '../model/messages.js';
+import { parseUpstreamProposal } from '../model/proposals.js';
 import type { ConversationStatus, Message } from '../model/protocol.js';
 import { ACTIVITY_WINDOW_DAYS, descendantsOf, leadingCat } from '../model/quiet-view.js';
 import { applyActivity, KeyedThrottle, sameStatus, type ActivityEvent } from '../model/status.js';
 import type { SseHub } from '../sse/hub.js';
 import { UpstreamError, type UpstreamClient } from '../upstream/http.js';
-import { readCats, readExecutions, readGroups, readMessages, readThreads } from '../upstream/reads.js';
+import { readCatOrder, readCats, readExecutions, readGroups, readMessages, readMessagesById, readThreads } from '../upstream/reads.js';
 import { MessageIntake, namedMessages } from './message-intake.js';
 import type { UpstreamEventName } from '../upstream/socket.js';
 import { HomeDataSync } from './home-data-sync.js';
 import type { LabelKeeper } from './label-keeper.js';
 import { Coalescer, guard, KeyedDebounce, restAfter, SingleFlight, type Logger } from './schedule.js';
 import { readThreadInto } from './thread-reads.js';
-import { toCatInfo, type GatewayStore, type UpstreamThread } from './store.js';
+import { type GatewayStore, type UpstreamThread } from './store.js';
 
 // The gateway shares the API process and starts with it, when the host is busiest. Cat replies carry
 // tool events and can be large: at start each recent thread's latest page is read, one thread at a
@@ -53,6 +55,8 @@ export interface SyncOptions {
   readonly labels: LabelKeeper;
   /** Conversations some paired device has open right now. */
   readonly focused: () => ReadonlySet<string>;
+  /** Conversations a paired iPhone has open in the foreground right now. */
+  readonly phoneFocused?: () => ReadonlySet<string>;
   readonly setRooms: (rooms: ReadonlySet<string>) => void;
   readonly log: Logger;
   readonly now?: () => number;
@@ -71,7 +75,8 @@ export class Sync {
   /** The host's stars and waiting items. */
   readonly homeData: HomeDataSync;
   readonly #home: Coalescer;
-  readonly #status: KeyedThrottle<ConversationStatus>;
+  readonly #status: KeyedThrottle;
+  /** Per conversation: the status last sent, or queued to go out. */
   readonly #lastStatus = new Map<string, ConversationStatus>();
   /** Open reply streams: thread → cat → streamId. */
   readonly #streams = new Map<string, Map<string, string>>();
@@ -97,7 +102,10 @@ export class Sync {
     // Threads, label ids and pin states: the store tells us whenever they change (whoever changed them).
     options.store.listen(() => this.changed());
     this.#home = new Coalescer(HOME_DEBOUNCE_MS, HOME_MIN_INTERVAL_MS, () => this.#publishHome(), log);
-    this.#status = new KeyedThrottle((conversationId, status) => {
+    // A status goes out as the conversation is when it goes, not as it was when it was queued.
+    this.#status = new KeyedThrottle((conversationId) => {
+      const status = this.#statusNow(conversationId);
+      this.#lastStatus.set(conversationId, status);
       this.#o.hub.publish('status', { conversationId, status });
     }, STATUS_THROTTLE_MS);
   }
@@ -185,16 +193,17 @@ export class Sync {
     }
   }
 
-  /** The host's cats as they are now: one it no longer lists is gone (its handle with it). */
+  /** The host's cats as they are now, sorted by desktop `catOrder`: one it no longer lists is gone. */
   async #readCats(): Promise<void> {
-    const cats = (await readCats(this.#o.upstream)).filter((cat) => typeof cat?.id === 'string');
-    this.#o.store.cats.clear();
-    for (const cat of cats) this.#o.store.cats.set(cat.id, toCatInfo(cat));
+    const [cats, catOrder] = await Promise.all([readCats(this.#o.upstream), readCatOrder(this.#o.upstream)]);
+    this.#o.store.setCats(cats, catOrder);
   }
 
   async #readThreads(): Promise<void> {
     const { store, upstream, labels, log } = this.#o;
     const mark = store.threadsMark();
+    const beforePoll = new Map<string, Set<string>>();
+    for (const [id, list] of this.#unreadIds) beforePoll.set(id, new Set(list));
     const [threads] = await Promise.all([
       readThreads(upstream),
       // At backfill and on every poll: the labels named 「首页」 and 「指挥」 now (a rename moves the meaning).
@@ -202,6 +211,23 @@ export class Sync {
     ]);
     // Threads written while the list was in flight: the list may be older for them, so read each again.
     const again = store.setThreads(threads, mark);
+    for (const t of threads) {
+      const prior = beforePoll.get(t.id);
+      if (!prior) continue;
+      const current = this.#unreadIds.get(t.id);
+      if (!current) continue;
+      if (t.unreadCount === 0) {
+        const after = current.filter((id) => !prior.has(id));
+        if (after.length) this.#unreadIds.set(t.id, after);
+        else this.#unreadIds.delete(t.id);
+      } else if (typeof t.unreadCount === 'number' && current.length > t.unreadCount) {
+        const fresh = current.filter((id) => !prior.has(id));
+        const keptPrior = current.filter((id) => prior.has(id)).slice(-Math.max(0, t.unreadCount - fresh.length));
+        const merged = [...keptPrior, ...fresh];
+        if (merged.length) this.#unreadIds.set(t.id, merged);
+        else this.#unreadIds.delete(t.id);
+      }
+    }
     await Promise.all(again.map((id) => readThreadInto(store, upstream, id).catch((error) => log('warn', 'mobile gateway: thread read failed', { error: String(error) }))));
   }
 
@@ -247,6 +273,8 @@ export class Sync {
   readonly #reads = new Map<string, { queue: string[]; running: boolean }>();
   /** Per conversation: ids the host's read position has reached; asking for them again changes nothing. */
   readonly #readTaken = new Map<string, Set<string>>();
+  /** Per conversation: cat message ids locally counted as unread while unfocused, oldest first. */
+  readonly #unreadIds = new Map<string, string[]>();
   /** Per conversation: shown ids the host could not take as read yet, how many times each was asked again, and its next ask. */
   readonly #readNotYet = new Map<string, Map<string, { asked: number; timer?: ReturnType<typeof setTimeout> }>>();
 
@@ -294,8 +322,10 @@ export class Sync {
           `/api/threads/${encodeURIComponent(threadId)}/read`,
           { upToMessageId: messageId },
         );
-        if (res?.advanced === true || res?.caughtUp === true) this.#tookRead(threadId, messageId);
-        else this.#notYetRead(threadId, messageId);
+        if (res?.advanced === true || res?.caughtUp === true) {
+          this.#tookRead(threadId, messageId);
+          this.#applyReadAck(threadId, messageId, res.caughtUp === true);
+        } else this.#notYetRead(threadId, messageId);
         return;
       } catch (error) {
         const final = error instanceof UpstreamError && error.status < 500;
@@ -349,9 +379,42 @@ export class Sync {
     if (taken.size > READ_TAKEN_MAX) taken.delete(taken.values().next().value!);
   }
 
+  /**
+   * The host confirmed the owner's read cursor is at or beyond `messageId` (not necessarily the whole thread).
+   * Deduct only locally counted unread arrivals at or before `messageId`, keeping newer arrivals unread;
+   * clear remaining pre-existing unread only when `caughtUp` is true and no newer cat message is known.
+   */
+  #applyReadAck(threadId: string, messageId: string, caughtUp: boolean): void {
+    const store = this.#o.store;
+    const tracked = this.#unreadIds.get(threadId);
+    let coveredCount = 0;
+    let remainingCount = 0;
+    if (tracked && tracked.length > 0) {
+      const remaining: string[] = [];
+      for (const id of tracked) {
+        if (store.messageAtOrBefore(threadId, id, messageId)) coveredCount += 1;
+        else remaining.push(id);
+      }
+      remainingCount = remaining.length;
+      if (remaining.length) this.#unreadIds.set(threadId, remaining);
+      else this.#unreadIds.delete(threadId);
+    }
+    const thread = store.threads.get(threadId);
+    if (!thread || thread.unread <= 0) return;
+    let next = Math.max(remainingCount, thread.unread - coveredCount);
+    if (caughtUp && remainingCount === 0 && store.noNewerCatMessage(threadId, messageId)) {
+      next = 0;
+    }
+    if (next !== thread.unread) {
+      thread.unread = next;
+      this.changed();
+    }
+  }
+
   /** Publish newly final messages to the phone, and count them as unread when nobody has it open. */
   #announce(threadId: string, messages: readonly Message[]): void {
     const focusedNow = this.#o.focused().has(threadId);
+    const phoneFocused = this.#o.phoneFocused?.().has(threadId) ?? false;
     const homeRow = this.#o.store.homeRows().includes(threadId);
     const thread = this.#o.store.threads.get(threadId);
     for (const message of messages) {
@@ -360,20 +423,54 @@ export class Sync {
         const streams = this.#streams.get(threadId);
         replacesStreamId = streams?.get(message.author.catId) ?? null;
         streams?.delete(message.author.catId);
-        if (thread && !focusedNow) thread.unread++;
+        if (thread && !focusedNow) {
+          thread.unread++;
+          let list = this.#unreadIds.get(threadId);
+          if (!list) this.#unreadIds.set(threadId, (list = []));
+          if (!list.includes(message.id)) {
+            list.push(message.id);
+            if (list.length > READ_TAKEN_MAX) list.shift();
+          }
+        }
       }
-      if (message.author.kind === 'user' && thread) thread.unread = 0;
+      if (message.author.kind === 'user' && thread) {
+        thread.unread = 0;
+        this.#unreadIds.delete(threadId);
+      }
       // `message` goes out for the open conversation and, always, for the home rows (stars not folded).
-      if (focusedNow || homeRow) this.#o.hub.publish('message', { conversationId: threadId, message, replacesStreamId });
+      if (focusedNow || homeRow) this.#o.hub.publish('message', { conversationId: threadId, message, replacesStreamId, phoneFocused });
     }
-    // Anyone spoke in a conversation on home (the owner too, from another device): unread and order move with it.
-    if (messages.length && this.#o.store.homeData?.stars.some((star) => star.threadId === threadId)) this.homeData.soon();
+    // Anyone spoke in a conversation on home (the owner too, from another device): unread and order move with it. A moon
+    // too (a conversation opened from a star): its time moves, and with it the slip under the card that opened it.
+    if (messages.length && this.#o.store.homeData?.stars.some((star) => star.threadId === threadId || star.kids.some((k) => k.threadId === threadId)))
+      this.homeData.soon();
     this.changed();
   }
 
-  /** The owner sent through the gateway: count it now and echo it with its clientId. */
-  ownerSent(threadId: string, messageId: string, clientId: string, text: string, at: number): void {
-    this.#o.store.noteOwnerSent(threadId, messageId, at);
+  /**
+   * The owner sent through the gateway: count it now and echo it with its clientId. A send with pictures is not
+   * echoed (an echo could not carry them, and the phone would show the message losing its pictures for a moment):
+   * the host's form (the same id, its pictures in `blocks`) is read now and published once, in place of the
+   * phone's pending bubble; a read that fails is made good by the next sync, which publishes it the same way.
+   */
+  ownerSent(
+    threadId: string,
+    messageId: string,
+    clientId: string,
+    text: string,
+    at: number,
+    attachments = false,
+    quote: Message['quote'] = null,
+  ): void {
+    this.#unreadIds.delete(threadId);
+    this.#o.store.noteOwnerSent(threadId, messageId, at, attachments);
+    if (attachments) this.#messages.read(threadId, [messageId]);
+    else this.#echo(threadId, messageId, clientId, text, at, quote);
+    this.homeData.soon(); // answering a cat may clear what waits, and the owner spoke: the ranking moves
+    this.changed();
+  }
+
+  #echo(threadId: string, messageId: string, clientId: string, text: string, at: number, quote: Message['quote'] = null): void {
     const message: Message = {
       id: messageId,
       clientId,
@@ -381,15 +478,14 @@ export class Sync {
       author: { kind: 'user' },
       text,
       at,
-      quote: null,
+      quote,
       blocks: [],
       earlier: [],
       bubbles: [],
       process: null,
     };
-    this.#o.hub.publish('message', { conversationId: threadId, message, replacesStreamId: null });
-    this.homeData.soon(); // answering a cat may clear what waits, and the owner spoke: the ranking moves
-    this.changed();
+    const phoneFocused = this.#o.phoneFocused?.().has(threadId) ?? false;
+    this.#o.hub.publish('message', { conversationId: threadId, message, replacesStreamId: null, phoneFocused });
   }
 
   /** Re-read running executions now (the stop route needs the current catId of an execution). */
@@ -409,6 +505,9 @@ export class Sync {
   }
 
   #publishHome(): void {
+    // A status is also made of the conversation's messages, runs and thread (who the lead is), which
+    // change home without an activity; each of those reaches here, so the statuses follow.
+    for (const threadId of this.#watched) this.#pushStatus(threadId);
     const presenter = this.presenter();
     const home = presenter.home();
     this.#updateRooms(presenter);
@@ -444,7 +543,8 @@ export class Sync {
         shown.add(slot.latestId);
       }
     }
-    const watched = new Set<string>([...this.#o.store.homeRows(), ...this.#o.focused(), ...shown]);
+    const generalId = this.#o.store.generalThreadId();
+    const watched = new Set<string>([...this.#o.store.homeRows(), ...(generalId ? [generalId] : []), ...this.#o.focused(), ...shown]);
     const running = new Set([...this.#o.store.executions.values()].map((e) => e.threadId));
     const since = this.#now() - ACTIVITY_WINDOW_DAYS * DAY_MS;
     const activeAt = (id: string) => index.byId.get(id)?.lastActiveAt ?? 0;
@@ -474,18 +574,23 @@ export class Sync {
     return leadingCat(store.threads.get(threadId), store.catCountsFor(threadId));
   }
 
-  #pushStatus(threadId: string): void {
-    const status = statusFor(this.#o.store, threadId, this.#leadOf(threadId));
-    if (sameStatus(this.#lastStatus.get(threadId), status)) return;
+  #statusNow(threadId: string): ConversationStatus {
+    return statusFor(this.#o.store, threadId, this.#leadOf(threadId));
+  }
+
+  /** Something it is made of may have changed: queue the conversation's status when it differs. */
+  #pushStatus(threadId: string): boolean {
+    const status = this.#statusNow(threadId);
+    if (sameStatus(this.#lastStatus.get(threadId), status)) return false;
     this.#lastStatus.set(threadId, status);
-    this.#status.push(threadId, status);
-    if (this.#slotThreads.has(threadId) || this.#watched.has(threadId)) this.changed();
+    this.#status.push(threadId);
+    return true;
   }
 
   #activity(threadId: string, catId: string, event: ActivityEvent): void {
     const cats = this.#o.store.activityOf(threadId);
     cats.set(catId, applyActivity(cats.get(catId), event));
-    this.#pushStatus(threadId);
+    if (this.#pushStatus(threadId) && (this.#slotThreads.has(threadId) || this.#watched.has(threadId))) this.changed();
   }
 
   onUpstreamConnected(reconnect: boolean): void {
@@ -542,12 +647,56 @@ export class Sync {
       case 'thread_updated':
         if (threadId) this.#threadMeta.trigger(threadId);
         return;
+      case 'proposal_updated':
+        this.#proposalUpdated(payload);
+        return;
+      case 'owner_attention_changed':
+        this.#attentionChanged(payload);
+        return;
+      case 'thread_attention_changed':
+        this.homeData.settingsChanged();
+        this.#o.hub.publish('thread_attention_changed', {});
+        return;
     }
+  }
+
+  #attentionChanged(payload: unknown): void {
+    const p = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+    const snapshotVersion = typeof p.snapshotVersion === 'number' && Number.isFinite(p.snapshotVersion) ? p.snapshotVersion : null;
+    const generatedAt = typeof p.generatedAt === 'number' && Number.isFinite(p.generatedAt) ? p.generatedAt : this.#now();
+    this.homeData.soon();
+    this.#o.hub.publish('attention', { ...(snapshotVersion !== null ? { snapshotVersion } : {}), generatedAt });
+  }
+
+  #proposalUpdated(payload: unknown): void {
+    const proposal = parseUpstreamProposal(payload);
+    if (!proposal) return;
+    this.#o.store.setProposal(proposal);
+    this.homeData.soon();
+    const threadId = proposal.sourceThreadId;
+    const messageId = proposal.cardMessageId;
+    if (!threadId || !messageId) return;
+    const focusedNow = this.#o.focused().has(threadId);
+    const homeRow = this.#o.store.homeRows().includes(threadId);
+    if (!focusedNow && !homeRow) return;
+    guard(this.#o.log, 'proposal card refresh', async () => {
+      const items = await readMessagesById(this.#o.upstream, threadId, [messageId]);
+      const raw = items.find((m) => m.id === messageId);
+      if (!raw) return;
+      const mapped = mapMessage(raw, threadId, this.#o.store.catNames, this.#o.store.resolveProposal);
+      if (!mapped) return;
+      const phoneFocused = this.#o.phoneFocused?.().has(threadId) ?? false;
+      this.#o.hub.publish('message', { conversationId: threadId, message: mapped, replacesStreamId: null, phoneFocused });
+    });
   }
 
   #agentMessage(threadId: string, m: AgentEvent): void {
     const effect = agentEffect(m, this.#now(), (catId) => this.#o.store.cats.get(catId)?.name ?? catId);
     if (!effect) return;
+    if (effect.persistedMessageId) {
+      this.#messages.read(threadId, [effect.persistedMessageId]);
+      return;
+    }
     if (effect.activity) this.#activity(threadId, effect.catId, effect.activity);
     if (effect.text && this.#o.focused().has(threadId)) {
       let streams = this.#streams.get(threadId);
